@@ -1,0 +1,7 @@
+node_modules/
+.env
+
+# Archivos generados
+dist/
+.next/
+*.tsbuildinfo
