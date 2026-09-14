@@ -10,7 +10,7 @@ const prisma = new PrismaClient({ adapter });
 async function main() {
   console.log('Seeding database...');
 
-  // Create roles
+  // 1. Roles
   const adminRole = await prisma.role.upsert({
     where: { name: 'ADMINISTRADOR' },
     update: {},
@@ -35,9 +35,9 @@ async function main() {
     create: { name: 'COCINERO', description: 'Preparación de pedidos' },
   });
 
-  console.log('Roles created.');
+  console.log('Roles created/verified.');
 
-  // Create admin user
+  // 2. Admin User
   const hashedPassword = await bcrypt.hash('admin123', 10);
 
   const admin = await prisma.user.upsert({
@@ -51,7 +51,6 @@ async function main() {
     },
   });
 
-  // Assign admin role
   await prisma.userRole.upsert({
     where: {
       userId_roleId: {
@@ -66,7 +65,51 @@ async function main() {
     },
   });
 
-  console.log('Admin user created (username: admin, password: admin123)');
+  console.log('Admin user verified (admin / admin123).');
+
+  // 3. Mesas iniciales (Sprint 2)
+  const initialTables = [
+    { number: 1, name: 'Mesa 1 - Ventana', capacity: 4 },
+    { number: 2, name: 'Mesa 2 - Principal', capacity: 4 },
+    { number: 3, name: 'Mesa 3 - Principal', capacity: 4 },
+    { number: 4, name: 'Mesa 4 - Rincón', capacity: 2 },
+    { number: 5, name: 'Mesa 5 - Terraza', capacity: 4 },
+    { number: 6, name: 'Mesa 6 - Terraza', capacity: 6 },
+    { number: 7, name: 'Sala Lounge 1', capacity: 8 },
+    { number: 8, name: 'Barra - Puesto 1', capacity: 1 },
+  ];
+
+  for (const t of initialTables) {
+    await prisma.table.upsert({
+      where: { number: t.number },
+      update: {},
+      create: {
+        number: t.number,
+        name: t.name,
+        capacity: t.capacity,
+        isAvailable: true,
+      },
+    });
+  }
+  console.log('Initial tables seeded (8 tables).');
+
+  // 4. Tarifa de tiempo inicial (Sprint 2)
+  const existingConfig = await prisma.timeRateConfig.findFirst({
+    where: { isActive: true },
+  });
+
+  if (!existingConfig) {
+    await prisma.timeRateConfig.create({
+      data: {
+        pricePerHour: 15.00,
+        minimumMinutes: 30,
+        gracePeriodMinutes: 5,
+        isActive: true,
+      },
+    });
+    console.log('Default TimeRateConfig created: 15.00/hour, 30 min minimum, 5 min grace period.');
+  }
+
   console.log('Seed completed.');
 }
 

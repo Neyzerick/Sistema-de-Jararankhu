@@ -24,3 +24,21 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+@keyframes jar-enter {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes jar-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+.jar-enter { animation: jar-enter .5s ease-out both; }
+.jar-enter-delay { animation: jar-enter .5s .12s ease-out both; }
+.jar-float { animation: jar-float 3.5s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .jar-enter, .jar-enter-delay, .jar-float { animation: none; }
+}

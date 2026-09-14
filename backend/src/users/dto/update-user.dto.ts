@@ -9,7 +9,7 @@ export class UpdateUserDto {
 
   @IsString()
   @IsOptional()
-  @MinLength(6)
+  @MinLength(5)
   password?: string;
 
   @IsString()

@@ -14,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'Jararanco Anticafé',
-  description: 'Sistema de Gestión y Control de Tiempo - Jararanco Anticafé',
+  title: 'Jararankhu Anticafé',
+  description: 'Sistema de Gestión y Control de Tiempo - Jararankhu Anticafé',
 };
 
 export default function RootLayout({

@@ -15,10 +15,10 @@ interface UserData {
 }
 
 const AVAILABLE_ROLES = [
-  { id: 'ADMINISTRADOR', label: 'Administrador', color: 'bg-purple-100 text-purple-900 border-purple-300' },
-  { id: 'CAJERO', label: 'Cajero', color: 'bg-emerald-100 text-emerald-900 border-emerald-300' },
-  { id: 'MESERO', label: 'Mesero', color: 'bg-blue-100 text-blue-900 border-blue-300' },
-  { id: 'COCINERO', label: 'Cocinero', color: 'bg-orange-100 text-orange-900 border-orange-300' },
+  { id: 'ADMINISTRADOR', label: 'Administrador', color: 'bg-[#E388BB]/25 text-[#8A4559] border-[#C659A2]/40' },
+  { id: 'CAJERO', label: 'Cajero', color: 'bg-[#FDD263]/30 text-[#8A4559] border-[#EBB744]/45' },
+  { id: 'MESERO', label: 'Mesero', color: 'bg-[#0387C0]/10 text-[#086CA2] border-[#0387C0]/30' },
+  { id: 'COCINERO', label: 'Cocinero', color: 'bg-[#FA924B]/20 text-[#8A4559] border-[#FA924B]/40' },
 ];
 
 export default function UsersManagementPage() {
@@ -64,7 +64,7 @@ export default function UsersManagementPage() {
 
   if (!hasRole('ADMINISTRADOR')) {
     return (
-      <div className="bg-red-50 border border-red-200 rounded-xl p-6 text-red-800 text-center">
+      <div className="rounded-2xl border border-[#F86A7B]/40 bg-[#F86A7B]/10 p-6 text-center text-[#8A4559]">
         <h2 className="text-lg font-bold mb-1">Acceso Denegado</h2>
         <p className="text-sm">Solo los administradores pueden gestionar usuarios.</p>
       </div>
@@ -153,18 +153,19 @@ export default function UsersManagementPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="jar-enter space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-stone-900">Gestión de Usuarios</h1>
-          <p className="text-stone-500 text-sm mt-0.5">
+          <p className="mb-1 text-xs font-bold uppercase tracking-[.18em] text-[#AB3488]">Administración</p>
+          <h1 className="text-3xl font-extrabold tracking-[-.04em] text-[#1C2627]">Gestión de Usuarios</h1>
+          <p className="mt-1 text-sm text-[#8A4559]">
             Crea trabajadores, asigna roles múltiples y administra el acceso.
           </p>
         </div>
         <button
           onClick={() => setShowCreateModal(true)}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-amber-800 hover:bg-amber-900 text-white text-sm font-semibold rounded-lg shadow-sm transition-colors"
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#C659A2] via-[#F86A7B] to-[#FA924B] px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-[#C659A2]/20 transition hover:brightness-105"
         >
           <span>➕</span> Nuevo Usuario
         </button>
@@ -172,7 +173,7 @@ export default function UsersManagementPage() {
 
       {/* Alerts */}
       {successMessage && (
-        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm flex items-center justify-between">
+        <div className="flex items-center justify-between rounded-xl border border-[#058148]/25 bg-[#058148]/10 p-4 text-sm text-[#058148]">
           <div className="flex items-center gap-2">
             <span>✅</span>
             <span>{successMessage}</span>
@@ -184,7 +185,7 @@ export default function UsersManagementPage() {
       )}
 
       {error && (
-        <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm flex items-center justify-between">
+        <div className="flex items-center justify-between rounded-xl border border-[#F86A7B]/40 bg-[#F86A7B]/10 p-4 text-sm text-[#8A4559]">
           <div className="flex items-center gap-2">
             <span>⚠️</span>
             <span>{error}</span>
@@ -196,14 +197,14 @@ export default function UsersManagementPage() {
       )}
 
       {/* Users Table / Mobile Cards */}
-      <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden">
+      <div className="overflow-hidden rounded-3xl border border-[#E388BB]/35 bg-white shadow-[0_12px_28px_rgba(138,69,89,.10)]">
         {isLoading ? (
-          <div className="p-12 text-center text-stone-500">
+          <div className="p-12 text-center text-[#8A4559]">
             <div className="text-2xl animate-spin mb-2">⏳</div>
             <p className="text-sm">Cargando lista de usuarios...</p>
           </div>
         ) : users.length === 0 ? (
-          <div className="p-12 text-center text-stone-500 text-sm">
+          <div className="p-12 text-center text-sm text-[#8A4559]">
             No se encontraron usuarios registrados.
           </div>
         ) : (
@@ -212,7 +213,7 @@ export default function UsersManagementPage() {
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
-                  <tr className="bg-stone-50 border-b border-stone-200 text-stone-600 text-xs uppercase tracking-wider">
+                  <tr className="border-b border-[#E388BB]/25 bg-[#fffafb] text-xs uppercase tracking-wider text-[#8A4559]">
                     <th className="py-3.5 px-6 font-semibold">Usuario</th>
                     <th className="py-3.5 px-6 font-semibold">Nombre Completo</th>
                     <th className="py-3.5 px-6 font-semibold">Roles Asignados</th>
@@ -220,13 +221,13 @@ export default function UsersManagementPage() {
                     <th className="py-3.5 px-6 font-semibold text-right">Acciones</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-stone-100">
+                <tbody className="divide-y divide-[#E388BB]/15">
                   {users.map((u) => (
-                    <tr key={u.id} className="hover:bg-stone-50/60 transition-colors">
-                      <td className="py-4 px-6 font-medium text-stone-900">
+                    <tr key={u.id} className="transition-colors hover:bg-[#fffafb]">
+                      <td className="px-6 py-4 font-bold text-[#1C2627]">
                         @{u.username}
                       </td>
-                      <td className="py-4 px-6 text-stone-700">
+                      <td className="px-6 py-4 text-[#8A4559]">
                         {u.firstName} {u.lastName}
                       </td>
                       <td className="py-4 px-6">
@@ -250,13 +251,13 @@ export default function UsersManagementPage() {
                         <span
                           className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold ${
                             u.isActive
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : 'bg-red-50 text-red-700 border border-red-200'
+                              ? 'border border-[#058148]/25 bg-[#058148]/10 text-[#058148]'
+                              : 'border border-[#F86A7B]/40 bg-[#F86A7B]/10 text-[#8A4559]'
                           }`}
                         >
                           <span
                             className={`w-1.5 h-1.5 rounded-full mr-1.5 ${
-                              u.isActive ? 'bg-emerald-500' : 'bg-red-500'
+                              u.isActive ? 'bg-[#058148]' : 'bg-[#F41337]'
                             }`}
                           />
                           {u.isActive ? 'Activo' : 'Inactivo'}
@@ -268,7 +269,7 @@ export default function UsersManagementPage() {
                             setSelectedUserForRoles(u);
                             setRolesToAssign([...u.roles]);
                           }}
-                          className="px-2.5 py-1 text-xs font-medium text-amber-800 bg-amber-50 hover:bg-amber-100 rounded border border-amber-200 transition-colors"
+                          className="rounded-lg border border-[#C659A2]/35 bg-[#E388BB]/15 px-2.5 py-1 text-xs font-bold text-[#AB3488] transition hover:bg-[#E388BB]/30"
                         >
                           Roles
                         </button>
@@ -277,8 +278,8 @@ export default function UsersManagementPage() {
                           disabled={u.id === currentUser?.id}
                           className={`px-2.5 py-1 text-xs font-medium rounded border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                             u.isActive
-                              ? 'text-red-700 bg-red-50 hover:bg-red-100 border-red-200'
-                              : 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border-emerald-200'
+                              ? 'border-[#F86A7B]/40 bg-[#F86A7B]/10 text-[#8A4559] hover:bg-[#F86A7B]/20'
+                              : 'border-[#058148]/25 bg-[#058148]/10 text-[#058148] hover:bg-[#058148]/20'
                           }`}
                         >
                           {u.isActive ? 'Desactivar' : 'Activar'}
@@ -291,21 +292,21 @@ export default function UsersManagementPage() {
             </div>
 
             {/* Mobile Cards */}
-            <div className="md:hidden divide-y divide-stone-100">
+            <div className="divide-y divide-[#E388BB]/15 md:hidden">
               {users.map((u) => (
-                <div key={u.id} className="p-4 space-y-3">
+                <div key={u.id} className="space-y-3 p-4 transition-colors hover:bg-[#fffafb]">
                   <div className="flex items-center justify-between">
                     <div>
-                      <p className="font-bold text-stone-900 text-sm">
+                      <p className="text-sm font-bold text-[#1C2627]">
                         {u.firstName} {u.lastName}
                       </p>
-                      <p className="text-stone-500 text-xs">@{u.username}</p>
+                      <p className="text-xs text-[#8A4559]">@{u.username}</p>
                     </div>
                     <span
                       className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${
                         u.isActive
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : 'bg-red-50 text-red-700 border border-red-200'
+                          ? 'border border-[#058148]/25 bg-[#058148]/10 text-[#058148]'
+                          : 'border border-[#F86A7B]/40 bg-[#F86A7B]/10 text-[#8A4559]'
                       }`}
                     >
                       {u.isActive ? 'Activo' : 'Inactivo'}
@@ -334,7 +335,7 @@ export default function UsersManagementPage() {
                         setSelectedUserForRoles(u);
                         setRolesToAssign([...u.roles]);
                       }}
-                      className="flex-1 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 rounded border border-amber-200 text-center"
+                      className="flex-1 rounded-lg border border-[#C659A2]/35 bg-[#E388BB]/15 py-1.5 text-center text-xs font-bold text-[#AB3488]"
                     >
                       Editar Roles
                     </button>
@@ -343,8 +344,8 @@ export default function UsersManagementPage() {
                       disabled={u.id === currentUser?.id}
                       className={`flex-1 py-1.5 text-xs font-medium rounded border text-center disabled:opacity-40 ${
                         u.isActive
-                          ? 'text-red-700 bg-red-50 border-red-200'
-                          : 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                          ? 'border-[#F86A7B]/40 bg-[#F86A7B]/10 text-[#8A4559]'
+                          : 'border-[#058148]/25 bg-[#058148]/10 text-[#058148]'
                       }`}
                     >
                       {u.isActive ? 'Desactivar' : 'Activar'}
@@ -359,13 +360,13 @@ export default function UsersManagementPage() {
 
       {/* Modal: Crear Usuario */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 border border-stone-200 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-stone-100">
-              <h3 className="font-bold text-lg text-stone-900">Registrar Nuevo Usuario</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C2627]/60 p-4 backdrop-blur-sm">
+          <div className="jar-enter max-h-[90vh] w-full max-w-md space-y-4 overflow-y-auto rounded-3xl border border-[#E388BB]/45 bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#E388BB]/25 pb-3">
+              <h3 className="text-lg font-extrabold text-[#1C2627]">Registrar Nuevo Usuario</h3>
               <button
                 onClick={() => setShowCreateModal(false)}
-                className="text-stone-400 hover:text-stone-700 text-lg font-bold"
+                className="text-lg font-bold text-[#8A4559] hover:text-[#AB3488]"
               >
                 ✕
               </button>
@@ -382,7 +383,7 @@ export default function UsersManagementPage() {
                   value={formData.username}
                   onChange={(e) => setFormData({ ...formData, username: e.target.value })}
                   placeholder="ej. carlos.mesero"
-                  className="w-full px-3.5 py-2 rounded-lg border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-700"
+                  className="w-full rounded-xl border border-[#E388BB]/45 bg-[#fffafb] px-3.5 py-2 text-sm outline-none focus:border-[#086CA2] focus:ring-2 focus:ring-[#0387C0]/20"
                 />
               </div>
 
@@ -397,7 +398,7 @@ export default function UsersManagementPage() {
                   value={formData.password}
                   onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                   placeholder="••••••••"
-                  className="w-full px-3.5 py-2 rounded-lg border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-700"
+                  className="w-full rounded-xl border border-[#E388BB]/45 bg-[#fffafb] px-3.5 py-2 text-sm outline-none focus:border-[#086CA2] focus:ring-2 focus:ring-[#0387C0]/20"
                 />
               </div>
 
@@ -412,7 +413,7 @@ export default function UsersManagementPage() {
                     value={formData.firstName}
                     onChange={(e) => setFormData({ ...formData, firstName: e.target.value })}
                     placeholder="Carlos"
-                    className="w-full px-3.5 py-2 rounded-lg border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-700"
+                    className="w-full rounded-xl border border-[#E388BB]/45 bg-[#fffafb] px-3.5 py-2 text-sm outline-none focus:border-[#086CA2] focus:ring-2 focus:ring-[#0387C0]/20"
                   />
                 </div>
                 <div>
@@ -425,7 +426,7 @@ export default function UsersManagementPage() {
                     value={formData.lastName}
                     onChange={(e) => setFormData({ ...formData, lastName: e.target.value })}
                     placeholder="Quispe"
-                    className="w-full px-3.5 py-2 rounded-lg border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-700"
+                    className="w-full rounded-xl border border-[#E388BB]/45 bg-[#fffafb] px-3.5 py-2 text-sm outline-none focus:border-[#086CA2] focus:ring-2 focus:ring-[#0387C0]/20"
                   />
                 </div>
               </div>
@@ -448,8 +449,8 @@ export default function UsersManagementPage() {
                         }
                         className={`p-2.5 rounded-lg border text-left text-xs font-semibold transition-colors flex items-center justify-between ${
                           isSelected
-                            ? 'bg-amber-100 border-amber-600 text-amber-950 ring-1 ring-amber-600'
-                            : 'bg-stone-50 border-stone-200 text-stone-700 hover:bg-stone-100'
+                            ? 'border-[#C659A2] bg-[#E388BB]/25 text-[#8A4559] ring-1 ring-[#C659A2]'
+                            : 'border-[#E388BB]/35 bg-[#fffafb] text-[#8A4559] hover:bg-[#E388BB]/10'
                         }`}
                       >
                         <span>{role.label}</span>
@@ -460,18 +461,18 @@ export default function UsersManagementPage() {
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-stone-100 flex items-center justify-end gap-2">
+              <div className="flex items-center justify-end gap-2 border-t border-[#E388BB]/25 pt-3">
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(false)}
-                  className="px-4 py-2 rounded-lg border border-stone-300 text-stone-700 text-sm font-medium hover:bg-stone-100"
+                  className="rounded-xl border border-[#E388BB]/45 px-4 py-2 text-sm font-bold text-[#8A4559] hover:bg-[#fffafb]"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-4 py-2 rounded-lg bg-amber-800 hover:bg-amber-900 text-white text-sm font-medium disabled:opacity-50"
+                  className="rounded-xl bg-gradient-to-r from-[#C659A2] to-[#F86A7B] px-4 py-2 text-sm font-bold text-white shadow-sm disabled:opacity-50"
                 >
                   {isSubmitting ? 'Guardando...' : 'Crear Usuario'}
                 </button>
@@ -483,18 +484,18 @@ export default function UsersManagementPage() {
 
       {/* Modal: Editar Roles */}
       {selectedUserForRoles && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6 border border-stone-200 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-stone-100">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C2627]/60 p-4 backdrop-blur-sm">
+          <div className="jar-enter w-full max-w-sm space-y-4 rounded-3xl border border-[#E388BB]/45 bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#E388BB]/25 pb-3">
               <div>
-                <h3 className="font-bold text-base text-stone-900">Asignar Roles</h3>
-                <p className="text-xs text-stone-500">
+                <h3 className="text-base font-extrabold text-[#1C2627]">Asignar Roles</h3>
+                <p className="text-xs text-[#8A4559]">
                   Usuario: @{selectedUserForRoles.username}
                 </p>
               </div>
               <button
                 onClick={() => setSelectedUserForRoles(null)}
-                className="text-stone-400 hover:text-stone-700 text-lg font-bold"
+                className="text-lg font-bold text-[#8A4559] hover:text-[#AB3488]"
               >
                 ✕
               </button>
@@ -512,8 +513,8 @@ export default function UsersManagementPage() {
                     }
                     className={`w-full p-3 rounded-lg border text-left text-sm font-medium transition-colors flex items-center justify-between ${
                       isSelected
-                        ? 'bg-amber-100 border-amber-600 text-amber-950 ring-1 ring-amber-600'
-                        : 'bg-stone-50 border-stone-200 text-stone-700 hover:bg-stone-100'
+                        ? 'border-[#C659A2] bg-[#E388BB]/25 text-[#8A4559] ring-1 ring-[#C659A2]'
+                        : 'border-[#E388BB]/35 bg-[#fffafb] text-[#8A4559] hover:bg-[#E388BB]/10'
                     }`}
                   >
                     <span>{role.label}</span>
@@ -523,11 +524,11 @@ export default function UsersManagementPage() {
               })}
             </div>
 
-            <div className="pt-3 border-t border-stone-100 flex items-center justify-end gap-2">
+            <div className="flex items-center justify-end gap-2 border-t border-[#E388BB]/25 pt-3">
               <button
                 type="button"
                 onClick={() => setSelectedUserForRoles(null)}
-                className="px-3 py-1.5 rounded-lg border border-stone-300 text-stone-700 text-xs font-medium hover:bg-stone-100"
+                className="rounded-xl border border-[#E388BB]/45 px-3 py-1.5 text-xs font-bold text-[#8A4559] hover:bg-[#fffafb]"
               >
                 Cancelar
               </button>
@@ -535,7 +536,7 @@ export default function UsersManagementPage() {
                 type="button"
                 onClick={handleSaveRoles}
                 disabled={isSubmitting}
-                className="px-3.5 py-1.5 rounded-lg bg-amber-800 hover:bg-amber-900 text-white text-xs font-medium disabled:opacity-50"
+                className="rounded-xl bg-gradient-to-r from-[#C659A2] to-[#F86A7B] px-3.5 py-1.5 text-xs font-bold text-white shadow-sm disabled:opacity-50"
               >
                 {isSubmitting ? 'Guardando...' : 'Guardar Cambios'}
               </button>

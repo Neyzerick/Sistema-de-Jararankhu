@@ -13,6 +13,40 @@ enum RoleName {
   COCINERO
 }
 
+enum StayStatus {
+  ACTIVA
+  FINALIZADA
+  CANCELADA
+}
+
+enum ShiftStatus {
+  ABIERTO
+  CERRADO
+}
+
+enum CashMovementType {
+  INGRESO
+  EGRESO
+}
+
+enum PaymentMethod {
+  EFECTIVO
+  QR
+  TARJETA
+  TRANSFERENCIA
+}
+
+enum PaymentStatus {
+  COMPLETADO
+  ANULADO
+}
+
+enum StayPaymentStatus {
+  PENDIENTE
+  PAGADO
+  EXONERADO
+}
+
 model User {
   id        String   @id @default(uuid())
   username  String   @unique
@@ -23,8 +57,13 @@ model User {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  userRoles UserRole[]
-  auditLogs AuditLog[]
+  userRoles        UserRole[]
+  auditLogs        AuditLog[]
+  stays            Stay[]
+  openedCashShifts CashShift[]    @relation("OpenedCashShifts")
+  closedCashShifts CashShift[]    @relation("ClosedCashShifts")
+  cashMovements    CashMovement[]
+  payments         Payment[]
 
   @@map("users")
 }
@@ -50,6 +89,117 @@ model UserRole {
 
   @@unique([userId, roleId])
   @@map("user_roles")
+}
+
+model Table {
+  id          String   @id @default(uuid())
+  number      Int      @unique
+  name        String
+  capacity    Int      @default(4)
+  isAvailable Boolean  @default(true) @map("is_available")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  stays Stay[]
+
+  @@map("tables")
+}
+
+model Stay {
+  id                        String            @id @default(uuid())
+  clientName                String            @map("client_name")
+  peopleCount               Int               @default(1) @map("people_count")
+  tableId                   String            @map("table_id")
+  userId                    String            @map("user_id")
+  startTime                 DateTime          @default(now()) @map("start_time")
+  endTime                   DateTime?         @map("end_time")
+  status                    StayStatus        @default(ACTIVA)
+  paymentStatus             StayPaymentStatus @default(PENDIENTE) @map("payment_status")
+  complimentaryDrinkClaimed Boolean           @default(false) @map("complimentary_drink_claimed")
+  totalMinutes              Int?              @map("total_minutes")
+  pricePerHour              Decimal           @default(15.00) @map("price_per_hour") @db.Decimal(10, 2)
+  timeCost                  Decimal?          @map("time_cost") @db.Decimal(10, 2)
+  notes                     String?
+  createdAt                 DateTime          @default(now()) @map("created_at")
+  updatedAt                 DateTime          @updatedAt @map("updated_at")
+
+  table    Table     @relation(fields: [tableId], references: [id], onDelete: Restrict)
+  user     User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  payments Payment[]
+
+  @@map("stays")
+}
+
+model TimeRateConfig {
+  id                 String   @id @default(uuid())
+  pricePerHour       Decimal  @default(15.00) @map("price_per_hour") @db.Decimal(10, 2)
+  minimumMinutes     Int      @default(30) @map("minimum_minutes")
+  gracePeriodMinutes Int      @default(5) @map("grace_period_minutes")
+  isActive           Boolean  @default(true) @map("is_active")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@map("time_rate_configs")
+}
+
+model CashShift {
+  id             String      @id @default(uuid())
+  userId         String      @map("user_id")
+  closedByUserId String?     @map("closed_by_user_id")
+  openedAt       DateTime    @default(now()) @map("opened_at")
+  closedAt       DateTime?   @map("closed_at")
+  initialCash    Decimal     @default(0.00) @map("initial_cash") @db.Decimal(10, 2)
+  expectedCash   Decimal?    @map("expected_cash") @db.Decimal(10, 2)
+  actualCash     Decimal?    @map("actual_cash") @db.Decimal(10, 2)
+  difference     Decimal?    @db.Decimal(10, 2)
+  totalCard      Decimal?    @map("total_card") @db.Decimal(10, 2)
+  totalQr        Decimal?    @map("total_qr") @db.Decimal(10, 2)
+  totalSales     Decimal?    @map("total_sales") @db.Decimal(10, 2)
+  status         ShiftStatus @default(ABIERTO)
+  notes          String?
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  openedBy  User           @relation("OpenedCashShifts", fields: [userId], references: [id], onDelete: Restrict)
+  closedBy  User?          @relation("ClosedCashShifts", fields: [closedByUserId], references: [id], onDelete: SetNull)
+  movements CashMovement[]
+  payments  Payment[]
+
+  @@map("cash_shifts")
+}
+
+model CashMovement {
+  id          String           @id @default(uuid())
+  cashShiftId String           @map("cash_shift_id")
+  userId      String           @map("user_id")
+  type        CashMovementType
+  amount      Decimal          @db.Decimal(10, 2)
+  reason      String
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  cashShift CashShift @relation(fields: [cashShiftId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@map("cash_movements")
+}
+
+model Payment {
+  id             String        @id @default(uuid())
+  stayId         String?       @map("stay_id")
+  cashShiftId    String?       @map("cash_shift_id")
+  userId         String        @map("user_id")
+  method         PaymentMethod
+  amount         Decimal       @db.Decimal(10, 2)
+  amountReceived Decimal?      @map("amount_received") @db.Decimal(10, 2)
+  change         Decimal?      @db.Decimal(10, 2)
+  status         PaymentStatus @default(COMPLETADO)
+  notes          String?
+  createdAt      DateTime      @default(now()) @map("created_at")
+
+  stay      Stay?      @relation(fields: [stayId], references: [id], onDelete: SetNull)
+  cashShift CashShift? @relation(fields: [cashShiftId], references: [id], onDelete: SetNull)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@map("payments")
 }
 
 model AuditLog {

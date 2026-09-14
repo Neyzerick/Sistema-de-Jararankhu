@@ -1,0 +1,417 @@
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { AuditService } from '../audit/audit.service.js';
+import { OpenShiftDto } from './dto/open-shift.dto.js';
+import { CloseShiftDto } from './dto/close-shift.dto.js';
+import { CreateMovementDto } from './dto/create-movement.dto.js';
+
+@Injectable()
+export class CashService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditService: AuditService,
+  ) {}
+
+  async getCurrentShift() {
+    const shift = await this.prisma.cashShift.findFirst({
+      where: { status: 'ABIERTO' },
+      orderBy: { openedAt: 'desc' },
+      include: {
+        openedBy: {
+          select: {
+            id: true,
+            username: true,
+            firstName: true,
+            lastName: true,
+          },
+        },
+        movements: {
+          orderBy: { createdAt: 'desc' },
+          include: {
+            user: {
+              select: {
+                id: true,
+                username: true,
+                firstName: true,
+                lastName: true,
+              },
+            },
+          },
+        },
+        payments: {
+          where: { status: 'COMPLETADO' },
+          orderBy: { createdAt: 'desc' },
+          include: {
+            user: {
+              select: {
+                id: true,
+                username: true,
+                firstName: true,
+                lastName: true,
+              },
+            },
+            stay: {
+              include: {
+                table: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!shift) {
+      return null;
+    }
+
+    const initialCash = Number(shift.initialCash);
+
+    let totalCashSales = 0;
+    let totalQrSales = 0;
+    let totalCardSales = 0;
+
+    for (const payment of shift.payments) {
+      const amount = Number(payment.amount);
+      if (payment.method === 'EFECTIVO') {
+        totalCashSales += amount;
+      } else if (payment.method === 'QR' || payment.method === 'TRANSFERENCIA') {
+        totalQrSales += amount;
+      } else if (payment.method === 'TARJETA') {
+        totalCardSales += amount;
+      }
+    }
+
+    const totalSales = Number((totalCashSales + totalQrSales + totalCardSales).toFixed(2));
+
+    let totalCashIn = 0;
+    let totalCashOut = 0;
+
+    for (const movement of shift.movements) {
+      const amount = Number(movement.amount);
+      if (movement.type === 'INGRESO') {
+        totalCashIn += amount;
+      } else if (movement.type === 'EGRESO') {
+        totalCashOut += amount;
+      }
+    }
+
+    const expectedCash = Number(
+      (initialCash + totalCashSales + totalCashIn - totalCashOut).toFixed(2),
+    );
+
+    return {
+      ...shift,
+      initialCash,
+      expectedCash,
+      actualCash: shift.actualCash ? Number(shift.actualCash) : null,
+      difference: shift.difference ? Number(shift.difference) : null,
+      totalSales,
+      totalCashSales: Number(totalCashSales.toFixed(2)),
+      totalQrSales: Number(totalQrSales.toFixed(2)),
+      totalCardSales: Number(totalCardSales.toFixed(2)),
+      totalCashIn: Number(totalCashIn.toFixed(2)),
+      totalCashOut: Number(totalCashOut.toFixed(2)),
+      movements: shift.movements.map((m) => ({
+        ...m,
+        amount: Number(m.amount),
+      })),
+      payments: shift.payments.map((p) => ({
+        ...p,
+        amount: Number(p.amount),
+        amountReceived: p.amountReceived ? Number(p.amountReceived) : null,
+        change: p.change ? Number(p.change) : null,
+        stay: p.stay
+          ? {
+              ...p.stay,
+              pricePerHour: Number(p.stay.pricePerHour),
+              timeCost: p.stay.timeCost ? Number(p.stay.timeCost) : null,
+            }
+          : null,
+      })),
+    };
+  }
+
+  async openShift(dto: OpenShiftDto, userId: string) {
+    const activeShift = await this.prisma.cashShift.findFirst({
+      where: { status: 'ABIERTO' },
+    });
+
+    if (activeShift) {
+      throw new BadRequestException('Ya existe un turno de caja abierto en el sistema');
+    }
+
+    const newShift = await this.prisma.cashShift.create({
+      data: {
+        userId,
+        initialCash: dto.initialCash,
+        status: 'ABIERTO',
+        notes: dto.notes,
+      },
+    });
+
+    await this.auditService.log({
+      action: 'CASH_SHIFT_OPENED',
+      entity: 'CashShift',
+      entityId: newShift.id,
+      userId,
+      details: {
+        initialCash: dto.initialCash,
+        notes: dto.notes,
+      },
+    });
+
+    return this.getCurrentShift();
+  }
+
+  async closeShift(shiftId: string, dto: CloseShiftDto, userId: string) {
+    const shift = await this.prisma.cashShift.findUnique({
+      where: { id: shiftId },
+      include: {
+        payments: { where: { status: 'COMPLETADO' } },
+        movements: true,
+      },
+    });
+
+    if (!shift) {
+      throw new NotFoundException('Turno de caja no encontrado');
+    }
+
+    if (shift.status !== 'ABIERTO') {
+      throw new BadRequestException('El turno de caja ya se encuentra cerrado');
+    }
+
+    const initialCash = Number(shift.initialCash);
+
+    let totalCashSales = 0;
+    let totalQrSales = 0;
+    let totalCardSales = 0;
+
+    for (const payment of shift.payments) {
+      const amount = Number(payment.amount);
+      if (payment.method === 'EFECTIVO') {
+        totalCashSales += amount;
+      } else if (payment.method === 'QR' || payment.method === 'TRANSFERENCIA') {
+        totalQrSales += amount;
+      } else if (payment.method === 'TARJETA') {
+        totalCardSales += amount;
+      }
+    }
+
+    const totalSales = Number((totalCashSales + totalQrSales + totalCardSales).toFixed(2));
+
+    let totalCashIn = 0;
+    let totalCashOut = 0;
+
+    for (const movement of shift.movements) {
+      const amount = Number(movement.amount);
+      if (movement.type === 'INGRESO') {
+        totalCashIn += amount;
+      } else if (movement.type === 'EGRESO') {
+        totalCashOut += amount;
+      }
+    }
+
+    const expectedCash = Number(
+      (initialCash + totalCashSales + totalCashIn - totalCashOut).toFixed(2),
+    );
+    const actualCash = Number(dto.actualCash.toFixed(2));
+    const difference = Number((actualCash - expectedCash).toFixed(2));
+
+    const updatedNotes = dto.notes
+      ? shift.notes
+        ? `${shift.notes} | Cierre: ${dto.notes}`
+        : dto.notes
+      : shift.notes;
+
+    const closedShift = await this.prisma.cashShift.update({
+      where: { id: shiftId },
+      data: {
+        status: 'CERRADO',
+        closedByUserId: userId,
+        closedAt: new Date(),
+        expectedCash,
+        actualCash,
+        difference,
+        totalCard: totalCardSales,
+        totalQr: totalQrSales,
+        totalSales,
+        notes: updatedNotes,
+      },
+      include: {
+        openedBy: {
+          select: {
+            id: true,
+            username: true,
+            firstName: true,
+            lastName: true,
+          },
+        },
+        closedBy: {
+          select: {
+            id: true,
+            username: true,
+            firstName: true,
+            lastName: true,
+          },
+        },
+      },
+    });
+
+    await this.auditService.log({
+      action: 'CASH_SHIFT_CLOSED',
+      entity: 'CashShift',
+      entityId: shiftId,
+      userId,
+      details: {
+        initialCash,
+        expectedCash,
+        actualCash,
+        difference,
+        totalSales,
+        totalCashSales,
+        totalQrSales,
+        totalCardSales,
+      },
+    });
+
+    return {
+      ...closedShift,
+      initialCash: Number(closedShift.initialCash),
+      expectedCash: closedShift.expectedCash ? Number(closedShift.expectedCash) : null,
+      actualCash: closedShift.actualCash ? Number(closedShift.actualCash) : null,
+      difference: closedShift.difference ? Number(closedShift.difference) : null,
+      totalCard: closedShift.totalCard ? Number(closedShift.totalCard) : null,
+      totalQr: closedShift.totalQr ? Number(closedShift.totalQr) : null,
+      totalSales: closedShift.totalSales ? Number(closedShift.totalSales) : null,
+    };
+  }
+
+  async createMovement(shiftId: string, dto: CreateMovementDto, userId: string) {
+    const shift = await this.prisma.cashShift.findUnique({
+      where: { id: shiftId },
+    });
+
+    if (!shift) {
+      throw new NotFoundException('Turno de caja no encontrado');
+    }
+
+    if (shift.status !== 'ABIERTO') {
+      throw new BadRequestException('No se pueden registrar movimientos en un turno de caja cerrado');
+    }
+
+    const movement = await this.prisma.cashMovement.create({
+      data: {
+        cashShiftId: shiftId,
+        userId,
+        type: dto.type,
+        amount: dto.amount,
+        reason: dto.reason,
+      },
+      include: {
+        user: {
+          select: {
+            id: true,
+            username: true,
+            firstName: true,
+            lastName: true,
+          },
+        },
+      },
+    });
+
+    await this.auditService.log({
+      action: 'CASH_MOVEMENT_CREATED',
+      entity: 'CashMovement',
+      entityId: movement.id,
+      userId,
+      details: {
+        shiftId,
+        type: dto.type,
+        amount: dto.amount,
+        reason: dto.reason,
+      },
+    });
+
+    return {
+      ...movement,
+      amount: Number(movement.amount),
+    };
+  }
+
+  async getShiftsHistory(limit = 20, offset = 0) {
+    const [shifts, total] = await Promise.all([
+      this.prisma.cashShift.findMany({
+        take: limit,
+        skip: offset,
+        orderBy: { openedAt: 'desc' },
+        include: {
+          openedBy: {
+            select: {
+              id: true,
+              username: true,
+              firstName: true,
+              lastName: true,
+            },
+          },
+          closedBy: {
+            select: {
+              id: true,
+              username: true,
+              firstName: true,
+              lastName: true,
+            },
+          },
+          _count: {
+            select: {
+              payments: true,
+              movements: true,
+            },
+          },
+        },
+      }),
+      this.prisma.cashShift.count(),
+    ]);
+
+    return {
+      total,
+      limit,
+      offset,
+      shifts: shifts.map((s) => ({
+        ...s,
+        initialCash: Number(s.initialCash),
+        expectedCash: s.expectedCash ? Number(s.expectedCash) : null,
+        actualCash: s.actualCash ? Number(s.actualCash) : null,
+        difference: s.difference ? Number(s.difference) : null,
+        totalCard: s.totalCard ? Number(s.totalCard) : null,
+        totalQr: s.totalQr ? Number(s.totalQr) : null,
+        totalSales: s.totalSales ? Number(s.totalSales) : null,
+      })),
+    };
+  }
+
+  async getShiftMovements(shiftId: string) {
+    const movements = await this.prisma.cashMovement.findMany({
+      where: { cashShiftId: shiftId },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        user: {
+          select: {
+            id: true,
+            username: true,
+            firstName: true,
+            lastName: true,
+          },
+        },
+      },
+    });
+
+    return movements.map((m) => ({
+      ...m,
+      amount: Number(m.amount),
+    }));
+  }
+}

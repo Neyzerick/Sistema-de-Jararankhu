@@ -1,0 +1,76 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Param,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { CashService } from './cash.service.js';
+import { OpenShiftDto } from './dto/open-shift.dto.js';
+import { CloseShiftDto } from './dto/close-shift.dto.js';
+import { CreateMovementDto } from './dto/create-movement.dto.js';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import { RolesGuard } from '../auth/guards/roles.guard.js';
+import { Roles } from '../auth/decorators/roles.decorator.js';
+import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
+
+@Controller('cash')
+@UseGuards(JwtAuthGuard, RolesGuard)
+export class CashController {
+  constructor(private readonly cashService: CashService) {}
+
+  @Get('current')
+  @Roles('ADMINISTRADOR', 'CAJERO')
+  getCurrentShift() {
+    return this.cashService.getCurrentShift();
+  }
+
+  @Post('open')
+  @Roles('ADMINISTRADOR', 'CAJERO')
+  openShift(
+    @Body() dto: OpenShiftDto,
+    @CurrentUser('sub') currentUserId: string,
+  ) {
+    return this.cashService.openShift(dto, currentUserId);
+  }
+
+  @Post(':id/close')
+  @Roles('ADMINISTRADOR', 'CAJERO')
+  closeShift(
+    @Param('id') id: string,
+    @Body() dto: CloseShiftDto,
+    @CurrentUser('sub') currentUserId: string,
+  ) {
+    return this.cashService.closeShift(id, dto, currentUserId);
+  }
+
+  @Post(':id/movements')
+  @Roles('ADMINISTRADOR', 'CAJERO')
+  createMovement(
+    @Param('id') id: string,
+    @Body() dto: CreateMovementDto,
+    @CurrentUser('sub') currentUserId: string,
+  ) {
+    return this.cashService.createMovement(id, dto, currentUserId);
+  }
+
+  @Get(':id/movements')
+  @Roles('ADMINISTRADOR', 'CAJERO')
+  getShiftMovements(@Param('id') id: string) {
+    return this.cashService.getShiftMovements(id);
+  }
+
+  @Get('history')
+  @Roles('ADMINISTRADOR', 'CAJERO')
+  getShiftsHistory(
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    return this.cashService.getShiftsHistory(
+      limit ? parseInt(limit, 10) : 20,
+      offset ? parseInt(offset, 10) : 0,
+    );
+  }
+}

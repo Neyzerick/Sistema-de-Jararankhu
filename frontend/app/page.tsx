@@ -1,8 +1,9 @@
 'use client';
-
+import Image from 'next/image';
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/components/auth-provider';
+import titulo from '../public/img/jararankhu-titulo.png';
 
 export default function HomePage() {
   const { user, isLoading } = useAuth();
@@ -19,10 +20,12 @@ export default function HomePage() {
   }, [user, isLoading, router]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-stone-100">
+    <div className="min-h-screen flex items-center justify-center bg-[#1C2627]">
       <div className="text-center">
-        <div className="text-4xl animate-bounce mb-3">☕</div>
-        <p className="text-stone-600 font-medium">Cargando Jararanco Anticafé...</p>
+        <div className="animate-bounce mb-3">
+          <Image src={titulo} alt="Jararankhu" priority className="mx-auto mb-6 h-auto w-full max-w-[16rem]" />
+        </div>
+        <p className="text-stone-200 font-semibold">Cargando Jararankhu Anticafé...</p>
       </div>
     </div>
   );
