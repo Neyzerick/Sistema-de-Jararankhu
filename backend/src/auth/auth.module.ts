@@ -6,6 +6,7 @@ import { AuthController } from './auth.controller.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { RolesGuard } from './guards/roles.guard.js';
 import { AuditModule } from '../audit/audit.module.js';
+import { AUTH_CONSTANTS } from './auth.constants.js';
 
 @Module({
   imports: [
@@ -13,12 +14,19 @@ import { AuditModule } from '../audit/audit.module.js';
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (configService: ConfigService) => ({
-        secret: configService.get<string>('JWT_SECRET'),
-        signOptions: {
-          expiresIn: (configService.get<string>('JWT_EXPIRATION') || '8h') as any,
-        },
-      }),
+      useFactory: (configService: ConfigService) => {
+        const secret = configService.get<string>('JWT_SECRET');
+        if (!secret) {
+          throw new Error('JWT_SECRET must be defined in environment variables');
+        }
+        return {
+          secret,
+          signOptions: {
+            algorithm: AUTH_CONSTANTS.JWT_ALGORITHM,
+            expiresIn: (configService.get<string>('JWT_EXPIRATION') || '8h') as any,
+          },
+        };
+      },
     }),
   ],
   controllers: [AuthController],

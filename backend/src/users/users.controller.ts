@@ -76,4 +76,22 @@ export class UsersController {
   ) {
     return this.usersService.assignRoles(id, assignRolesDto, currentUserId);
   }
+
+  @Post(':id/resend-activation')
+  @Roles('ADMINISTRADOR')
+  resendActivation(
+    @Param('id') id: string,
+    @CurrentUser('sub') currentUserId: string,
+  ) {
+    return this.usersService.resendActivation(id, currentUserId);
+  }
+
+  @Post(':id/reset-access')
+  @Roles('ADMINISTRADOR')
+  resetAccess(
+    @Param('id') id: string,
+    @CurrentUser('sub') currentUserId: string,
+  ) {
+    return this.usersService.resetAccess(id, currentUserId);
+  }
 }

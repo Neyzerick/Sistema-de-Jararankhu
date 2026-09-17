@@ -1,25 +1,25 @@
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+/**
+ * Base URL del proxy BFF (same-origin).
+ * Las peticiones van a /api/... que el Route Handler de Next.js
+ * reenvía al backend con la cookie HttpOnly `session_token`.
+ */
+const API_BASE_URL = '/api';
 
 export async function apiFetch<T = any>(
   endpoint: string,
   options: RequestInit = {},
 ): Promise<T> {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(options.headers as Record<string, string>),
   };
-
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
 
   const url = endpoint.startsWith('http') ? endpoint : `${API_BASE_URL}${endpoint}`;
 
   const response = await fetch(url, {
     ...options,
     headers,
+    credentials: 'include', // Enviar cookies HttpOnly automáticamente
   });
 
   const data = await response.json().catch(() => null);

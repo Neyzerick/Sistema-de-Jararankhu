@@ -74,7 +74,12 @@ export default function LoginPage() {
                   <div className="flex items-center rounded-xl border border-[#E388BB] bg-[#fffafb] text-[#AB3488] transition focus-within:border-[#086CA2] focus-within:ring-4 focus-within:ring-[#0387C0]/15"><span className="px-4"><UserIcon /></span><input id="username" type="text" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" autoFocus required placeholder="Ingresa tu usuario" className="min-w-0 flex-1 bg-transparent py-3 pr-4 text-sm text-[#1C2627] outline-none placeholder:text-[#8A4559]/60" /></div>
                 </div>
                 <div>
-                  <label htmlFor="password" className="mb-2 block text-sm font-semibold text-[#1C2627]">Contraseña</label>
+                  <div className="mb-2 flex items-center justify-between">
+                    <label htmlFor="password" className="block text-sm font-semibold text-[#1C2627]">Contraseña</label>
+                    <a href="/forgot-password" className="text-xs font-semibold text-[#AB3488] hover:text-[#086CA2] hover:underline">
+                      ¿Olvidaste tu contraseña?
+                    </a>
+                  </div>
                   <div className="flex items-center rounded-xl border border-[#E388BB] bg-[#fffafb] text-[#AB3488] transition focus-within:border-[#086CA2] focus-within:ring-4 focus-within:ring-[#0387C0]/15"><span className="px-4"><LockIcon /></span><input id="password" type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required placeholder="Ingresa tu contraseña" className="min-w-0 flex-1 bg-transparent py-3 text-sm text-[#1C2627] outline-none placeholder:text-[#8A4559]/60" /><button type="button" onClick={() => setShowPassword(!showPassword)} className="px-4 py-3 text-[#AB3488] transition hover:text-[#0387C0]" aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}><EyeIcon hidden={showPassword} /></button></div>
                 </div>
                 <button type="submit" disabled={isSubmitting} className="group flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#C659A2] via-[#F86A7B] to-[#FA924B] px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-[#C659A2]/25 transition hover:brightness-105 focus:outline-none focus:ring-4 focus:ring-[#E388BB]/50 disabled:cursor-not-allowed disabled:opacity-60">{isSubmitting ? <><span className="h-4 w-4 animate-spin rounded-full border-2 border-white/45 border-t-white" />Iniciando sesión...</> : <>Ingresar al sistema <span className="text-lg leading-none transition-transform group-hover:translate-x-1">→</span></>}</button>

@@ -26,8 +26,7 @@ export class StaysService {
           select: {
             id: true,
             username: true,
-            firstName: true,
-            lastName: true,
+            email: true,
           },
         },
       },
@@ -72,8 +71,7 @@ export class StaysService {
             select: {
               id: true,
               username: true,
-              firstName: true,
-              lastName: true,
+              email: true,
             },
           },
         },
@@ -107,8 +105,7 @@ export class StaysService {
           select: {
             id: true,
             username: true,
-            firstName: true,
-            lastName: true,
+            email: true,
           },
         },
       },
@@ -164,8 +161,7 @@ export class StaysService {
             select: {
               id: true,
               username: true,
-              firstName: true,
-              lastName: true,
+              email: true,
             },
           },
         },
@@ -258,8 +254,7 @@ export class StaysService {
             select: {
               id: true,
               username: true,
-              firstName: true,
-              lastName: true,
+              email: true,
             },
           },
         },
@@ -369,8 +364,7 @@ export class StaysService {
             select: {
               id: true,
               username: true,
-              firstName: true,
-              lastName: true,
+              email: true,
             },
           },
         },

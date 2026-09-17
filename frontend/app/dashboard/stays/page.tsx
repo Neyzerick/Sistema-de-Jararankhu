@@ -22,8 +22,7 @@ interface TableData {
     user: {
       id: string;
       username: string;
-      firstName: string;
-      lastName: string;
+      email?: string;
     };
   } | null;
 }
@@ -46,8 +45,7 @@ interface StayHistoryItem {
   };
   user: {
     username: string;
-    firstName: string;
-    lastName: string;
+    email?: string;
   };
 }
 

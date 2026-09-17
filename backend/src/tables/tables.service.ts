@@ -28,8 +28,7 @@ export class TablesService {
               select: {
                 id: true,
                 username: true,
-                firstName: true,
-                lastName: true,
+                email: true,
               },
             },
           },

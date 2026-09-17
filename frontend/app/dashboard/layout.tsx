@@ -49,7 +49,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
           <div className="hidden items-center gap-4 md:flex">
             <div className="text-right">
-              <p className="text-sm font-bold text-white">{user.firstName} {user.lastName}</p>
+              <p className="text-sm font-bold text-white">@{user.username}</p>
               <div className="mt-1 flex justify-end gap-1">{user.roles.map((role) => <span key={role} className="rounded-full bg-[#086CA2] px-2 py-0.5 text-[10px] font-bold text-white">{role}</span>)}
               </div>
             </div><button onClick={logout} className="rounded-xl border border-[#F86A7B]/50 px-3 py-2 text-xs font-bold text-[#FDD263] transition hover:bg-[#F86A7B] hover:text-white">Salir</button>
@@ -57,7 +57,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className="rounded-xl p-2 text-white md:hidden" aria-label="Abrir menú"><svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeWidth="2" d={mobileMenuOpen ? 'M6 18L18 6M6 6l12 12' : 'M4 6h16M4 12h16M4 18h16'} /></svg></button>
         </div>
         {mobileMenuOpen && <div className="border-t border-white/10 px-4 pb-4 pt-3 md:hidden">
-          <p className="mb-3 text-sm font-bold text-white">{user.firstName} {user.lastName}</p>
+          <p className="mb-3 text-sm font-bold text-white">@{user.username}</p>
           <div className="space-y-1">{navItems.filter((item) => item.show).map((item) => <Link key={item.href} href={item.href} onClick={() => setMobileMenuOpen(false)} className="block rounded-xl px-3 py-2 text-sm font-semibold text-white/80 hover:bg-white/10">{item.icon} &nbsp;{item.label}</Link>)}</div><button onClick={logout} className="mt-3 w-full rounded-xl bg-[#F86A7B] px-3 py-2 text-left text-sm font-bold text-white">Cerrar sesión</button></div>}
       </header>
       <main className="mx-auto w-full max-w-7xl p-4 sm:p-6 lg:p-8">{children}</main>

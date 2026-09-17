@@ -40,8 +40,7 @@ export class AuditService {
           select: {
             id: true,
             username: true,
-            firstName: true,
-            lastName: true,
+            email: true,
           },
         },
       },

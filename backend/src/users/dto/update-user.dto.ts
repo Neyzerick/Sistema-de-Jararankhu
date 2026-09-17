@@ -1,22 +1,13 @@
-import { IsString, IsOptional, MinLength, MaxLength } from 'class-validator';
+import { IsString, IsOptional, MinLength, MaxLength, IsEmail } from 'class-validator';
 
 export class UpdateUserDto {
   @IsString()
   @IsOptional()
-  @MinLength(3)
-  @MaxLength(50)
+  @MinLength(3, { message: 'El nombre de usuario debe tener al menos 3 caracteres' })
+  @MaxLength(50, { message: 'El nombre de usuario no puede exceder 50 caracteres' })
   username?: string;
 
-  @IsString()
+  @IsEmail({}, { message: 'Debe ser un correo electrónico válido' })
   @IsOptional()
-  @MinLength(5)
-  password?: string;
-
-  @IsString()
-  @IsOptional()
-  firstName?: string;
-
-  @IsString()
-  @IsOptional()
-  lastName?: string;
+  email?: string;
 }

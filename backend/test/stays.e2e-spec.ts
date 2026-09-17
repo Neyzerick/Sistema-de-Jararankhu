@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
+import { PrismaService } from '../src/prisma/prisma.service.js';
 
 describe('Stays & Tables Module (e2e)', () => {
   let app: INestApplication;
@@ -31,6 +32,16 @@ describe('Stays & Tables Module (e2e)', () => {
       .expect(201);
 
     adminToken = loginRes.body.access_token;
+
+    // Limpiar estadías activas previas para asegurar estado limpio
+    const prisma = app.get(PrismaService);
+    await prisma.stay.updateMany({
+      where: { status: 'ACTIVA' },
+      data: { status: 'FINALIZADA', endTime: new Date() },
+    });
+    await prisma.table.updateMany({
+      data: { isAvailable: true },
+    });
   });
 
   afterAll(async () => {

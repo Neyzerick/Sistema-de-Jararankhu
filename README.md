@@ -79,6 +79,7 @@ DATABASE_URL="postgresql://postgres:postgres@localhost:5432/jararanco?schema=pub
 JWT_SECRET="jararanco-dev-secret-change-in-production"
 JWT_EXPIRATION="8h"
 PORT=3001
+ADMIN_INITIAL_PASSWORD="define-una-contrasena-inicial-unica-y-segura"
 ```
 
 ### Frontend (`frontend/.env.local`) (Opcional en desarrollo)
@@ -108,9 +109,9 @@ npx prisma migrate dev
 npx tsx prisma/seed.ts
 ```
 
-> **Credenciales iniciales creadas por el seed:**
+> **Cuenta inicial creada por el seed:**
 > - **Usuario:** `admin`
-> - **Contraseña:** `admin123`
+> - **Contraseña:** el valor privado de `ADMIN_INITIAL_PASSWORD` configurado en `backend/.env`.
 > - **Rol:** `ADMINISTRADOR`
 
 ### 2. Ejecución del Backend

@@ -38,16 +38,27 @@ async function main() {
   console.log('Roles created/verified.');
 
   // 2. Admin User
-  const hashedPassword = await bcrypt.hash('admin123', 10);
+  const adminPassword = process.env.ADMIN_INITIAL_PASSWORD;
+  if (!adminPassword) {
+    throw new Error(
+      'ADMIN_INITIAL_PASSWORD must be defined before running the database seed.',
+    );
+  }
+  if (adminPassword.length < 8) {
+    throw new Error(
+      'ADMIN_INITIAL_PASSWORD must contain at least 8 characters.',
+    );
+  }
+  const hashedPassword = await bcrypt.hash(adminPassword, 10);
 
   const admin = await prisma.user.upsert({
     where: { username: 'admin' },
     update: {},
     create: {
       username: 'admin',
-      password: hashedPassword,
-      firstName: 'Administrador',
-      lastName: 'Sistema',
+      email: 'admin@jararankhu.local',
+      passwordHash: hashedPassword,
+      accessStatus: 'ACTIVE',
     },
   });
 
@@ -65,7 +76,7 @@ async function main() {
     },
   });
 
-  console.log('Admin user verified (admin / admin123).');
+  console.log('Admin user verified (username: admin).');
 
   // 3. Mesas iniciales (Sprint 2)
   const initialTables = [

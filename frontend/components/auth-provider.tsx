@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import { User, getToken, saveToken, removeToken } from '../lib/auth';
+import { User } from '../lib/auth';
 import { apiFetch } from '../lib/api';
 
 interface AuthContextType {
@@ -24,50 +24,46 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
   useEffect(() => {
-    const storedToken = getToken();
-    if (!storedToken) {
-      setIsLoading(false);
-      if (pathname.startsWith('/dashboard')) {
-        router.replace('/login');
-      }
-      return;
-    }
+    let isMounted = true;
 
-    setToken(storedToken);
     apiFetch<User>('/auth/profile')
       .then((profile) => {
-        setUser(profile);
+        if (isMounted) {
+          setUser(profile);
+        }
       })
       .catch(() => {
-        removeToken();
-        setToken(null);
-        setUser(null);
-        if (pathname.startsWith('/dashboard')) {
-          router.replace('/login');
+        if (isMounted) {
+          setUser(null);
+          if (pathname.startsWith('/dashboard')) {
+            router.replace('/login');
+          }
         }
       })
       .finally(() => {
-        setIsLoading(false);
+        if (isMounted) {
+          setIsLoading(false);
+        }
       });
+
+    return () => {
+      isMounted = false;
+    };
   }, [pathname, router]);
 
   const login = async (username: string, password: string) => {
-    const res = await apiFetch<{ access_token: string; user: User }>('/auth/login', {
+    const res = await apiFetch<{ user: User }>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ username, password }),
     });
 
-    saveToken(res.access_token);
-    setToken(res.access_token);
     setUser(res.user);
     router.push('/dashboard');
   };
 
   const logout = () => {
-    // Call backend logout endpoint (audit/stateless) and clean local state
+    // Invocamos el endpoint de logout para limpiar la cookie HttpOnly y registrar auditoría
     apiFetch('/auth/logout', { method: 'POST' }).catch(() => {});
-    removeToken();
-    setToken(null);
     setUser(null);
     router.push('/login');
   };

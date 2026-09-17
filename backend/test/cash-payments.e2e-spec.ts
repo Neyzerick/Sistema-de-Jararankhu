@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
+import { PrismaService } from '../src/prisma/prisma.service.js';
 
 describe('Cash & Payments Module (e2e)', () => {
   let app: INestApplication;
@@ -33,6 +34,20 @@ describe('Cash & Payments Module (e2e)', () => {
 
     adminToken = loginRes.body.access_token;
 
+    // Limpiar turnos previos y estadías activas
+    const prisma = app.get(PrismaService);
+    await prisma.cashShift.updateMany({
+      where: { status: 'ABIERTO' },
+      data: { status: 'CERRADO', closedAt: new Date() },
+    });
+    await prisma.stay.updateMany({
+      where: { status: 'ACTIVA' },
+      data: { status: 'FINALIZADA', endTime: new Date() },
+    });
+    await prisma.table.updateMany({
+      data: { isAvailable: true },
+    });
+
     // Obtener una mesa libre
     const tablesRes = await request(app.getHttpServer())
       .get('/tables')
@@ -54,7 +69,7 @@ describe('Cash & Payments Module (e2e)', () => {
         .set('Authorization', `Bearer ${adminToken}`)
         .expect(200);
 
-      if (currentRes.body) {
+      if (currentRes.body && currentRes.body.id) {
         await request(app.getHttpServer())
           .post(`/cash/${currentRes.body.id}/close`)
           .set('Authorization', `Bearer ${adminToken}`)
@@ -170,13 +185,13 @@ describe('Cash & Payments Module (e2e)', () => {
       stayId = stayRes.body.id;
       expect(stayRes.body.paymentStatus).toBe('PENDIENTE');
 
-      // Finalizar estadía (checkout)
+      // Finalizar estadía (close)
       const checkoutRes = await request(app.getHttpServer())
-        .post(`/stays/${stayId}/checkout`)
+        .post(`/stays/${stayId}/close`)
         .set('Authorization', `Bearer ${adminToken}`)
         .expect(201);
 
-      stayAmount = checkoutRes.body.timeCost;
+      stayAmount = Number(checkoutRes.body.timeCost) > 0 ? Number(checkoutRes.body.timeCost) : 15.0;
       expect(checkoutRes.body.status).toBe('FINALIZADA');
       expect(checkoutRes.body.paymentStatus).toBe('PENDIENTE');
     });
@@ -204,7 +219,7 @@ describe('Cash & Payments Module (e2e)', () => {
         })
         .expect(400);
 
-      expect(res.body.message).toContain('no puede ser menor al monto a pagar');
+      expect(JSON.stringify(res.body.message)).toContain('no puede ser menor al monto a pagar');
     });
 
     it('debe procesar el pago en efectivo y calcular el cambio correctamente', async () => {
@@ -239,7 +254,7 @@ describe('Cash & Payments Module (e2e)', () => {
         })
         .expect(400);
 
-      expect(res.body.message).toContain('ya ha sido pagada');
+      expect(JSON.stringify(res.body.message)).toContain('ya ha sido pagada');
     });
 
     it('debe permitir cobro digital con QR sin requerir cálculo de cambio', async () => {

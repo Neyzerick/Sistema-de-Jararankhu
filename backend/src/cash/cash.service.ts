@@ -25,8 +25,7 @@ export class CashService {
           select: {
             id: true,
             username: true,
-            firstName: true,
-            lastName: true,
+            email: true,
           },
         },
         movements: {
@@ -36,8 +35,7 @@ export class CashService {
               select: {
                 id: true,
                 username: true,
-                firstName: true,
-                lastName: true,
+                email: true,
               },
             },
           },
@@ -50,8 +48,7 @@ export class CashService {
               select: {
                 id: true,
                 username: true,
-                firstName: true,
-                lastName: true,
+                email: true,
               },
             },
             stay: {
@@ -246,16 +243,14 @@ export class CashService {
           select: {
             id: true,
             username: true,
-            firstName: true,
-            lastName: true,
+            email: true,
           },
         },
         closedBy: {
           select: {
             id: true,
             username: true,
-            firstName: true,
-            lastName: true,
+            email: true,
           },
         },
       },
@@ -316,8 +311,7 @@ export class CashService {
           select: {
             id: true,
             username: true,
-            firstName: true,
-            lastName: true,
+            email: true,
           },
         },
       },
@@ -353,16 +347,14 @@ export class CashService {
             select: {
               id: true,
               username: true,
-              firstName: true,
-              lastName: true,
+              email: true,
             },
           },
           closedBy: {
             select: {
               id: true,
               username: true,
-              firstName: true,
-              lastName: true,
+              email: true,
             },
           },
           _count: {
@@ -402,8 +394,7 @@ export class CashService {
           select: {
             id: true,
             username: true,
-            firstName: true,
-            lastName: true,
+            email: true,
           },
         },
       },

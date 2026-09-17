@@ -1,10 +1,11 @@
 # ==================================================
-# 1. Dependencias
+# 1. Dependencias de paquetes
 # ==================================================
 node_modules/
 **/node_modules/
 .pnp
 .pnp.js
+.pnp.*
 .yarn/*
 !.yarn/patches
 !.yarn/plugins
@@ -14,18 +15,56 @@ node_modules/
 # ==================================================
 # 2. Variables de entorno y secretos (CRÍTICO)
 # ==================================================
+# Bloquear cualquier archivo .env (raíz y subcarpetas)
 .env
 .env*
 *.env
+**/.env
+**/.env*
+**/*.env
+# PERMITIR explícitamente las plantillas .env.example
 !.env.example
 !.env*.example
+!**/.env.example
+!**/.env*.example
+
+# Certificados, claves criptográficas y firmas
 *.pem
 *.key
 *.cert
 *.crt
+*.p12
+*.pfx
+*.asc
+id_rsa*
+id_ed25519*
+
+# Credenciales de servicios en la nube / APIs
+credentials.json
+service-account*.json
+gcp-key*.json
 
 # ==================================================
-# 3. Archivos de compilación y generados
+# 3. Base de Datos y Respaldos (CRÍTICO)
+# Evitar que dumps locales de PostgreSQL con datos reales se suban a Git
+# NOTA: NO ignorar *.sql genérico para conservar prisma/migrations/**/migration.sql
+# ==================================================
+*.dump
+*.backup
+*.bak
+backup*.sql
+dump*.sql
+**/backup*.sql
+**/dump*.sql
+*.sql.gz
+*.sql.tar
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+
+# ==================================================
+# 4. Archivos de compilación y empaquetado
 # ==================================================
 dist/
 **/dist/
@@ -39,8 +78,18 @@ out/
 **/*.tsbuildinfo
 next-env.d.ts
 
+# Cachés de compiladores y bundlers modernos (Vite, SWC, Turbopack)
+.turbo/
+**/.turbo/
+.cache/
+**/.cache/
+.swc/
+**/.swc/
+vite.config.*.timestamp*
+vitest.config.*.timestamp*
+
 # ==================================================
-# 4. Logs y depuración
+# 5. Logs y depuración
 # ==================================================
 logs/
 **/logs/
@@ -53,14 +102,14 @@ lerna-debug.log*
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 # ==================================================
-# 5. Cobertura y testing
+# 6. Cobertura y testing
 # ==================================================
 coverage/
 **/coverage/
 .nyc_output/
 
 # ==================================================
-# 6. Carpetas y archivos de IDEs y Editores
+# 7. Carpetas y archivos de IDEs, Editores y Asistentes
 # ==================================================
 .idea/
 *.sublime-workspace
@@ -73,9 +122,20 @@ coverage/
 !.vscode/tasks.json
 !.vscode/launch.json
 !.vscode/extensions.json
+.history/
+**/.history/
+.cursor/
+.claude/
+.gemini/
+
+# Archivos de intercambio (Vim, Nano, Emacs)
+*.swp
+*.swo
+*~
+*.bak
 
 # ==================================================
-# 7. Archivos del Sistema Operativo
+# 8. Archivos del Sistema Operativo
 # ==================================================
 .DS_Store
 .DS_Store?
@@ -88,10 +148,13 @@ Desktop.ini
 $RECYCLE.BIN/
 
 # ==================================================
-# 8. Temporales y despliegue
+# 9. Temporales y despliegue
 # ==================================================
 .temp/
 .tmp/
+temp/
+tmp/
+scratch/
 .vercel/
 pids/
 *.pid

@@ -22,7 +22,7 @@ export default function DashboardPage() {
         <div>
           <p className="text-sm font-bold text-[#FDD263]">Panel principal</p>
           <h1 className="mt-1 text-3xl font-extrabold tracking-[-.04em]">
-            ¡Hola, {user.firstName}!
+            ¡Hola, @{user.username}!
             <span className="inline-block jar-float">🦎</span>
           </h1>
           <p className="mt-2 max-w-xl text-sm leading-6 text-white/70">Bienvenida/o al espacio de trabajo de Jararankhu Anticafé.</p>

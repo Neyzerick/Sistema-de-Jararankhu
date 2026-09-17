@@ -4,9 +4,10 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
-import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
+import { MailService } from '../mail/mail.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import { AssignRolesDto } from './dto/assign-roles.dto.js';
@@ -18,18 +19,28 @@ export class UsersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
+    private readonly mailService: MailService,
   ) {}
 
   async create(createUserDto: CreateUserDto, currentUserId?: string) {
-    const existing = await this.prisma.user.findUnique({
-      where: { username: createUserDto.username },
-    });
+    const username = createUserDto.username.trim();
+    const email = createUserDto.email.toLowerCase().trim();
 
-    if (existing) {
+    const existingUsername = await this.prisma.user.findUnique({
+      where: { username },
+    });
+    if (existingUsername) {
       throw new ConflictException('El nombre de usuario ya está en uso');
     }
 
-    // Validate roles
+    const existingEmail = await this.prisma.user.findUnique({
+      where: { email },
+    });
+    if (existingEmail) {
+      throw new ConflictException('El correo electrónico ya está registrado');
+    }
+
+    // Validar roles
     for (const roleName of createUserDto.roles) {
       if (!VALID_ROLES.includes(roleName as any)) {
         throw new BadRequestException(`Rol no válido: ${roleName}`);
@@ -43,29 +54,50 @@ export class UsersService {
     });
 
     if (rolesInDb.length !== createUserDto.roles.length) {
-      throw new BadRequestException('Uno o más roles seleccionados no existen en la base de datos');
+      throw new BadRequestException(
+        'Uno o más roles seleccionados no existen en la base de datos',
+      );
     }
 
-    const hashedPassword = await bcrypt.hash(createUserDto.password, 10);
+    // Generar token seguro para activación
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto
+      .createHash('sha256')
+      .update(rawToken)
+      .digest('hex');
+    const expiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000); // 48 horas de vigencia
 
-    const user = await this.prisma.user.create({
-      data: {
-        username: createUserDto.username,
-        password: hashedPassword,
-        firstName: createUserDto.firstName,
-        lastName: createUserDto.lastName,
-        userRoles: {
-          create: rolesInDb.map((role) => ({
-            roleId: role.id,
-          })),
+    const user = await this.prisma.$transaction(async (tx) => {
+      const createdUser = await tx.user.create({
+        data: {
+          username,
+          email,
+          accessStatus: 'PENDING_ACTIVATION',
+          userRoles: {
+            create: rolesInDb.map((role) => ({
+              roleId: role.id,
+            })),
+          },
         },
-      },
-      include: {
-        userRoles: {
-          include: { role: true },
+        include: {
+          userRoles: {
+            include: { role: true },
+          },
         },
-      },
+      });
+
+      await tx.activationToken.create({
+        data: {
+          userId: createdUser.id,
+          tokenHash,
+          expiresAt,
+        },
+      });
+
+      return createdUser;
     });
+
+    await this.mailService.sendActivationEmail(user.email, user.username, rawToken);
 
     await this.auditService.log({
       action: 'USER_CREATED',
@@ -74,8 +106,18 @@ export class UsersService {
       userId: currentUserId,
       details: {
         username: user.username,
+        email: user.email,
         roles: createUserDto.roles,
+        accessStatus: 'PENDING_ACTIVATION',
       },
+    });
+
+    await this.auditService.log({
+      action: 'USER_ACTIVATION_SENT',
+      entity: 'User',
+      entityId: user.id,
+      userId: currentUserId,
+      details: { email: user.email },
     });
 
     return this.mapUser(user);
@@ -117,21 +159,26 @@ export class UsersService {
       throw new NotFoundException('Usuario no encontrado');
     }
 
-    if (updateUserDto.username && updateUserDto.username !== user.username) {
+    const dataToUpdate: any = {};
+
+    if (updateUserDto.username && updateUserDto.username.trim() !== user.username) {
       const existing = await this.prisma.user.findUnique({
-        where: { username: updateUserDto.username },
+        where: { username: updateUserDto.username.trim() },
       });
       if (existing) {
         throw new ConflictException('El nombre de usuario ya está en uso');
       }
+      dataToUpdate.username = updateUserDto.username.trim();
     }
 
-    const dataToUpdate: any = {};
-    if (updateUserDto.username) dataToUpdate.username = updateUserDto.username;
-    if (updateUserDto.firstName) dataToUpdate.firstName = updateUserDto.firstName;
-    if (updateUserDto.lastName) dataToUpdate.lastName = updateUserDto.lastName;
-    if (updateUserDto.password) {
-      dataToUpdate.password = await bcrypt.hash(updateUserDto.password, 10);
+    if (updateUserDto.email && updateUserDto.email.toLowerCase().trim() !== user.email) {
+      const existing = await this.prisma.user.findUnique({
+        where: { email: updateUserDto.email.toLowerCase().trim() },
+      });
+      if (existing) {
+        throw new ConflictException('El correo electrónico ya está registrado');
+      }
+      dataToUpdate.email = updateUserDto.email.toLowerCase().trim();
     }
 
     const updated = await this.prisma.user.update({
@@ -150,7 +197,7 @@ export class UsersService {
       entityId: updated.id,
       userId: currentUserId,
       details: {
-        updatedFields: Object.keys(dataToUpdate).filter((k) => k !== 'password'),
+        updatedFields: Object.keys(dataToUpdate),
       },
     });
 
@@ -158,19 +205,54 @@ export class UsersService {
   }
 
   async toggleActive(id: string, currentUserId?: string) {
-    const user = await this.prisma.user.findUnique({ where: { id } });
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      include: {
+        userRoles: {
+          include: { role: true },
+        },
+      },
+    });
+
     if (!user) {
       throw new NotFoundException('Usuario no encontrado');
     }
 
-    // Don't allow an admin to deactivate themselves
+    // Protección 1: No permitir que un admin se desactive a sí mismo
     if (id === currentUserId) {
       throw new BadRequestException('No puedes desactivar tu propia cuenta');
     }
 
+    const isCurrentAdmin = user.userRoles.some(
+      (ur) => ur.role.name === 'ADMINISTRADOR',
+    );
+
+    // Si se intenta desactivar a un administrador, validar que quede al menos otro activo
+    if (user.accessStatus === 'ACTIVE' && isCurrentAdmin) {
+      const otherActiveAdminsCount = await this.prisma.user.count({
+        where: {
+          id: { not: id },
+          accessStatus: 'ACTIVE',
+          userRoles: {
+            some: {
+              role: { name: 'ADMINISTRADOR' },
+            },
+          },
+        },
+      });
+
+      if (otherActiveAdminsCount === 0) {
+        throw new BadRequestException(
+          'No es posible desactivar este usuario porque es el único administrador activo del sistema',
+        );
+      }
+    }
+
+    const newStatus = user.accessStatus === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+
     const updated = await this.prisma.user.update({
       where: { id },
-      data: { isActive: !user.isActive },
+      data: { accessStatus: newStatus },
       include: {
         userRoles: {
           include: { role: true },
@@ -179,18 +261,118 @@ export class UsersService {
     });
 
     await this.auditService.log({
-      action: updated.isActive ? 'USER_ACTIVATED' : 'USER_DEACTIVATED',
+      action: newStatus === 'ACTIVE' ? 'USER_ACTIVATED_BY_ADMIN' : 'USER_DEACTIVATED',
       entity: 'User',
       entityId: updated.id,
       userId: currentUserId,
-      details: { isActive: updated.isActive },
+      details: { accessStatus: newStatus },
     });
 
     return this.mapUser(updated);
   }
 
-  async assignRoles(id: string, assignRolesDto: AssignRolesDto, currentUserId?: string) {
+  async resendActivation(id: string, currentUserId?: string) {
     const user = await this.prisma.user.findUnique({ where: { id } });
+
+    if (!user) {
+      throw new NotFoundException('Usuario no encontrado');
+    }
+
+    if (user.accessStatus !== 'PENDING_ACTIVATION') {
+      throw new BadRequestException(
+        'El usuario ya se encuentra activo o no está pendiente de activación',
+      );
+    }
+
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto
+      .createHash('sha256')
+      .update(rawToken)
+      .digest('hex');
+    const expiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000);
+
+    // Invalidar tokens previos pendientes
+    await this.prisma.activationToken.updateMany({
+      where: { userId: id, usedAt: null },
+      data: { usedAt: new Date() },
+    });
+
+    await this.prisma.activationToken.create({
+      data: {
+        userId: id,
+        tokenHash,
+        expiresAt,
+      },
+    });
+
+    await this.mailService.sendActivationEmail(user.email, user.username, rawToken);
+
+    await this.auditService.log({
+      action: 'ACTIVATION_RESENT',
+      entity: 'User',
+      entityId: user.id,
+      userId: currentUserId,
+      details: { email: user.email },
+    });
+
+    return {
+      message: `Enlace de activación reenviado con éxito al correo ${user.email}`,
+    };
+  }
+
+  async resetAccess(id: string, currentUserId?: string) {
+    const user = await this.prisma.user.findUnique({ where: { id } });
+
+    if (!user) {
+      throw new NotFoundException('Usuario no encontrado');
+    }
+
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto
+      .createHash('sha256')
+      .update(rawToken)
+      .digest('hex');
+    const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000); // 2 horas
+
+    // Invalidar tokens previos de recuperación para este usuario
+    await this.prisma.passwordResetToken.updateMany({
+      where: { userId: id, usedAt: null },
+      data: { usedAt: new Date() },
+    });
+
+    await this.prisma.passwordResetToken.create({
+      data: {
+        userId: id,
+        tokenHash,
+        expiresAt,
+      },
+    });
+
+    await this.mailService.sendPasswordResetEmail(user.email, user.username, rawToken);
+
+    await this.auditService.log({
+      action: 'PASSWORD_RESET_BY_ADMIN',
+      entity: 'User',
+      entityId: user.id,
+      userId: currentUserId,
+      details: { email: user.email },
+    });
+
+    return {
+      message: `Se enviaron instrucciones de restablecimiento de contraseña al correo ${user.email}`,
+    };
+  }
+
+  async assignRoles(id: string, assignRolesDto: AssignRolesDto, currentUserId?: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      include: {
+        userRoles: {
+          include: { role: true },
+        },
+      },
+    });
+
     if (!user) {
       throw new NotFoundException('Usuario no encontrado');
     }
@@ -201,6 +383,32 @@ export class UsersService {
       }
     }
 
+    const willHaveAdmin = assignRolesDto.roles.includes('ADMINISTRADOR');
+    const currentlyHasAdmin = user.userRoles.some(
+      (ur) => ur.role.name === 'ADMINISTRADOR',
+    );
+
+    // Protección: no permitir remover el rol de administrador si es el único
+    if (currentlyHasAdmin && !willHaveAdmin) {
+      const otherActiveAdminsCount = await this.prisma.user.count({
+        where: {
+          id: { not: id },
+          accessStatus: 'ACTIVE',
+          userRoles: {
+            some: {
+              role: { name: 'ADMINISTRADOR' },
+            },
+          },
+        },
+      });
+
+      if (otherActiveAdminsCount === 0) {
+        throw new BadRequestException(
+          'No puedes remover el rol de administrador a este usuario porque es el único administrador activo del sistema',
+        );
+      }
+    }
+
     const rolesInDb = await this.prisma.role.findMany({
       where: {
         name: { in: assignRolesDto.roles as any },
@@ -208,10 +416,11 @@ export class UsersService {
     });
 
     if (rolesInDb.length !== assignRolesDto.roles.length) {
-      throw new BadRequestException('Uno o más roles seleccionados no existen en la base de datos');
+      throw new BadRequestException(
+        'Uno o más roles seleccionados no existen en la base de datos',
+      );
     }
 
-    // Atomic update of user roles using transaction
     const updated = await this.prisma.$transaction(async (tx) => {
       await tx.userRole.deleteMany({
         where: { userId: id },
@@ -237,7 +446,7 @@ export class UsersService {
     });
 
     await this.auditService.log({
-      action: 'USER_ROLES_ASSIGNED',
+      action: 'USER_ROLES_UPDATED',
       entity: 'User',
       entityId: id,
       userId: currentUserId,
@@ -257,9 +466,8 @@ export class UsersService {
     return {
       id: user.id,
       username: user.username,
-      firstName: user.firstName,
-      lastName: user.lastName,
-      isActive: user.isActive,
+      email: user.email,
+      accessStatus: user.accessStatus,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
       roles: user.userRoles?.map((ur: any) => ur.role.name) ?? [],
