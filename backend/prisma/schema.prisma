@@ -24,6 +24,11 @@ enum ShiftStatus {
   CERRADO
 }
 
+enum ShiftType {
+  MANANA
+  TARDE
+}
+
 enum CashMovementType {
   INGRESO
   EGRESO
@@ -34,7 +39,9 @@ enum PaymentMethod {
   QR
   TARJETA
   TRANSFERENCIA
+  TARJETA_PREPAGO
 }
+
 
 enum PaymentStatus {
   COMPLETADO
@@ -155,6 +162,7 @@ model Stay {
   totalMinutes              Int?              @map("total_minutes")
   pricePerHour              Decimal           @default(15.00) @map("price_per_hour") @db.Decimal(10, 2)
   timeCost                  Decimal?          @map("time_cost") @db.Decimal(10, 2)
+  paidAmount                Decimal           @default(0.00) @map("paid_amount") @db.Decimal(10, 2)
   notes                     String?
   createdAt                 DateTime          @default(now()) @map("created_at")
   updatedAt                 DateTime          @updatedAt @map("updated_at")
@@ -178,22 +186,26 @@ model TimeRateConfig {
 }
 
 model CashShift {
-  id             String      @id @default(uuid())
-  userId         String      @map("user_id")
-  closedByUserId String?     @map("closed_by_user_id")
-  openedAt       DateTime    @default(now()) @map("opened_at")
-  closedAt       DateTime?   @map("closed_at")
-  initialCash    Decimal     @default(0.00) @map("initial_cash") @db.Decimal(10, 2)
-  expectedCash   Decimal?    @map("expected_cash") @db.Decimal(10, 2)
-  actualCash     Decimal?    @map("actual_cash") @db.Decimal(10, 2)
-  difference     Decimal?    @db.Decimal(10, 2)
-  totalCard      Decimal?    @map("total_card") @db.Decimal(10, 2)
-  totalQr        Decimal?    @map("total_qr") @db.Decimal(10, 2)
-  totalSales     Decimal?    @map("total_sales") @db.Decimal(10, 2)
-  status         ShiftStatus @default(ABIERTO)
-  notes          String?
-  createdAt      DateTime    @default(now()) @map("created_at")
-  updatedAt      DateTime    @updatedAt @map("updated_at")
+  id               String      @id @default(uuid())
+  userId           String      @map("user_id")
+  closedByUserId   String?     @map("closed_by_user_id")
+  shiftType        ShiftType   @default(MANANA) @map("shift_type")
+  openedAt         DateTime    @default(now()) @map("opened_at")
+  closedAt         DateTime?   @map("closed_at")
+  initialCash      Decimal     @default(0.00) @map("initial_cash") @db.Decimal(10, 2)
+  expectedCash     Decimal?    @map("expected_cash") @db.Decimal(10, 2)
+  actualCash       Decimal?    @map("actual_cash") @db.Decimal(10, 2)
+  difference       Decimal?    @db.Decimal(10, 2)
+  subtotalCash     Decimal?    @map("subtotal_cash") @db.Decimal(10, 2)
+  subtotalQr       Decimal?    @map("subtotal_qr") @db.Decimal(10, 2)
+  totalCard        Decimal?    @map("total_card") @db.Decimal(10, 2)
+  totalQr          Decimal?    @map("total_qr") @db.Decimal(10, 2)
+  totalSales       Decimal?    @map("total_sales") @db.Decimal(10, 2)
+  cashCountDetails Json?       @map("cash_count_details")
+  status           ShiftStatus @default(ABIERTO)
+  notes            String?
+  createdAt        DateTime    @default(now()) @map("created_at")
+  updatedAt        DateTime    @updatedAt @map("updated_at")
 
   openedBy  User           @relation("OpenedCashShifts", fields: [userId], references: [id], onDelete: Restrict)
   closedBy  User?          @relation("ClosedCashShifts", fields: [closedByUserId], references: [id], onDelete: SetNull)
@@ -208,9 +220,11 @@ model CashMovement {
   cashShiftId String           @map("cash_shift_id")
   userId      String           @map("user_id")
   type        CashMovementType
+  method      PaymentMethod    @default(EFECTIVO) @map("payment_method")
   amount      Decimal          @db.Decimal(10, 2)
   reason      String
   createdAt   DateTime         @default(now()) @map("created_at")
+
 
   cashShift CashShift @relation(fields: [cashShiftId], references: [id], onDelete: Cascade)
   user      User      @relation(fields: [userId], references: [id], onDelete: Restrict)

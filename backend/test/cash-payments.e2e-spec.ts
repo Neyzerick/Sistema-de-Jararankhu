@@ -314,4 +314,142 @@ describe('Cash & Payments Module (e2e)', () => {
       expect(shift.status).toBe('CERRADO');
     });
   });
+
+  describe('Sprint 3: División de Cuentas y Arqueo Detallado de Cortes', () => {
+    let secondShiftId: string;
+    let splitStayId: string;
+
+    it('debe abrir turno Tarde (T) especificando shiftType y Saldo Anterior', async () => {
+      const openRes = await request(app.getHttpServer())
+        .post('/cash/open')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          initialCash: 200.0,
+          shiftType: 'TARDE',
+          notes: 'Turno Tarde - Apertura',
+        })
+        .expect(201);
+
+      expect(openRes.body.shiftType).toBe('TARDE');
+      expect(openRes.body.initialCash).toBe(200.0);
+      secondShiftId = openRes.body.id;
+    });
+
+    it('debe permitir dividir una cuenta y registrar pagos parciales hasta completarla (HU-M04-06 y HU-M04-07)', async () => {
+      // 1. Crear estadía para 2 personas y cerrarla con costo de Bs. 40.00
+      const stayRes = await request(app.getHttpServer())
+        .post('/stays')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          clientName: 'Grupo Amigos Dividir Cuenta',
+          peopleCount: 2,
+          tableId,
+        })
+        .expect(201);
+
+      splitStayId = stayRes.body.id;
+
+      // Finalizar estadía
+      await request(app.getHttpServer())
+        .post(`/stays/${splitStayId}/close`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(201);
+
+      const prisma = app.get(PrismaService);
+      // Forzar timeCost a 40.00 para prueba de división exacta (20 + 20)
+      await prisma.stay.update({
+        where: { id: splitStayId },
+        data: { timeCost: 40.0 },
+      });
+
+      // 2. Persona 1 paga su parte en EFECTIVO (Bs. 20)
+      const pay1 = await request(app.getHttpServer())
+        .post('/payments')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          stayId: splitStayId,
+          method: 'EFECTIVO',
+          amount: 20.0,
+          amountReceived: 20.0,
+          notes: 'Pago 1/2 persona 1',
+        })
+        .expect(201);
+
+      expect(pay1.body.amount).toBe(20.0);
+      expect(pay1.body.stay.paidAmount).toBe(20.0);
+      expect(pay1.body.stay.paymentStatus).toBe('PENDIENTE');
+
+      // 3. Verificar que sigue en estadías pendientes con saldo restante de Bs. 20
+      const pendingRes = await request(app.getHttpServer())
+        .get('/payments/pending')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200);
+
+      const pendingStay = pendingRes.body.find((s: any) => s.id === splitStayId);
+      expect(pendingStay).toBeDefined();
+      expect(pendingStay.paidAmount).toBe(20.0);
+      expect(pendingStay.remainingBalance).toBe(20.0);
+
+      // 4. Persona 2 paga su parte por QR (Bs. 20) completando el 100%
+      const pay2 = await request(app.getHttpServer())
+        .post('/payments')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          stayId: splitStayId,
+          method: 'QR',
+          amount: 20.0,
+          notes: 'Pago 2/2 persona 2 por QR',
+        })
+        .expect(201);
+
+      expect(pay2.body.amount).toBe(20.0);
+      expect(pay2.body.stay.paidAmount).toBe(40.0);
+      expect(pay2.body.stay.paymentStatus).toBe('PAGADO');
+
+      // 5. Verificar que ya no aparece en pendientes
+      const pendingAfter = await request(app.getHttpServer())
+        .get('/payments/pending')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200);
+
+      const pendingStayAfter = pendingAfter.body.find((s: any) => s.id === splitStayId);
+      expect(pendingStayAfter).toBeUndefined();
+    });
+
+    it('debe registrar arqueo detallado con cortes de billetes y monedas (HU-M04-11, 12, 13)', async () => {
+      // Saldo anterior: 200. Pago en efectivo recibido: 20. Total esperado: 220.
+      // Simulamos conteo físico con cortes bolivianos exactos:
+      // 1 billete de 200 (=200) + 1 billete de 20 (=20) = 220
+      const cashCountDetails = {
+        '200': 1,
+        '100': 0,
+        '50': 0,
+        '20': 1,
+        '10': 0,
+        '5': 0,
+        '2': 0,
+        '1': 0,
+        '0.5': 0,
+        '0.2': 0,
+        '0.1': 0,
+      };
+
+      const closeRes = await request(app.getHttpServer())
+        .post(`/cash/${secondShiftId}/close`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          actualCash: 220.0,
+          cashCountDetails,
+          notes: 'Arqueo detallado de cortes exacto',
+        })
+        .expect(201);
+
+      expect(closeRes.body.status).toBe('CERRADO');
+      expect(closeRes.body.actualCash).toBe(220.0);
+      expect(closeRes.body.expectedCash).toBe(220.0);
+      expect(closeRes.body.difference).toBe(0);
+      expect(closeRes.body.cashCountDetails).toEqual(cashCountDetails);
+    });
+  });
 });
+

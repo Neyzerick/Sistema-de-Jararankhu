@@ -6,6 +6,10 @@ export class CloseShiftDto {
   actualCash: number;
 
   @IsOptional()
+  cashCountDetails?: Record<string, number>;
+
+  @IsOptional()
   @IsString()
   notes?: string;
 }
+

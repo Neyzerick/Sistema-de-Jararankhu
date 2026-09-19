@@ -29,7 +29,7 @@ export class PaymentsService {
     if (dto.stayId) {
       stay = await this.prisma.stay.findUnique({
         where: { id: dto.stayId },
-        include: { table: true },
+        include: { table: true, payments: { where: { status: 'COMPLETADO' } } },
       });
 
       if (!stay) {
@@ -37,7 +37,7 @@ export class PaymentsService {
       }
 
       if (stay.paymentStatus === 'PAGADO') {
-        throw new BadRequestException('Esta estadía ya ha sido pagada');
+        throw new BadRequestException('Esta estadía ya ha sido pagada en su totalidad');
       }
     }
 
@@ -63,6 +63,24 @@ export class PaymentsService {
     }
 
     const payment = await this.prisma.$transaction(async (tx) => {
+      let updatedStay: any = null;
+      if (dto.stayId && stay) {
+        const totalCost = Number(stay.timeCost || 0);
+        const previousPaid = Number(stay.paidAmount || 0);
+        const newPaidAmount = Number((previousPaid + dto.amount).toFixed(2));
+
+        // Si cubre el costo total (con tolerancia de 0.01 por redondeo), marcar como PAGADO
+        const isFullyPaid = newPaidAmount >= totalCost - 0.01;
+
+        updatedStay = await tx.stay.update({
+          where: { id: dto.stayId },
+          data: {
+            paidAmount: newPaidAmount,
+            paymentStatus: isFullyPaid ? 'PAGADO' : 'PENDIENTE',
+          },
+        });
+      }
+
       const createdPayment = await tx.payment.create({
         data: {
           stayId: dto.stayId || null,
@@ -91,15 +109,9 @@ export class PaymentsService {
         },
       });
 
-      if (dto.stayId) {
-        await tx.stay.update({
-          where: { id: dto.stayId },
-          data: { paymentStatus: 'PAGADO' },
-        });
-      }
-
       return createdPayment;
     });
+
 
     await this.auditService.log({
       action: 'PAYMENT_PROCESSED',
@@ -126,6 +138,7 @@ export class PaymentsService {
             ...payment.stay,
             pricePerHour: Number(payment.stay.pricePerHour),
             timeCost: payment.stay.timeCost ? Number(payment.stay.timeCost) : null,
+            paidAmount: Number(payment.stay.paidAmount || 0),
           }
         : null,
     };
@@ -140,6 +153,10 @@ export class PaymentsService {
       orderBy: { endTime: 'desc' },
       include: {
         table: true,
+        payments: {
+          where: { status: 'COMPLETADO' },
+          select: { id: true, amount: true, method: true, createdAt: true },
+        },
         user: {
           select: {
             id: true,
@@ -150,12 +167,25 @@ export class PaymentsService {
       },
     });
 
-    return stays.map((s) => ({
-      ...s,
-      pricePerHour: Number(s.pricePerHour),
-      timeCost: s.timeCost ? Number(s.timeCost) : null,
-    }));
+    return stays.map((s) => {
+      const timeCost = s.timeCost ? Number(s.timeCost) : 0;
+      const paidAmount = Number(s.paidAmount || 0);
+      const remainingBalance = Number(Math.max(0, timeCost - paidAmount).toFixed(2));
+
+      return {
+        ...s,
+        pricePerHour: Number(s.pricePerHour),
+        timeCost,
+        paidAmount,
+        remainingBalance,
+        payments: s.payments.map((p) => ({
+          ...p,
+          amount: Number(p.amount),
+        })),
+      };
+    });
   }
+
 
   async getPaymentsHistory(limit = 50, offset = 0) {
     const [payments, total] = await Promise.all([

@@ -1,8 +1,13 @@
-import { IsEnum, IsNotEmpty, IsNumber, IsString, Min } from 'class-validator';
+import { IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, Min } from 'class-validator';
 
 export enum CashMovementTypeEnum {
   INGRESO = 'INGRESO',
   EGRESO = 'EGRESO',
+}
+
+export enum MovementMethodEnum {
+  EFECTIVO = 'EFECTIVO',
+  QR = 'QR',
 }
 
 export class CreateMovementDto {
@@ -18,4 +23,11 @@ export class CreateMovementDto {
   @IsString()
   @IsNotEmpty({ message: 'El motivo o concepto es obligatorio' })
   reason: string;
+
+  @IsOptional()
+  @IsEnum(MovementMethodEnum, {
+    message: 'El medio de pago debe ser EFECTIVO o QR',
+  })
+  method?: MovementMethodEnum;
 }
+

@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { useAuth } from '@/components/auth-provider';
 import { apiFetch } from '@/lib/api';
+import { PaymentModal, PendingStay } from '@/components/cash/payment-modal';
 
 interface TableData {
   id: string;
@@ -80,6 +81,7 @@ export default function StaysPage() {
 
   const [closingStay, setClosingStay] = useState<TableData | null>(null);
   const [closingSummary, setClosingSummary] = useState<any>(null);
+  const [paymentModalStay, setPaymentModalStay] = useState<PendingStay | null>(null);
 
   const [editingRates, setEditingRates] = useState(false);
   const [rateForm, setRateForm] = useState({ pricePerHour: 15, minimumMinutes: 30, gracePeriodMinutes: 5 });
@@ -975,17 +977,60 @@ export default function StaysPage() {
               </div>
             </div>
 
-            <button
-              onClick={() => {
-                setClosingSummary(null);
-                setClosingStay(null);
-              }}
-              className="w-full rounded-xl bg-[#1C2627] py-2.5 text-xs font-extrabold text-white hover:bg-black transition shadow-sm"
-            >
-              Aceptar y Volver al Tablero
-            </button>
+            <div className="flex flex-col gap-2 pt-1">
+              <button
+                onClick={() => {
+                  const pendingStay: PendingStay = {
+                    id: closingSummary.id,
+                    clientName: closingSummary.clientName,
+                    peopleCount: closingSummary.peopleCount,
+                    totalMinutes: closingSummary.totalMinutes,
+                    pricePerHour: Number(closingSummary.pricePerHour || 0),
+                    timeCost: Number(closingSummary.timeCost || 0),
+                    paidAmount: Number(closingSummary.paidAmount || 0),
+                    remainingBalance: Math.max(
+                      0,
+                      Number(closingSummary.timeCost || 0) - Number(closingSummary.paidAmount || 0)
+                    ),
+                    table: closingSummary.table,
+                  };
+                  setPaymentModalStay(pendingStay);
+                  setClosingSummary(null);
+                  setClosingStay(null);
+                }}
+                className="w-full rounded-xl bg-emerald-600 py-2.5 text-xs font-black text-white hover:bg-emerald-700 transition shadow-sm flex items-center justify-center gap-2"
+              >
+                <span>💵 Cobrar en Caja Ahora</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  setClosingSummary(null);
+                  setClosingStay(null);
+                }}
+                className="w-full rounded-xl bg-slate-100 py-2 text-xs font-extrabold text-slate-600 hover:bg-slate-200 transition"
+              >
+                Cerrar y Volver al Tablero
+              </button>
+            </div>
           </div>
         </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* MODAL: COBRAR ESTADÍA / CAJA DIRECTA */}
+      {/* ========================================================= */}
+      {paymentModalStay && (
+        <PaymentModal
+          stay={paymentModalStay}
+          isOpen={!!paymentModalStay}
+          onClose={() => setPaymentModalStay(null)}
+          onSuccess={() => {
+            setPaymentModalStay(null);
+            loadData();
+          }}
+          apiFetch={apiFetch}
+        />
       )}
     </div>
   );

@@ -26,8 +26,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const navItems = [
     { label: 'Inicio', href: '/dashboard', icon: '⌂', show: true },
     { label: 'Estadías y Mesas', href: '/dashboard/stays', icon: '⏱️', show: hasRole('ADMINISTRADOR') || hasRole('CAJERO') || hasRole('MESERO') },
+    { label: 'Caja y Cobros', href: '/dashboard/cash', icon: '💵', show: hasRole('ADMINISTRADOR') || hasRole('CAJERO') },
     { label: 'Usuarios', href: '/dashboard/users', icon: '♙', show: hasRole('ADMINISTRADOR') },
   ];
+
 
   return (
     <div className="min-h-screen bg-[#fffafb] text-[#1C2627]">

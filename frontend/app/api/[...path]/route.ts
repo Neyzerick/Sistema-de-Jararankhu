@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-const BACKEND_URL = process.env.BACKEND_URL || 'http://localhost:3001';
+const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:3001';
 
 /**
  * BFF Proxy: Intercepta todas las peticiones /api/* del frontend,
@@ -9,11 +9,21 @@ const BACKEND_URL = process.env.BACKEND_URL || 'http://localhost:3001';
  */
 async function proxyRequest(request: NextRequest, params: { path: string[] }) {
   const pathSegments = params.path;
-  const backendPath = `/api/${pathSegments.join('/')}`;
+  const pathString = pathSegments.join('/');
+  const backendPath = `/api/${pathString}`;
   const backendUrl = `${BACKEND_URL}${backendPath}`;
 
   // Leer token desde cookie HttpOnly
   const sessionToken = request.cookies.get('session_token')?.value;
+
+  // Optimización: Si se solicita el perfil sin cookie de sesión, sabemos que no hay usuario activo.
+  // Retornamos 401 directo para evitar peticiones de red innecesarias y ruidos de consola.
+  if (pathString === 'auth/profile' && !sessionToken) {
+    return NextResponse.json(
+      { message: 'No autenticado' },
+      { status: 401 },
+    );
+  }
 
   // Preparar headers para reenviar al backend
   const headers: Record<string, string> = {
@@ -42,13 +52,37 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
     }
   }
 
-  // Reenviar al backend
-  const backendResponse = await fetch(backendUrl, fetchOptions);
+  // Reenviar al backend con captura robusta de errores de red (ej. backend apagado)
+  let backendResponse: Response;
+  try {
+    backendResponse = await fetch(backendUrl, fetchOptions);
+  } catch (error: unknown) {
+    const errorObj = error as { cause?: { code?: string }; message?: string };
+    const isConnRefused =
+      errorObj?.cause?.code === 'ECONNREFUSED' ||
+      errorObj?.message?.includes('fetch failed');
+
+    if (isConnRefused) {
+      return NextResponse.json(
+        {
+          message:
+            'No se pudo conectar con el servidor backend (puerto 3001). Asegúrate de que el backend esté ejecutándose.',
+        },
+        { status: 503 },
+      );
+    }
+
+    return NextResponse.json(
+      { message: errorObj?.message || 'Error de comunicación con el backend' },
+      { status: 502 },
+    );
+  }
+
   const data = await backendResponse.json().catch(() => null);
 
   // ─── Caso especial: Login exitoso ───
   if (
-    pathSegments.join('/') === 'auth/login' &&
+    pathString === 'auth/login' &&
     request.method === 'POST' &&
     backendResponse.ok &&
     data?.access_token
@@ -72,7 +106,7 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
 
   // ─── Caso especial: Logout ───
   if (
-    pathSegments.join('/') === 'auth/logout' &&
+    pathString === 'auth/logout' &&
     request.method === 'POST'
   ) {
     const response = NextResponse.json(
@@ -95,6 +129,7 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
   // ─── Caso general: Reenviar respuesta tal cual ───
   return NextResponse.json(data, { status: backendResponse.status });
 }
+
 
 export async function GET(
   request: NextRequest,

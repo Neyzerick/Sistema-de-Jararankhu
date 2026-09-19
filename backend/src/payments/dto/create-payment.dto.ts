@@ -11,6 +11,7 @@ export enum PaymentMethodEnum {
   QR = 'QR',
   TARJETA = 'TARJETA',
   TRANSFERENCIA = 'TRANSFERENCIA',
+  TARJETA_PREPAGO = 'TARJETA_PREPAGO',
 }
 
 export class CreatePaymentDto {
@@ -19,9 +20,10 @@ export class CreatePaymentDto {
   stayId?: string;
 
   @IsEnum(PaymentMethodEnum, {
-    message: 'El método de pago debe ser EFECTIVO, QR, TARJETA o TRANSFERENCIA',
+    message: 'El método de pago debe ser EFECTIVO, QR, TARJETA, TRANSFERENCIA o TARJETA_PREPAGO',
   })
   method: PaymentMethodEnum;
+
 
   @IsNumber()
   @Min(0.01, { message: 'El monto a pagar debe ser mayor a 0' })

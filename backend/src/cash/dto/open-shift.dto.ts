@@ -1,4 +1,9 @@
-import { IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { IsEnum, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+
+export enum ShiftTypeDto {
+  MANANA = 'MANANA',
+  TARDE = 'TARDE',
+}
 
 export class OpenShiftDto {
   @IsNumber()
@@ -6,6 +11,11 @@ export class OpenShiftDto {
   initialCash: number;
 
   @IsOptional()
+  @IsEnum(ShiftTypeDto, { message: 'El tipo de turno debe ser MANANA o TARDE' })
+  shiftType?: ShiftTypeDto;
+
+  @IsOptional()
   @IsString()
   notes?: string;
 }
+

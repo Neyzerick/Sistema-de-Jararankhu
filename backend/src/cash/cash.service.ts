@@ -86,16 +86,26 @@ export class CashService {
 
     let totalCashIn = 0;
     let totalCashOut = 0;
+    let totalQrIn = 0;
+    let totalQrOut = 0;
 
     for (const movement of shift.movements) {
       const amount = Number(movement.amount);
+      const isQr = movement.method === 'QR';
       if (movement.type === 'INGRESO') {
-        totalCashIn += amount;
+        if (isQr) totalQrIn += amount;
+        else totalCashIn += amount;
       } else if (movement.type === 'EGRESO') {
-        totalCashOut += amount;
+        if (isQr) totalQrOut += amount;
+        else totalCashOut += amount;
       }
     }
 
+    const totalIngresos = Number((totalSales + totalCashIn + totalQrIn).toFixed(2));
+    const totalGastos = Number((totalCashOut + totalQrOut).toFixed(2));
+
+    // Fórmula oficial Jararankhu:
+    // SALDO CIERRE = SALDO ANTERIOR + TOTAL INGRESOS EFECTIVO - TOTAL GASTOS EFECTIVO
     const expectedCash = Number(
       (initialCash + totalCashSales + totalCashIn - totalCashOut).toFixed(2),
     );
@@ -112,6 +122,10 @@ export class CashService {
       totalCardSales: Number(totalCardSales.toFixed(2)),
       totalCashIn: Number(totalCashIn.toFixed(2)),
       totalCashOut: Number(totalCashOut.toFixed(2)),
+      totalQrIn: Number(totalQrIn.toFixed(2)),
+      totalQrOut: Number(totalQrOut.toFixed(2)),
+      totalIngresos,
+      totalGastos,
       movements: shift.movements.map((m) => ({
         ...m,
         amount: Number(m.amount),
@@ -126,6 +140,7 @@ export class CashService {
               ...p.stay,
               pricePerHour: Number(p.stay.pricePerHour),
               timeCost: p.stay.timeCost ? Number(p.stay.timeCost) : null,
+              paidAmount: Number(p.stay.paidAmount || 0),
             }
           : null,
       })),
@@ -141,9 +156,12 @@ export class CashService {
       throw new BadRequestException('Ya existe un turno de caja abierto en el sistema');
     }
 
+    const shiftType = dto.shiftType || 'MANANA';
+
     const newShift = await this.prisma.cashShift.create({
       data: {
         userId,
+        shiftType,
         initialCash: dto.initialCash,
         status: 'ABIERTO',
         notes: dto.notes,
@@ -156,6 +174,7 @@ export class CashService {
       entityId: newShift.id,
       userId,
       details: {
+        shiftType,
         initialCash: dto.initialCash,
         notes: dto.notes,
       },
@@ -163,6 +182,7 @@ export class CashService {
 
     return this.getCurrentShift();
   }
+
 
   async closeShift(shiftId: string, dto: CloseShiftDto, userId: string) {
     const shift = await this.prisma.cashShift.findUnique({
@@ -233,10 +253,14 @@ export class CashService {
         expectedCash,
         actualCash,
         difference,
+        subtotalCash: totalCashSales,
+        subtotalQr: totalQrSales,
         totalCard: totalCardSales,
         totalQr: totalQrSales,
         totalSales,
+        cashCountDetails: dto.cashCountDetails ? (dto.cashCountDetails as any) : undefined,
         notes: updatedNotes,
+
       },
       include: {
         openedBy: {
@@ -270,6 +294,7 @@ export class CashService {
         totalCashSales,
         totalQrSales,
         totalCardSales,
+        cashCountDetails: dto.cashCountDetails || null,
       },
     });
 
@@ -279,6 +304,8 @@ export class CashService {
       expectedCash: closedShift.expectedCash ? Number(closedShift.expectedCash) : null,
       actualCash: closedShift.actualCash ? Number(closedShift.actualCash) : null,
       difference: closedShift.difference ? Number(closedShift.difference) : null,
+      subtotalCash: closedShift.subtotalCash ? Number(closedShift.subtotalCash) : null,
+      subtotalQr: closedShift.subtotalQr ? Number(closedShift.subtotalQr) : null,
       totalCard: closedShift.totalCard ? Number(closedShift.totalCard) : null,
       totalQr: closedShift.totalQr ? Number(closedShift.totalQr) : null,
       totalSales: closedShift.totalSales ? Number(closedShift.totalSales) : null,
@@ -298,11 +325,14 @@ export class CashService {
       throw new BadRequestException('No se pueden registrar movimientos en un turno de caja cerrado');
     }
 
+    const movementMethod = dto.method || 'EFECTIVO';
+
     const movement = await this.prisma.cashMovement.create({
       data: {
         cashShiftId: shiftId,
         userId,
         type: dto.type,
+        method: movementMethod,
         amount: dto.amount,
         reason: dto.reason,
       },
@@ -325,10 +355,12 @@ export class CashService {
       details: {
         shiftId,
         type: dto.type,
+        method: movementMethod,
         amount: dto.amount,
         reason: dto.reason,
       },
     });
+
 
     return {
       ...movement,
