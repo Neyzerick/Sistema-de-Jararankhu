@@ -3,8 +3,10 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useState, useMemo } from 'react';
 import { apiFetch } from '@/lib/api';
+import { evaluatePasswordStrength } from '@/lib/password-validator';
+import { PasswordStrengthMeter } from '@/components/password-strength-meter';
 import logo1 from '../../public/img/logo-jararankhu-transparente.png';
 import logo2 from '../../public/img/logo-letras-negras.png';
 
@@ -66,6 +68,8 @@ function ActivateAccountContent() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
+  const strength = useMemo(() => evaluatePasswordStrength(password), [password]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -75,8 +79,8 @@ function ActivateAccountContent() {
       return;
     }
 
-    if (password.length < 8) {
-      setError('La contraseña debe tener al menos 8 caracteres.');
+    if (!strength.isValid) {
+      setError(`La contraseña es débil (${strength.feedback.join('. ')}). Debe ser al menos nivel intermedio.`);
       return;
     }
 
@@ -124,7 +128,7 @@ function ActivateAccountContent() {
 
           {!token && (
             <div className="mb-6 rounded-xl border border-[#F86A7B]/45 bg-[#F86A7B]/10 p-4 text-xs text-[#8A4559] leading-relaxed">
-              ⚠️ No se detectó un token en el enlace. Por favor haz clic en el enlace completo recibido o contacta al administrador.
+              No se detectó un token en el enlace. Por favor haz clic en el enlace completo recibido o contacta al administrador.
             </div>
           )}
 
@@ -141,7 +145,7 @@ function ActivateAccountContent() {
           {success ? (
             <div className="space-y-6 text-center">
               <div className="rounded-2xl border border-[#058148]/25 bg-[#058148]/10 p-5 text-sm text-[#058148] leading-relaxed">
-                <p className="font-bold text-base mb-1">🎉 ¡Cuenta Activada con Éxito!</p>
+                <p className="font-bold text-base mb-1">¡Cuenta Activada con Éxito!</p>
                 <p>Tu contraseña ha sido configurada correctamente. Ya puedes acceder al sistema con tu usuario o correo.</p>
               </div>
 
@@ -179,6 +183,10 @@ function ActivateAccountContent() {
                   >
                     <EyeIcon hidden={showPassword} />
                   </button>
+                </div>
+
+                <div className="mt-2">
+                  <PasswordStrengthMeter result={strength} password={password} />
                 </div>
               </div>
 

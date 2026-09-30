@@ -16,6 +16,7 @@ import { ActivateAccountDto } from './dto/activate-account.dto.js';
 import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import { ResetPasswordDto } from './dto/reset-password.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
+import { evaluatePasswordStrength } from './utils/password-strength.js';
 
 @Injectable()
 export class AuthService {
@@ -25,6 +26,10 @@ export class AuthService {
     private readonly auditService: AuditService,
     private readonly mailService: MailService,
   ) {}
+
+  evaluatePassword(password: string) {
+    return evaluatePasswordStrength(password);
+  }
 
   async login(loginDto: LoginDto) {
     const usernameOrEmail = loginDto.username.trim();
@@ -127,7 +132,12 @@ export class AuthService {
         data: updateData,
       });
 
-      throw new UnauthorizedException('Credenciales inválidas');
+      const remainingAttempts = AUTH_CONSTANTS.MAX_FAILED_LOGIN_ATTEMPTS - newFailedAttempts;
+      throw new UnauthorizedException(
+        remainingAttempts > 0
+          ? `Credenciales inválidas. Te queda${remainingAttempts === 1 ? '' : 'n'} ${remainingAttempts} intento${remainingAttempts === 1 ? '' : 's'} antes de que tu cuenta sea bloqueada temporalmente.`
+          : 'Credenciales inválidas',
+      );
     }
 
     // Login exitoso: resetear contador de intentos fallidos
@@ -223,6 +233,13 @@ export class AuthService {
     }
 
     const user = tokenRecord.user;
+
+    const pwdEval = evaluatePasswordStrength(dto.password);
+    if (!pwdEval.isValid) {
+      throw new BadRequestException(
+        `La contraseña seleccionada es demasiado débil (Nivel: ${pwdEval.level}). ${pwdEval.feedback.join('. ')}. Debe ser al menos nivel intermedio (mínimo 8 caracteres combinando al menos 2 tipos de caracteres).`,
+      );
+    }
 
     const hashedPassword = await bcrypt.hash(
       dto.password,
@@ -350,6 +367,13 @@ export class AuthService {
 
     const user = tokenRecord.user;
 
+    const pwdEval = evaluatePasswordStrength(dto.password);
+    if (!pwdEval.isValid) {
+      throw new BadRequestException(
+        `La nueva contraseña es demasiado débil (Nivel: ${pwdEval.level}). ${pwdEval.feedback.join('. ')}. Debe ser al menos nivel intermedio (mínimo 8 caracteres combinando al menos 2 tipos de caracteres).`,
+      );
+    }
+
     const hashedPassword = await bcrypt.hash(
       dto.password,
       AUTH_CONSTANTS.BCRYPT_SALT_ROUNDS,
@@ -419,6 +443,13 @@ export class AuthService {
     if (dto.currentPassword === dto.newPassword) {
       throw new BadRequestException(
         'La nueva contraseña debe ser diferente a la actual',
+      );
+    }
+
+    const pwdEval = evaluatePasswordStrength(dto.newPassword);
+    if (!pwdEval.isValid) {
+      throw new BadRequestException(
+        `La nueva contraseña es demasiado débil (Nivel: ${pwdEval.level}). ${pwdEval.feedback.join('. ')}. Debe ser al menos nivel intermedio (mínimo 8 caracteres combinando al menos 2 tipos de caracteres).`,
       );
     }
 

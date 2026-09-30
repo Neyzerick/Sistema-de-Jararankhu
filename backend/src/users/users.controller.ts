@@ -4,6 +4,7 @@ import {
   Post,
   Body,
   Patch,
+  Delete,
   Param,
   UseGuards,
 } from '@nestjs/common';
@@ -93,5 +94,14 @@ export class UsersController {
     @CurrentUser('sub') currentUserId: string,
   ) {
     return this.usersService.resetAccess(id, currentUserId);
+  }
+
+  @Delete(':id')
+  @Roles('ADMINISTRADOR')
+  remove(
+    @Param('id') id: string,
+    @CurrentUser('sub') currentUserId: string,
+  ) {
+    return this.usersService.remove(id, currentUserId);
   }
 }

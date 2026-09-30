@@ -8,6 +8,7 @@ describe('Auth & Users Module (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let adminToken: string;
+  let adminUserId: string;
   let createdUserId: string;
   let testEmail: string;
   let testUsername: string;
@@ -53,6 +54,7 @@ describe('Auth & Users Module (e2e)', () => {
       expect(res.body.user.roles).toContain('ADMINISTRADOR');
 
       adminToken = res.body.access_token;
+      adminUserId = res.body.user.id;
     });
   });
 
@@ -314,36 +316,44 @@ describe('Auth & Users Module (e2e)', () => {
         .expect(201);
     });
 
-    it('debe incrementar intentos fallidos y bloquear la cuenta al alcanzar el límite (5 intentos)', async () => {
-      // 4 intentos con clave incorrecta
-      for (let i = 1; i <= 4; i++) {
-        const res = await request(app.getHttpServer())
-          .post('/auth/login')
-          .send({ username: lockUsername, password: 'passwordIncorrecto' })
-          .expect(401);
-
-        expect(res.body.message).toContain('Credenciales inválidas');
-      }
-
-      // 5to intento: debe bloquear la cuenta
-      const fifthRes = await request(app.getHttpServer())
+    it('debe incrementar intentos fallidos y bloquear la cuenta al alcanzar el límite (3 intentos)', async () => {
+      // Intento 1 con clave incorrecta: avisa que quedan 2 intentos
+      const firstRes = await request(app.getHttpServer())
         .post('/auth/login')
         .send({ username: lockUsername, password: 'passwordIncorrecto' })
         .expect(401);
 
-      expect(fifthRes.body.message).toContain('bloqueada temporalmente');
+      expect(firstRes.body.message).toContain('Credenciales inválidas');
+      expect(firstRes.body.message).toContain('2 intentos');
 
-      // 6to intento (incluso con la contraseña correcta): debe ser rechazado por cuenta bloqueada
-      const sixthRes = await request(app.getHttpServer())
+      // Intento 2 con clave incorrecta: avisa que queda 1 intento
+      const secondRes = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ username: lockUsername, password: 'passwordIncorrecto' })
+        .expect(401);
+
+      expect(secondRes.body.message).toContain('Credenciales inválidas');
+      expect(secondRes.body.message).toContain('1 intento');
+
+      // 3er intento: debe bloquear la cuenta automáticamente
+      const thirdRes = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ username: lockUsername, password: 'passwordIncorrecto' })
+        .expect(401);
+
+      expect(thirdRes.body.message).toContain('bloqueada temporalmente');
+
+      // 4to intento (incluso con la contraseña correcta): debe ser rechazado por cuenta bloqueada
+      const fourthRes = await request(app.getHttpServer())
         .post('/auth/login')
         .send({ username: lockUsername, password: lockPassword })
         .expect(401);
 
-      expect(sixthRes.body.message).toContain('bloqueada temporalmente');
+      expect(fourthRes.body.message).toContain('bloqueada temporalmente');
 
-      // Verificar en BD que lockedUntil está presente
+      // Verificar en BD que lockedUntil está presente y contador en 3
       const lockedUser = await prisma.user.findUnique({ where: { id: lockUserId } });
-      expect(lockedUser?.failedLoginAttempts).toBe(5);
+      expect(lockedUser?.failedLoginAttempts).toBe(3);
       expect(lockedUser?.lockedUntil).toBeDefined();
       expect(lockedUser?.lockedUntil!.getTime()).toBeGreaterThan(Date.now());
     });
@@ -368,6 +378,197 @@ describe('Auth & Users Module (e2e)', () => {
       const restoredUser = await prisma.user.findUnique({ where: { id: lockUserId } });
       expect(restoredUser?.failedLoginAttempts).toBe(0);
       expect(restoredUser?.lockedUntil).toBeNull();
+    });
+  });
+
+  describe('Clasificación y Validación de Contraseñas (NIST / OWASP)', () => {
+    it('debe clasificar contraseñas como débil, intermedio o fuerte según criterios estrictos', async () => {
+      // 1. Débil: Menos de 8 caracteres o solo 1 tipo de carácter
+      const resDebil1 = await request(app.getHttpServer())
+        .post('/auth/evaluate-password')
+        .send({ password: 'abc' })
+        .expect(201);
+      expect(resDebil1.body.level).toBe('débil');
+      expect(resDebil1.body.isValid).toBe(false);
+
+      const resDebil2 = await request(app.getHttpServer())
+        .post('/auth/evaluate-password')
+        .send({ password: 'solominusculas' })
+        .expect(201);
+      expect(resDebil2.body.level).toBe('débil');
+      expect(resDebil2.body.isValid).toBe(false);
+
+      const resDebil3 = await request(app.getHttpServer())
+        .post('/auth/evaluate-password')
+        .send({ password: '1234567890' })
+        .expect(201);
+      expect(resDebil3.body.level).toBe('débil');
+      expect(resDebil3.body.isValid).toBe(false);
+
+      // 2. Intermedio: 8 a 11 caracteres combinando al menos 2 tipos
+      const resIntermedio = await request(app.getHttpServer())
+        .post('/auth/evaluate-password')
+        .send({ password: 'Jararankhu1' })
+        .expect(201);
+      expect(resIntermedio.body.level).toBe('intermedio');
+      expect(resIntermedio.body.isValid).toBe(true);
+
+      // 3. Fuerte: 12 o más caracteres con los 4 tipos (mayús, minús, núm, símb) y sin secuencias obvias
+      const resFuerte = await request(app.getHttpServer())
+        .post('/auth/evaluate-password')
+        .send({ password: 'J@rar4nkhu.2026!' })
+        .expect(201);
+      expect(resFuerte.body.level).toBe('fuerte');
+      expect(resFuerte.body.isValid).toBe(true);
+      expect(resFuerte.body.score).toBe(3);
+
+      // 4. Si tiene 12+ caracteres pero contiene secuencias obvias o le falta algún tipo, debe ser intermedio
+      const resSecuencia = await request(app.getHttpServer())
+        .post('/auth/evaluate-password')
+        .send({ password: 'MiClaveSegura1234!' })
+        .expect(201);
+      expect(resSecuencia.body.level).toBe('intermedio');
+    });
+
+    it('debe rechazar contraseñas débiles en la activación de cuenta', async () => {
+      // Crear un usuario para activar
+      const uName = `pwd_weak_${Date.now()}`;
+      const createRes = await request(app.getHttpServer())
+        .post('/users')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          username: uName,
+          email: `${uName}@test.local`,
+          roles: ['CAJERO'],
+        })
+        .expect(201);
+
+      const tokenRecord = await prisma.activationToken.findFirst({
+        where: { userId: createRes.body.id, usedAt: null },
+      });
+
+      const crypto = await import('crypto');
+      const rawToken = `token-weak-${Date.now()}`;
+      const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+
+      await prisma.activationToken.update({
+        where: { id: tokenRecord!.id },
+        data: { tokenHash },
+      });
+
+      // Intentar activar con contraseña débil (solo números)
+      const badRes = await request(app.getHttpServer())
+        .post('/auth/activate')
+        .send({ token: rawToken, password: '123456789' })
+        .expect(400);
+
+      expect(badRes.body.message).toContain('demasiado débil');
+    });
+  });
+
+  describe('Eliminación de Usuarios y Protección de Integridad Contable', () => {
+    it('debe permitir eliminar un usuario sin transacciones vinculadas', async () => {
+      const uName = `del_user_${Date.now()}`;
+      const createRes = await request(app.getHttpServer())
+        .post('/users')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          username: uName,
+          email: `${uName}@test.local`,
+          roles: ['MESERO'],
+        })
+        .expect(201);
+
+      const userId = createRes.body.id;
+
+      // El admin elimina al usuario
+      const deleteRes = await request(app.getHttpServer())
+        .delete(`/users/${userId}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200);
+
+      expect(deleteRes.body.message).toContain('eliminado exitosamente');
+
+      // Verificar que ya no existe en BD
+      const check = await prisma.user.findUnique({ where: { id: userId } });
+      expect(check).toBeNull();
+    });
+
+    it('no debe permitir que un usuario administrador se elimine a sí mismo', async () => {
+      const deleteSelfRes = await request(app.getHttpServer())
+        .delete(`/users/${adminUserId}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(400);
+
+      expect(deleteSelfRes.body.message).toContain('No puedes eliminar tu propia cuenta');
+    });
+
+    it('debe impedir eliminar físicamente a un usuario con registros históricos (turnos de caja / estadías)', async () => {
+      // Creamos un usuario que abrirá un turno de caja
+      const cashierName = `cashier_del_${Date.now()}`;
+      const cashierEmail = `${cashierName}@test.local`;
+      const cashierPass = 'ClaveSegura2026!';
+
+      const createRes = await request(app.getHttpServer())
+        .post('/users')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          username: cashierName,
+          email: cashierEmail,
+          roles: ['CAJERO'],
+        })
+        .expect(201);
+
+      const cashierId = createRes.body.id;
+
+      // Activamos al cajero
+      const crypto = await import('crypto');
+      const rawToken = `token-cashier-${Date.now()}`;
+      const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+
+      const tokenRecord = await prisma.activationToken.findFirst({
+        where: { userId: cashierId },
+      });
+      await prisma.activationToken.update({
+        where: { id: tokenRecord!.id },
+        data: { tokenHash },
+      });
+
+      await request(app.getHttpServer())
+        .post('/auth/activate')
+        .send({ token: rawToken, password: cashierPass })
+        .expect(201);
+
+      // Login del cajero
+      const loginRes = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ username: cashierName, password: cashierPass })
+        .expect(201);
+
+      const cashierToken = loginRes.body.access_token;
+
+      // El cajero abre un turno de caja
+      const shiftRes = await request(app.getHttpServer())
+        .post('/cash/open')
+        .set('Authorization', `Bearer ${cashierToken}`)
+        .send({ initialCash: 100, shiftType: 'MANANA' })
+        .expect(201);
+
+      // Ahora el admin intenta eliminar físicamente a este cajero
+      const conflictRes = await request(app.getHttpServer())
+        .delete(`/users/${cashierId}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(409);
+
+      expect(conflictRes.body.message).toContain('registros históricos');
+      expect(conflictRes.body.message).toContain('INACTIVO');
+
+      // Cerramos el turno para dejar limpia la caja
+      await request(app.getHttpServer())
+        .post(`/cash/${shiftRes.body.id}/close`)
+        .set('Authorization', `Bearer ${cashierToken}`)
+        .send({ actualCash: 100 })
+        .expect(201);
     });
   });
 });

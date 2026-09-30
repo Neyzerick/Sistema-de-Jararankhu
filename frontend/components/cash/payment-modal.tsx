@@ -222,11 +222,11 @@ export function PaymentModal({
 
               {completedPayment.stay?.paymentStatus === 'PAGADO' ? (
                 <div className="mt-2 text-center bg-emerald-100 text-emerald-800 py-1.5 rounded-lg font-black text-xs">
-                  ★ CUENTA TOTALMENTE SALDADA ★
+                  Cuenta totalmente saldada
                 </div>
               ) : (
                 <div className="mt-2 text-center bg-amber-100 text-amber-800 py-1.5 rounded-lg font-bold text-[11px]">
-                  ℹ️ Pago parcial registrado. Saldo pendiente: Bs{' '}
+                  Pago parcial registrado. Saldo pendiente: Bs{' '}
                   {(totalCost - (completedPayment.stay?.paidAmount || 0)).toFixed(2)}
                 </div>
               )}

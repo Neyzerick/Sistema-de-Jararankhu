@@ -462,6 +462,89 @@ export class UsersService {
     });
   }
 
+  async remove(id: string, currentUserId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      include: {
+        userRoles: { include: { role: true } },
+        _count: {
+          select: {
+            stays: true,
+            openedCashShifts: true,
+            cashMovements: true,
+            payments: true,
+          },
+        },
+      },
+    });
+
+    if (!user) {
+      throw new NotFoundException('Usuario no encontrado');
+    }
+
+    if (id === currentUserId) {
+      throw new BadRequestException('No puedes eliminar tu propia cuenta de usuario');
+    }
+
+    const isCurrentAdmin = user.userRoles.some(
+      (ur) => ur.role.name === 'ADMINISTRADOR',
+    );
+
+    if (isCurrentAdmin) {
+      const otherActiveAdminsCount = await this.prisma.user.count({
+        where: {
+          id: { not: id },
+          accessStatus: 'ACTIVE',
+          userRoles: {
+            some: {
+              role: { name: 'ADMINISTRADOR' },
+            },
+          },
+        },
+      });
+
+      if (otherActiveAdminsCount === 0) {
+        throw new BadRequestException(
+          'No es posible eliminar a este usuario porque es el único administrador activo del sistema',
+        );
+      }
+    }
+
+    // Comprobación de integridad referencial y auditoría financiera
+    const hasTransactions =
+      user._count.stays > 0 ||
+      user._count.openedCashShifts > 0 ||
+      user._count.cashMovements > 0 ||
+      user._count.payments > 0;
+
+    if (hasTransactions) {
+      throw new ConflictException(
+        `No es posible eliminar físicamente al usuario @${user.username} porque tiene registros históricos vinculados (estadías, turnos de caja o pagos) requeridos para trazabilidad contable y auditoría. Puedes cambiar su estado a INACTIVO para revocar su acceso.`,
+      );
+    }
+
+    // Eliminación limpia (tokens y user_roles se eliminan por Cascade)
+    await this.prisma.user.delete({
+      where: { id },
+    });
+
+    await this.auditService.log({
+      action: 'USER_DELETED',
+      entity: 'User',
+      entityId: id,
+      userId: currentUserId,
+      details: {
+        username: user.username,
+        email: user.email,
+        roles: user.userRoles.map((ur) => ur.role.name),
+      },
+    });
+
+    return {
+      message: `Usuario @${user.username} eliminado exitosamente del sistema`,
+    };
+  }
+
   private mapUser(user: any) {
     return {
       id: user.id,

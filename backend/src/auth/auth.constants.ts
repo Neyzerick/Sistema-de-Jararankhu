@@ -27,8 +27,9 @@ export const AUTH_CONSTANTS = {
 
   /**
    * Maximum number of consecutive failed login attempts before locking the account.
+   * Configured to 3 attempts as requested by system security policies.
    */
-  MAX_FAILED_LOGIN_ATTEMPTS: 5,
+  MAX_FAILED_LOGIN_ATTEMPTS: 3,
 
   /**
    * Duration of the temporary account lock in minutes after exceeding failed attempts.

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useAuth } from '@/components/auth-provider';
 import { apiFetch } from '@/lib/api';
 
@@ -19,6 +20,22 @@ const AVAILABLE_ROLES = [
   { id: 'MESERO', label: 'Mesero', color: 'bg-[#0387C0]/10 text-[#086CA2] border-[#0387C0]/30' },
   { id: 'COCINERO', label: 'Cocinero', color: 'bg-[#FA924B]/20 text-[#8A4559] border-[#FA924B]/40' },
 ];
+
+function ModalPortal({ children }: { children: React.ReactNode }) {
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = originalOverflow;
+    };
+  }, []);
+
+  if (!mounted) return null;
+  return createPortal(children, document.body);
+}
 
 export default function UsersManagementPage() {
   const { user: currentUser, hasRole } = useAuth();
@@ -42,6 +59,10 @@ export default function UsersManagementPage() {
 
   // Modal Confirmar Restablecer Acceso
   const [userForResetAccess, setUserForResetAccess] = useState<UserData | null>(null);
+
+  // Modal Confirmar Eliminación
+  const [userToDelete, setUserToDelete] = useState<UserData | null>(null);
+  const [deleteErrorMessage, setDeleteErrorMessage] = useState<string | null>(null);
 
   const fetchUsers = async () => {
     try {
@@ -114,6 +135,25 @@ export default function UsersManagementPage() {
       setTimeout(() => setSuccessMessage(null), 5000);
     } catch (err: any) {
       alert(err.message || 'Error al iniciar restablecimiento');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDeleteUser = async () => {
+    if (!userToDelete) return;
+    setIsSubmitting(true);
+    setDeleteErrorMessage(null);
+    try {
+      const res = await apiFetch<{ message: string }>(`/users/${userToDelete.id}`, {
+        method: 'DELETE',
+      });
+      setUserToDelete(null);
+      setSuccessMessage(res.message || 'Usuario eliminado exitosamente.');
+      setTimeout(() => setSuccessMessage(null), 5000);
+      fetchUsers();
+    } catch (err: any) {
+      setDeleteErrorMessage(err.message || 'Error al eliminar usuario');
     } finally {
       setIsSubmitting(false);
     }
@@ -222,17 +262,14 @@ export default function UsersManagementPage() {
           onClick={() => setShowCreateModal(true)}
           className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#C659A2] via-[#F86A7B] to-[#FA924B] px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-[#C659A2]/20 transition hover:brightness-105"
         >
-          <span>➕</span> Nuevo Usuario
+          <span className="text-lg leading-none">+</span> Nuevo Usuario
         </button>
       </div>
 
       {/* Alerts */}
       {successMessage && (
         <div className="flex items-center justify-between rounded-xl border border-[#058148]/25 bg-[#058148]/10 p-4 text-sm text-[#058148]">
-          <div className="flex items-center gap-2">
-            <span>✅</span>
-            <span>{successMessage}</span>
-          </div>
+          <span>{successMessage}</span>
           <button onClick={() => setSuccessMessage(null)} className="text-emerald-600 hover:text-emerald-900">
             ✕
           </button>
@@ -241,10 +278,7 @@ export default function UsersManagementPage() {
 
       {error && (
         <div className="flex items-center justify-between rounded-xl border border-[#F86A7B]/40 bg-[#F86A7B]/10 p-4 text-sm text-[#8A4559]">
-          <div className="flex items-center gap-2">
-            <span>⚠️</span>
-            <span>{error}</span>
-          </div>
+          <span>{error}</span>
           <button onClick={fetchUsers} className="underline text-xs ml-4">
             Reintentar
           </button>
@@ -255,7 +289,7 @@ export default function UsersManagementPage() {
       <div className="overflow-hidden rounded-3xl border border-[#E388BB]/35 bg-white shadow-[0_12px_28px_rgba(138,69,89,.10)]">
         {isLoading ? (
           <div className="p-12 text-center text-[#8A4559]">
-            <div className="text-2xl animate-spin mb-2">⏳</div>
+            <div className="mx-auto mb-3 h-6 w-6 animate-spin rounded-full border-2 border-[#E388BB] border-t-[#AB3488]" />
             <p className="text-sm">Cargando lista de usuarios...</p>
           </div>
         ) : users.length === 0 ? (
@@ -342,6 +376,17 @@ export default function UsersManagementPage() {
                         >
                           {u.accessStatus === 'ACTIVE' ? 'Desactivar' : 'Activar'}
                         </button>
+                        <button
+                          onClick={() => {
+                            setDeleteErrorMessage(null);
+                            setUserToDelete(u);
+                          }}
+                          disabled={u.id === currentUser?.id}
+                          className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-600 transition hover:bg-red-100 disabled:opacity-40 disabled:cursor-not-allowed"
+                          title="Eliminar usuario del sistema"
+                        >
+                          Eliminar
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -412,6 +457,16 @@ export default function UsersManagementPage() {
                     >
                       {u.accessStatus === 'ACTIVE' ? 'Desactivar' : 'Activar'}
                     </button>
+                    <button
+                      onClick={() => {
+                        setDeleteErrorMessage(null);
+                        setUserToDelete(u);
+                      }}
+                      disabled={u.id === currentUser?.id}
+                      className="flex-1 py-1.5 text-xs font-semibold rounded-lg border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 disabled:opacity-40"
+                    >
+                      Eliminar
+                    </button>
                   </div>
                 </div>
               ))}
@@ -422,11 +477,11 @@ export default function UsersManagementPage() {
 
       {/* Modal: Crear Usuario */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C2627]/60 p-4 backdrop-blur-sm">
-          <div className="jar-enter max-h-[90vh] w-full max-w-md space-y-4 overflow-y-auto rounded-3xl border border-[#E388BB]/45 bg-white p-6 shadow-2xl">
+        <ModalPortal><div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-[#1C2627]/60 p-5 sm:p-8 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="create-user-title">
+          <div className="jar-enter max-h-[90vh] w-full max-w-md space-y-5 overflow-y-auto rounded-3xl border border-[#E388BB]/45 bg-white p-7 shadow-2xl sm:p-8">
             <div className="flex items-center justify-between border-b border-[#E388BB]/25 pb-3">
               <div>
-                <h3 className="text-lg font-extrabold text-[#1C2627]">Registrar Nuevo Usuario</h3>
+                <h3 id="create-user-title" className="text-lg font-extrabold text-[#1C2627]">Registrar Nuevo Usuario</h3>
                 <p className="text-xs text-[#8A4559] mt-0.5">
                   El usuario establecerá su propia contraseña mediante un enlace de activación seguro.
                 </p>
@@ -452,7 +507,7 @@ export default function UsersManagementPage() {
                   value={formData.username}
                   onChange={(e) => setFormData({ ...formData, username: e.target.value })}
                   placeholder="ej. carlos.mesero"
-                  className="w-full rounded-xl border border-[#E388BB]/45 bg-[#fffafb] px-3.5 py-2 text-sm outline-none focus:border-[#086CA2] focus:ring-2 focus:ring-[#0387C0]/20"
+                  className="w-full rounded-xl border border-[#E388BB]/45 bg-[#fffafb] px-3.5 py-2.5 text-sm text-[#1C2627] outline-none placeholder:text-[#8A4559]/70 focus:border-[#086CA2] focus:ring-2 focus:ring-[#0387C0]/20"
                 />
               </div>
 
@@ -466,7 +521,7 @@ export default function UsersManagementPage() {
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                   placeholder="ej. carlos@jararankhu.local"
-                  className="w-full rounded-xl border border-[#E388BB]/45 bg-[#fffafb] px-3.5 py-2 text-sm outline-none focus:border-[#086CA2] focus:ring-2 focus:ring-[#0387C0]/20"
+                  className="w-full rounded-xl border border-[#E388BB]/45 bg-[#fffafb] px-3.5 py-2.5 text-sm text-[#1C2627] outline-none placeholder:text-[#8A4559]/70 focus:border-[#086CA2] focus:ring-2 focus:ring-[#0387C0]/20"
                 />
               </div>
 
@@ -518,16 +573,16 @@ export default function UsersManagementPage() {
               </div>
             </form>
           </div>
-        </div>
+        </div></ModalPortal>
       )}
 
       {/* Modal: Editar Roles */}
       {selectedUserForRoles && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C2627]/60 p-4 backdrop-blur-sm">
-          <div className="jar-enter w-full max-w-sm space-y-4 rounded-3xl border border-[#E388BB]/45 bg-white p-6 shadow-2xl">
+        <ModalPortal><div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-[#1C2627]/60 p-5 sm:p-8 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="roles-title">
+          <div className="jar-enter w-full max-w-sm space-y-5 rounded-3xl border border-[#E388BB]/45 bg-white p-7 shadow-2xl sm:p-8">
             <div className="flex items-center justify-between border-b border-[#E388BB]/25 pb-3">
               <div>
-                <h3 className="text-base font-extrabold text-[#1C2627]">Asignar Roles</h3>
+                <h3 id="roles-title" className="text-base font-extrabold text-[#1C2627]">Asignar Roles</h3>
                 <p className="text-xs text-[#8A4559]">
                   Usuario: @{selectedUserForRoles.username}
                 </p>
@@ -581,15 +636,15 @@ export default function UsersManagementPage() {
               </button>
             </div>
           </div>
-        </div>
+        </div></ModalPortal>
       )}
 
       {/* Modal: Confirmar Restablecer Acceso */}
       {userForResetAccess && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C2627]/60 p-4 backdrop-blur-sm">
-          <div className="jar-enter w-full max-w-sm space-y-4 rounded-3xl border border-[#E388BB]/45 bg-white p-6 shadow-2xl">
+        <ModalPortal><div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-[#1C2627]/60 p-5 sm:p-8 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="reset-access-title">
+          <div className="jar-enter w-full max-w-sm space-y-5 rounded-3xl border border-[#E388BB]/45 bg-white p-7 shadow-2xl sm:p-8">
             <div className="flex items-center justify-between border-b border-[#E388BB]/25 pb-3">
-              <h3 className="text-base font-extrabold text-[#1C2627]">Restablecer Acceso</h3>
+              <h3 id="reset-access-title" className="text-base font-extrabold text-[#1C2627]">Restablecer Acceso</h3>
               <button
                 onClick={() => setUserForResetAccess(null)}
                 className="text-lg font-bold text-[#8A4559] hover:text-[#AB3488]"
@@ -622,7 +677,72 @@ export default function UsersManagementPage() {
               </button>
             </div>
           </div>
-        </div>
+        </div></ModalPortal>
+      )}
+
+      {/* Modal: Confirmar Eliminación de Usuario */}
+      {userToDelete && (
+        <ModalPortal><div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-[#1C2627]/60 p-5 sm:p-8 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="delete-user-title">
+          <div className="jar-enter w-full max-w-md space-y-5 rounded-3xl border border-rose-200 bg-white p-7 shadow-2xl sm:p-8">
+            <div className="flex items-center gap-3">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-rose-100 text-lg font-bold text-rose-600">!</div>
+              <div>
+                <h3 id="delete-user-title" className="text-lg font-extrabold text-[#1C2627]">¿Eliminar Usuario?</h3>
+                <p className="text-xs text-[#8A4559]">
+                  Se intentará remover permanentemente la cuenta del sistema.
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs space-y-1.5 text-[#1C2627]">
+              <div>
+                <span className="font-semibold text-slate-500">Usuario:</span>{' '}
+                <span className="font-extrabold text-slate-900">@{userToDelete.username}</span>
+              </div>
+              <div>
+                <span className="font-semibold text-slate-500">Correo:</span>{' '}
+                <span>{userToDelete.email}</span>
+              </div>
+              <div>
+                <span className="font-semibold text-slate-500">Roles:</span>{' '}
+                <span className="font-semibold">{userToDelete.roles.join(', ')}</span>
+              </div>
+            </div>
+
+            {deleteErrorMessage && (
+              <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900 leading-relaxed space-y-1">
+                <p className="font-bold text-amber-950">Protección de Integridad y Auditoría:</p>
+                <p>{deleteErrorMessage}</p>
+              </div>
+            )}
+
+            <p className="text-[11px] leading-relaxed text-slate-500">
+              Nota de Seguridad: Por normativas de auditoría financiera, los usuarios con historial de turnos de caja, pagos o mesas no pueden ser purgados físicamente de la base de datos. En esos casos, debes usar la opción <strong>Desactivar</strong>.
+            </p>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setUserToDelete(null);
+                  setDeleteErrorMessage(null);
+                }}
+                disabled={isSubmitting}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 transition"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteUser}
+                disabled={isSubmitting}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 transition shadow-sm disabled:opacity-60"
+              >
+                {isSubmitting ? 'Eliminando...' : 'Sí, Eliminar Usuario'}
+              </button>
+            </div>
+          </div>
+        </div></ModalPortal>
       )}
     </div>
   );

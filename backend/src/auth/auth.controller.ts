@@ -57,4 +57,9 @@ export class AuthController {
   ) {
     return this.authService.changePassword(userId, dto);
   }
+
+  @Post('evaluate-password')
+  async evaluatePassword(@Body('password') password: string) {
+    return this.authService.evaluatePassword(password);
+  }
 }

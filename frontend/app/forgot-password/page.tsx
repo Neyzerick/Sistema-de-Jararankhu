@@ -119,7 +119,7 @@ export default function ForgotPasswordPage() {
               {submittedMessage ? (
                 <div className="space-y-6 text-center">
                   <div className="rounded-2xl border border-[#058148]/25 bg-[#058148]/10 p-5 text-sm text-[#058148] leading-relaxed">
-                    <p className="font-bold text-base mb-1">✅ Solicitud Recibida</p>
+                    <p className="font-bold text-base mb-1">Solicitud recibida</p>
                     <p>{submittedMessage}</p>
                     <p className="mt-3 text-xs text-stone-600">
                       (En entorno de desarrollo, el enlace de restablecimiento se muestra en la consola del servidor backend).

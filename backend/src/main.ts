@@ -22,7 +22,7 @@ async function bootstrap() {
 
   const port = process.env.PORT ?? 3001;
   await app.listen(port);
-  console.log(`Backend de Jararanco Anticafé ejecutándose en: http://localhost:${port}/api`);
+  console.log(`Backend de Jararankhu Anticafé ejecutándose en: http://localhost:${port}/api`);
 }
 
 await bootstrap();

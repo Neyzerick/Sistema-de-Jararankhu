@@ -948,9 +948,7 @@ export default function StaysPage() {
       {closingSummary && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
           <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl border border-emerald-300 text-center space-y-4">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-2xl text-emerald-700">
-              ✓
-            </div>
+              <div className="mx-auto h-1.5 w-14 rounded-full bg-emerald-500" />
             <div>
               <h3 className="text-xl font-black text-[#1C2627]">¡Estadía Finalizada!</h3>
               <p className="text-xs text-slate-500">La mesa ha sido liberada con éxito.</p>

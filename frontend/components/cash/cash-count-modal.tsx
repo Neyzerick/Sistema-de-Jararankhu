@@ -323,10 +323,10 @@ export function CashCountModal({
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-xs font-extrabold uppercase tracking-wide">
                     {difference === 0
-                      ? '✓ Caja Cuadrada Exacta'
+                      ? 'Caja cuadrada exacta'
                       : difference > 0
-                      ? 'ℹ️ Sobrante en Caja'
-                      : '⚠️ Faltante en Caja'}
+                      ? 'Sobrante en caja'
+                      : 'Faltante en caja'}
                   </span>
                   <span className="text-xs font-black">
                     {difference === 0
