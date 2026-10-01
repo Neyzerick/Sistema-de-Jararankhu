@@ -197,6 +197,69 @@ describe('Stays & Tables Module (e2e)', () => {
     });
   });
 
+  describe('Group Stays without table and Pricing calculation', () => {
+    let groupStayId: string;
+
+    it('debe registrar un grupo de personas sin mesa asignada con requestedHours', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/stays')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          clientName: 'Grupo Amigos Sin Mesa',
+          peopleCount: 4,
+          requestedHours: 1,
+          notes: 'Grupo en barra/sala general',
+        })
+        .expect(201);
+
+      expect(res.body).toHaveProperty('id');
+      expect(res.body.clientName).toBe('Grupo Amigos Sin Mesa');
+      expect(res.body.peopleCount).toBe(4);
+      expect(res.body.requestedHours).toBe(1);
+      expect(res.body.tableId).toBeNull();
+      // 4 personas x 6 Bs = 24 Bs
+      expect(res.body.estimatedCost).toBe(24);
+      expect(res.body.pricing.baseRatePerPerson).toBe(6);
+      expect(res.body.pricing.totalCost).toBe(24);
+
+      groupStayId = res.body.id;
+    });
+
+    it('debe permitir extender el tiempo solicitado a 2 horas y actualizar tarifa base', async () => {
+      const res = await request(app.getHttpServer())
+        .patch(`/stays/${groupStayId}/extend-time`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ additionalHours: 1 })
+        .expect(200);
+
+      expect(res.body.requestedHours).toBe(2);
+      // 2 horas = 11 Bs por persona -> 4 x 11 = 44 Bs
+      expect(res.body.pricing.baseRatePerPerson).toBe(11);
+      expect(res.body.pricing.totalCost).toBe(44);
+    });
+
+    it('debe cerrar la estadía del grupo sin errores aunque no tenga mesa', async () => {
+      const res = await request(app.getHttpServer())
+        .post(`/stays/${groupStayId}/close`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(201);
+
+      expect(res.body.status).toBe('FINALIZADA');
+      expect(res.body.timeCost).toBeGreaterThan(0);
+    });
+
+    it('debe filtrar el historial con date=today', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/stays/history?date=today')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200);
+
+      expect(res.body).toHaveProperty('items');
+      const found = res.body.items.find((s: any) => s.id === groupStayId);
+      expect(found).toBeDefined();
+    });
+  });
+
   describe('GET & PATCH /stays/rate-config', () => {
     it('debe obtener y actualizar la tarifa de tiempo', async () => {
       const getRes = await request(app.getHttpServer())

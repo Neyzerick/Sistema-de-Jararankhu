@@ -11,7 +11,8 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
   const pathSegments = params.path;
   const pathString = pathSegments.join('/');
   const backendPath = `/api/${pathString}`;
-  const backendUrl = `${BACKEND_URL}${backendPath}`;
+  const search = request.nextUrl.search || '';
+  const backendUrl = `${BACKEND_URL}${backendPath}${search}`;
 
   // Leer token desde cookie HttpOnly
   const sessionToken = request.cookies.get('session_token')?.value;

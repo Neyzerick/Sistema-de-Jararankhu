@@ -547,6 +547,12 @@ describe('Auth & Users Module (e2e)', () => {
 
       const cashierToken = loginRes.body.access_token;
 
+      // Asegurar que no hay turnos abiertos previos
+      await prisma.cashShift.updateMany({
+        where: { status: 'ABIERTO' },
+        data: { status: 'CERRADO', closedAt: new Date() },
+      });
+
       // El cajero abre un turno de caja
       const shiftRes = await request(app.getHttpServer())
         .post('/cash/open')

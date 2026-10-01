@@ -9,6 +9,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { CreateStayDto } from './dto/create-stay.dto.js';
 import { ChangeTableDto } from './dto/change-table.dto.js';
 import { UpdateRateConfigDto } from './dto/update-rate-config.dto.js';
+import { calculateStayPricing } from './utils/stay-pricing.js';
 
 @Injectable()
 export class StaysService {
@@ -34,37 +35,58 @@ export class StaysService {
     });
 
     const now = new Date();
-    const rateConfig = await this.getRateConfig();
 
     return stays.map((s) => {
       const elapsedMinutes = Math.max(
         0,
         Math.floor((now.getTime() - new Date(s.startTime).getTime()) / 60000),
       );
-      const estimatedCost = this.calculateCost(
+      const requestedHours = s.requestedHours || 1;
+      const pricing = calculateStayPricing(
         elapsedMinutes,
-        Number(s.pricePerHour),
         s.peopleCount,
-        rateConfig.minimumMinutes,
-        rateConfig.gracePeriodMinutes,
+        requestedHours,
       );
 
       return {
         ...s,
+        requestedHours,
         pricePerHour: Number(s.pricePerHour),
         timeCost: s.timeCost ? Number(s.timeCost) : null,
         elapsedMinutes,
-        estimatedCost,
+        estimatedCost: pricing.totalCost,
+        pricing,
       };
     });
   }
 
-  async getHistory(limit = 50, offset = 0) {
+  async getHistory(date?: string, limit = 100, offset = 0) {
+    const whereClause: any = {
+      status: { in: ['FINALIZADA', 'CANCELADA'] },
+    };
+
+    if (date) {
+      if (date === 'today') {
+        const today = new Date();
+        const startOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 0, 0, 0, 0);
+        const endOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59, 999);
+        whereClause.createdAt = { gte: startOfDay, lte: endOfDay };
+      } else {
+        const parts = date.split('-');
+        if (parts.length === 3) {
+          const year = parseInt(parts[0], 10);
+          const month = parseInt(parts[1], 10) - 1;
+          const day = parseInt(parts[2], 10);
+          const startOfDay = new Date(year, month, day, 0, 0, 0, 0);
+          const endOfDay = new Date(year, month, day, 23, 59, 59, 999);
+          whereClause.createdAt = { gte: startOfDay, lte: endOfDay };
+        }
+      }
+    }
+
     const [stays, total] = await Promise.all([
       this.prisma.stay.findMany({
-        where: {
-          status: { in: ['FINALIZADA', 'CANCELADA'] },
-        },
+        where: whereClause,
         include: {
           table: true,
           user: {
@@ -74,13 +96,21 @@ export class StaysService {
               email: true,
             },
           },
+          payments: {
+            select: {
+              id: true,
+              amount: true,
+              method: true,
+              status: true,
+            },
+          },
         },
         orderBy: { createdAt: 'desc' },
         take: limit,
         skip: offset,
       }),
       this.prisma.stay.count({
-        where: { status: { in: ['FINALIZADA', 'CANCELADA'] } },
+        where: whereClause,
       }),
     ]);
 
@@ -90,8 +120,10 @@ export class StaysService {
       offset,
       items: stays.map((s) => ({
         ...s,
+        requestedHours: s.requestedHours || 1,
         pricePerHour: Number(s.pricePerHour),
         timeCost: s.timeCost ? Number(s.timeCost) : null,
+        paidAmount: Number(s.paidAmount || 0),
       })),
     };
   }
@@ -129,30 +161,35 @@ export class StaysService {
   }
 
   async openStay(createStayDto: CreateStayDto, currentUserId: string) {
-    const table = await this.prisma.table.findUnique({
-      where: { id: createStayDto.tableId },
-      include: { stays: { where: { status: 'ACTIVA' } } },
-    });
+    let table = null;
+    if (createStayDto.tableId) {
+      table = await this.prisma.table.findUnique({
+        where: { id: createStayDto.tableId },
+        include: { stays: { where: { status: 'ACTIVA' } } },
+      });
 
-    if (!table) {
-      throw new NotFoundException('Mesa no encontrada');
+      if (!table) {
+        throw new NotFoundException('Mesa no encontrada');
+      }
+
+      if (!table.isAvailable || table.stays.length > 0) {
+        throw new ConflictException(`La mesa "${table.name}" ya se encuentra ocupada`);
+      }
     }
 
-    if (!table.isAvailable || table.stays.length > 0) {
-      throw new ConflictException(`La mesa "${table.name}" ya se encuentra ocupada`);
-    }
-
-    const rateConfig = await this.getRateConfig();
+    const requestedHours = createStayDto.requestedHours || 1;
+    const pricing = calculateStayPricing(0, createStayDto.peopleCount, requestedHours);
 
     const stay = await this.prisma.$transaction(async (tx) => {
       const createdStay = await tx.stay.create({
         data: {
           clientName: createStayDto.clientName,
           peopleCount: createStayDto.peopleCount,
-          tableId: createStayDto.tableId,
+          requestedHours,
+          tableId: createStayDto.tableId || null,
           userId: currentUserId,
           startTime: new Date(),
-          pricePerHour: rateConfig.pricePerHour,
+          pricePerHour: pricing.baseRatePerPerson,
           notes: createStayDto.notes,
         },
         include: {
@@ -167,10 +204,12 @@ export class StaysService {
         },
       });
 
-      await tx.table.update({
-        where: { id: createStayDto.tableId },
-        data: { isAvailable: false },
-      });
+      if (createStayDto.tableId) {
+        await tx.table.update({
+          where: { id: createStayDto.tableId },
+          data: { isAvailable: false },
+        });
+      }
 
       return createdStay;
     });
@@ -181,19 +220,23 @@ export class StaysService {
       entityId: stay.id,
       userId: currentUserId,
       details: {
-        tableNumber: table.number,
-        tableName: table.name,
+        tableNumber: table?.number,
+        tableName: table?.name,
         clientName: stay.clientName,
         peopleCount: stay.peopleCount,
+        requestedHours,
+        baseRate: pricing.baseRatePerPerson,
       },
     });
 
     return {
       ...stay,
+      requestedHours,
       pricePerHour: Number(stay.pricePerHour),
       timeCost: null,
       elapsedMinutes: 0,
-      estimatedCost: 0,
+      estimatedCost: pricing.totalCost,
+      pricing,
     };
   }
 
@@ -229,14 +272,16 @@ export class StaysService {
     }
 
     const oldTableId = stay.tableId;
-    const oldTableName = stay.table.name;
+    const oldTableName = stay.table?.name || 'Sin mesa';
 
     const updatedStay = await this.prisma.$transaction(async (tx) => {
-      // Liberar mesa vieja
-      await tx.table.update({
-        where: { id: oldTableId },
-        data: { isAvailable: true },
-      });
+      // Liberar mesa vieja si existía
+      if (oldTableId) {
+        await tx.table.update({
+          where: { id: oldTableId },
+          data: { isAvailable: true },
+        });
+      }
 
       // Ocupar nueva mesa
       await tx.table.update({
@@ -333,21 +378,21 @@ export class StaysService {
       Math.ceil((endTime.getTime() - new Date(stay.startTime).getTime()) / 60000),
     );
 
-    const rateConfig = await this.getRateConfig();
-    const finalCost = this.calculateCost(
+    const requestedHours = stay.requestedHours || 1;
+    const pricing = calculateStayPricing(
       elapsedMinutes,
-      Number(stay.pricePerHour),
       stay.peopleCount,
-      rateConfig.minimumMinutes,
-      rateConfig.gracePeriodMinutes,
+      requestedHours,
     );
 
     const closedStay = await this.prisma.$transaction(async (tx) => {
-      // Liberar mesa
-      await tx.table.update({
-        where: { id: stay.tableId },
-        data: { isAvailable: true },
-      });
+      // Liberar mesa si la tenía asignada
+      if (stay.tableId) {
+        await tx.table.update({
+          where: { id: stay.tableId },
+          data: { isAvailable: true },
+        });
+      }
 
       // Finalizar estadía con tiempo y costo
       return tx.stay.update({
@@ -355,7 +400,7 @@ export class StaysService {
         data: {
           endTime,
           totalMinutes: elapsedMinutes,
-          timeCost: finalCost,
+          timeCost: pricing.totalCost,
           status: 'FINALIZADA',
         },
         include: {
@@ -378,10 +423,12 @@ export class StaysService {
       userId: currentUserId,
       details: {
         clientName: stay.clientName,
-        tableName: stay.table.name,
+        tableName: stay.table?.name,
         totalMinutes: elapsedMinutes,
-        timeCost: finalCost,
+        timeCost: pricing.totalCost,
         peopleCount: stay.peopleCount,
+        requestedHours,
+        pricing,
       },
     });
 
@@ -389,6 +436,66 @@ export class StaysService {
       ...closedStay,
       pricePerHour: Number(closedStay.pricePerHour),
       timeCost: Number(closedStay.timeCost),
+      pricing,
+    };
+  }
+
+  async extendTime(stayId: string, additionalHours: number, currentUserId: string) {
+    const stay = await this.prisma.stay.findUnique({
+      where: { id: stayId },
+      include: { table: true },
+    });
+
+    if (!stay) {
+      throw new NotFoundException('Estadía no encontrada');
+    }
+
+    if (stay.status !== 'ACTIVA') {
+      throw new BadRequestException('Solo se puede extender el tiempo de estadías activas');
+    }
+
+    const currentHours = stay.requestedHours || 1;
+    const newRequestedHours = Math.min(12, currentHours + Math.max(1, additionalHours));
+
+    const updated = await this.prisma.stay.update({
+      where: { id: stayId },
+      data: { requestedHours: newRequestedHours },
+      include: {
+        table: true,
+        user: { select: { id: true, username: true, email: true } },
+      },
+    });
+
+    await this.auditService.log({
+      action: 'STAY_TIME_EXTENDED',
+      entity: 'Stay',
+      entityId: stayId,
+      userId: currentUserId,
+      details: {
+        clientName: stay.clientName,
+        previousHours: currentHours,
+        newRequestedHours,
+        additionalHours,
+      },
+    });
+
+    const elapsedMinutes = Math.max(
+      0,
+      Math.floor((Date.now() - new Date(stay.startTime).getTime()) / 60000),
+    );
+    const pricing = calculateStayPricing(
+      elapsedMinutes,
+      stay.peopleCount,
+      newRequestedHours,
+    );
+
+    return {
+      ...updated,
+      pricePerHour: Number(updated.pricePerHour),
+      timeCost: updated.timeCost ? Number(updated.timeCost) : null,
+      elapsedMinutes,
+      estimatedCost: pricing.totalCost,
+      pricing,
     };
   }
 
@@ -407,10 +514,12 @@ export class StaysService {
     }
 
     const cancelledStay = await this.prisma.$transaction(async (tx) => {
-      await tx.table.update({
-        where: { id: stay.tableId },
-        data: { isAvailable: true },
-      });
+      if (stay.tableId) {
+        await tx.table.update({
+          where: { id: stay.tableId },
+          data: { isAvailable: true },
+        });
+      }
 
       return tx.stay.update({
         where: { id: stayId },
@@ -430,7 +539,7 @@ export class StaysService {
       userId: currentUserId,
       details: {
         clientName: stay.clientName,
-        tableName: stay.table.name,
+        tableName: stay.table?.name || 'Sin mesa',
         reason,
       },
     });

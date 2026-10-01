@@ -31,11 +31,13 @@ export class StaysController {
   @Get('history')
   @Roles('ADMINISTRADOR', 'CAJERO', 'MESERO')
   getHistory(
+    @Query('date') date?: string,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
     return this.staysService.getHistory(
-      limit ? parseInt(limit, 10) : 50,
+      date,
+      limit ? parseInt(limit, 10) : 100,
       offset ? parseInt(offset, 10) : 0,
     );
   }
@@ -96,6 +98,16 @@ export class StaysController {
     @CurrentUser('sub') currentUserId: string,
   ) {
     return this.staysService.closeStay(id, currentUserId);
+  }
+
+  @Patch(':id/extend-time')
+  @Roles('ADMINISTRADOR', 'CAJERO', 'MESERO')
+  extendTime(
+    @Param('id') id: string,
+    @Body('additionalHours') additionalHours: number,
+    @CurrentUser('sub') currentUserId: string,
+  ) {
+    return this.staysService.extendTime(id, additionalHours || 1, currentUserId);
   }
 
   @Post(':id/cancel')

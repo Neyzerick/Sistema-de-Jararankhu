@@ -152,7 +152,8 @@ model Stay {
   id                        String            @id @default(uuid())
   clientName                String            @map("client_name")
   peopleCount               Int               @default(1) @map("people_count")
-  tableId                   String            @map("table_id")
+  tableId                   String?           @map("table_id")
+  requestedHours            Int               @default(1) @map("requested_hours")
   userId                    String            @map("user_id")
   startTime                 DateTime          @default(now()) @map("start_time")
   endTime                   DateTime?         @map("end_time")
@@ -160,14 +161,14 @@ model Stay {
   paymentStatus             StayPaymentStatus @default(PENDIENTE) @map("payment_status")
   complimentaryDrinkClaimed Boolean           @default(false) @map("complimentary_drink_claimed")
   totalMinutes              Int?              @map("total_minutes")
-  pricePerHour              Decimal           @default(15.00) @map("price_per_hour") @db.Decimal(10, 2)
+  pricePerHour              Decimal           @default(6.00) @map("price_per_hour") @db.Decimal(10, 2)
   timeCost                  Decimal?          @map("time_cost") @db.Decimal(10, 2)
   paidAmount                Decimal           @default(0.00) @map("paid_amount") @db.Decimal(10, 2)
   notes                     String?
   createdAt                 DateTime          @default(now()) @map("created_at")
   updatedAt                 DateTime          @updatedAt @map("updated_at")
 
-  table    Table     @relation(fields: [tableId], references: [id], onDelete: Restrict)
+  table    Table?    @relation(fields: [tableId], references: [id], onDelete: SetNull)
   user     User      @relation(fields: [userId], references: [id], onDelete: Restrict)
   payments Payment[]
 

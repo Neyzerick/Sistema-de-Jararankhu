@@ -35,10 +35,44 @@ body {
   50% { transform: translateY(-5px); }
 }
 
+@keyframes jar-fade-scale {
+  from { opacity: 0; transform: scale(0.96) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes jar-slide-left {
+  from { opacity: 0; transform: translateX(-16px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes jar-row-in {
+  from { opacity: 0; transform: translateX(-10px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes jar-glow-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(198, 89, 162, 0.35); }
+  50% { box-shadow: 0 0 18px 2px rgba(198, 89, 162, 0.28); }
+}
+
+@keyframes jar-puzzle-drift {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  50% { transform: translate(6px, -10px) rotate(8deg); }
+}
+
 .jar-enter { animation: jar-enter .5s ease-out both; }
 .jar-enter-delay { animation: jar-enter .5s .12s ease-out both; }
 .jar-float { animation: jar-float 3.5s ease-in-out infinite; }
+.jar-fade-scale { animation: jar-fade-scale .35s ease-out both; }
+.jar-slide-left { animation: jar-slide-left .45s ease-out both; }
+.jar-glow { animation: jar-glow-pulse 2.6s ease-in-out infinite; }
+.jar-puzzle { animation: jar-puzzle-drift 8s ease-in-out infinite; }
+
+.jar-row-in { animation: jar-row-in .4s ease-out both; }
 
 @media (prefers-reduced-motion: reduce) {
-  .jar-enter, .jar-enter-delay, .jar-float { animation: none; }
+  .jar-enter, .jar-enter-delay, .jar-float,
+  .jar-fade-scale, .jar-slide-left, .jar-glow, .jar-puzzle, .jar-row-in {
+    animation: none;
+  }
 }
