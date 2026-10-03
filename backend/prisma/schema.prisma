@@ -80,6 +80,7 @@ model User {
   payments          Payment[]
   activationTokens  ActivationToken[]
   passwordResetTokens PasswordResetToken[]
+  orders            Order[]
 
   @@map("users")
 }
@@ -171,6 +172,7 @@ model Stay {
   table    Table?    @relation(fields: [tableId], references: [id], onDelete: SetNull)
   user     User      @relation(fields: [userId], references: [id], onDelete: Restrict)
   payments Payment[]
+  order    Order?
 
   @@map("stays")
 }
@@ -266,3 +268,72 @@ model AuditLog {
 
   @@map("audit_logs")
 }
+
+// ─── MÓDULO CONSUMOS Y PEDIDOS (Sprint 3) ───────────────────────────────
+
+enum OrderStatus {
+  PENDIENTE
+  EN_PREPARACION
+  LISTO
+  ENTREGADO
+  CANCELADO
+}
+
+enum OrderItemStatus {
+  PENDIENTE
+  EN_PREPARACION
+  LISTO
+  ENTREGADO
+  CANCELADO
+}
+
+model MenuItem {
+  id              String   @id @default(uuid())
+  name            String
+  description     String?
+  category        String   // BEBIDA_FRIA, BEBIDA_CALIENTE
+  subcategory     String?  // COCTEL, SODA, FRAPPE, INFUSION, CAFE, TE
+  isComplimentary Boolean  @default(true) @map("is_complimentary")
+  isAvailable     Boolean  @default(true) @map("is_available")
+  displayOrder    Int      @default(0) @map("display_order")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  orderItems OrderItem[]
+
+  @@map("menu_items")
+}
+
+model Order {
+  id        String      @id @default(uuid())
+  stayId    String      @unique @map("stay_id")
+  userId    String      @map("user_id")  // mesero que tomó el pedido
+  status    OrderStatus @default(PENDIENTE)
+  notes     String?
+  createdAt DateTime    @default(now()) @map("created_at")
+  updatedAt DateTime    @updatedAt @map("updated_at")
+
+  stay  Stay        @relation(fields: [stayId], references: [id], onDelete: Cascade)
+  user  User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  items OrderItem[]
+
+  @@map("orders")
+}
+
+model OrderItem {
+  id           String          @id @default(uuid())
+  orderId      String          @map("order_id")
+  menuItemId   String          @map("menu_item_id")
+  quantity     Int             @default(1)
+  variant      String?         // para Sodas/Frappes con sabores
+  notes        String?
+  isComplimentary Boolean      @default(false) @map("is_complimentary")
+  status       OrderItemStatus @default(PENDIENTE)
+  createdAt    DateTime        @default(now()) @map("created_at")
+  updatedAt    DateTime        @updatedAt @map("updated_at")
+
+  order    Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
+
+  @@map("order_items")
+}

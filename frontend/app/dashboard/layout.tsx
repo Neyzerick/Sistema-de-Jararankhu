@@ -57,7 +57,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const isDarkShell =
-    pathname.startsWith('/dashboard/users') || pathname.startsWith('/dashboard/stays');
+    pathname.startsWith('/dashboard/users') ||
+    pathname.startsWith('/dashboard/stays') ||
+    pathname.startsWith('/dashboard/orders');
 
   if (isLoading) {
     return (
@@ -88,9 +90,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     },
     {
       label: 'Consumos y Pedidos',
+      href: '/dashboard/orders',
       icon: <ShoppingBag className="h-4 w-4" />,
       show: hasRole('ADMINISTRADOR') || hasRole('MESERO') || hasRole('COCINERO'),
-      soon: true,
     },
     {
       label: 'Pagos y Caja',
