@@ -12,7 +12,6 @@ import {
   Plus,
   Shield,
   Sun,
-  Table2,
   UserRound,
   Users,
   X,
@@ -22,15 +21,7 @@ export type CheckInForm = {
   clientName: string;
   peopleCount: number;
   requestedHours: number;
-  tableId: string;
   notes: string;
-};
-
-type TableOption = {
-  id: string;
-  name: string;
-  capacity: number;
-  isAvailable: boolean;
 };
 
 const HOUR_PACKAGES = [
@@ -47,7 +38,6 @@ const HOUR_PACKAGES = [
 export function RegisterGroupModal({
   open,
   form,
-  tables,
   username,
   submitting,
   onChange,
@@ -56,7 +46,6 @@ export function RegisterGroupModal({
 }: {
   open: boolean;
   form: CheckInForm;
-  tables: TableOption[];
   username?: string;
   submitting?: boolean;
   onChange: (next: CheckInForm) => void;
@@ -69,7 +58,7 @@ export function RegisterGroupModal({
   const totalEstimated = ratePerPerson * form.peopleCount;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-[#0b1220]/75 p-4 backdrop-blur-md sm:p-6">
+    <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-[#0b1220]/75 p-4 pt-10 pb-10 backdrop-blur-md sm:p-6 sm:pt-10 sm:pb-10">
       <div
         className="jar-fade-scale relative w-full max-w-[42rem] overflow-hidden rounded-[1.75rem] border border-white/10 bg-[#10192e] p-6 shadow-[0_30px_80px_rgba(0,0,0,.55)] sm:p-8"
         role="dialog"
@@ -102,71 +91,50 @@ export function RegisterGroupModal({
         </div>
 
         <form onSubmit={onSubmit} className="relative space-y-5">
-          <div>
-            <label className="mb-2 flex items-center gap-2 text-xs font-bold text-slate-300">
-              <UserRound className="h-3.5 w-3.5 text-[#c4b5fd]" />
-              Nombre o Número del Grupo <span className="text-[#fb7185]">*</span>
-            </label>
-            <div className="relative">
-              <Users className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-2 block text-xs font-bold text-slate-300">
+                Nombre o Identificador del Grupo *
+              </label>
               <input
                 type="text"
                 required
-                placeholder="Ej: Grupo 4, Amigos de Carlos, Los Gamers..."
+                placeholder="Ej: Grupo Amigos, Familia Pérez, Mesa 1..."
                 value={form.clientName}
                 onChange={(e) => onChange({ ...form, clientName: e.target.value })}
-                className="w-full rounded-2xl border border-white/10 bg-[#0b1220] py-3 pl-11 pr-4 text-sm font-semibold text-white outline-none placeholder:text-slate-500 focus:border-[#7c5cff] focus:ring-2 focus:ring-[#7c5cff]/25"
+                className="w-full rounded-2xl border border-white/10 bg-[#0b1220] px-4 py-3 text-sm font-semibold text-slate-200 outline-none placeholder:text-slate-500 focus:border-[#7c5cff] focus:ring-2 focus:ring-[#7c5cff]/25"
               />
             </div>
-          </div>
 
-          <div>
-            <label className="mb-2 flex items-center gap-2 text-xs font-bold text-slate-300">
-              <Users className="h-3.5 w-3.5 text-[#c4b5fd]" />
-              Cantidad de Personas <span className="text-[#fb7185]">*</span>
-            </label>
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="inline-flex items-center overflow-hidden rounded-2xl border border-white/10 bg-[#0b1220]">
+            <div>
+              <label className="mb-2 block text-xs font-bold text-slate-300">
+                Cantidad de Personas *
+              </label>
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => onChange({ ...form, peopleCount: Math.max(1, form.peopleCount - 1) })}
-                  className="flex h-11 w-11 items-center justify-center text-slate-300 transition hover:bg-white/8 hover:text-white"
-                  aria-label="Restar persona"
+                  className="flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-[#0b1220] text-slate-300 transition hover:bg-white/5 active:scale-95"
                 >
                   <Minus className="h-4 w-4" />
                 </button>
-                <input
-                  type="number"
-                  min={1}
-                  max={50}
-                  value={form.peopleCount}
-                  onChange={(e) =>
-                    onChange({
-                      ...form,
-                      peopleCount: Math.max(1, parseInt(e.target.value, 10) || 1),
-                    })
-                  }
-                  className="h-11 w-14 border-x border-white/10 bg-transparent text-center text-lg font-extrabold text-white outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                />
+                <div className="flex flex-1 items-center justify-center rounded-2xl border border-white/10 bg-[#0b1220] py-2.5 text-center font-black text-white">
+                  <span className="text-lg">{form.peopleCount}</span>
+                  <span className="ml-1 text-xs text-slate-400">pers.</span>
+                </div>
                 <button
                   type="button"
                   onClick={() => onChange({ ...form, peopleCount: form.peopleCount + 1 })}
-                  className="flex h-11 w-11 items-center justify-center text-slate-300 transition hover:bg-white/8 hover:text-white"
-                  aria-label="Sumar persona"
+                  className="flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-[#0b1220] text-slate-300 transition hover:bg-white/5 active:scale-95"
                 >
                   <Plus className="h-4 w-4" />
                 </button>
               </div>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#7c5cff]/30 bg-[#7c5cff]/15 px-3 py-1.5 text-xs font-bold text-[#c4b5fd]">
-                <Users className="h-3.5 w-3.5" />
-                {form.peopleCount} {form.peopleCount === 1 ? 'persona' : 'personas'}
-              </span>
             </div>
           </div>
 
           <div>
-            <label className="mb-1 flex items-center gap-2 text-xs font-bold text-slate-300">
-              <Clock3 className="h-3.5 w-3.5 text-[#7dd3fc]" />
+            <label className="mb-1 flex items-center justify-between text-xs font-bold text-slate-300">
               Tiempo Solicitado
             </label>
             <p className="mb-3 text-[11px] text-slate-500">Selecciona el tiempo que el grupo desea estar.</p>
@@ -178,11 +146,10 @@ export function RegisterGroupModal({
                     key={pack.h}
                     type="button"
                     onClick={() => onChange({ ...form, requestedHours: pack.h })}
-                    className={`flex min-h-[4.5rem] flex-col items-center justify-center rounded-2xl border px-2 py-2.5 text-center transition duration-200 ${
-                      selected
-                        ? 'border-transparent bg-gradient-to-br from-[#C659A2] via-[#7c5cff] to-[#0387C0] text-white shadow-[0_10px_24px_rgba(124,92,255,.35)]'
-                        : 'border-white/10 bg-[#0b1220] text-slate-300 hover:border-[#7c5cff]/40 hover:bg-white/5'
-                    }`}
+                    className={`flex min-h-[4.5rem] flex-col items-center justify-center rounded-2xl border px-2 py-2.5 text-center transition duration-200 ${selected
+                      ? 'border-transparent bg-gradient-to-br from-[#C659A2] via-[#7c5cff] to-[#0387C0] text-white shadow-[0_10px_24px_rgba(124,92,255,.35)]'
+                      : 'border-white/10 bg-[#0b1220] text-slate-300 hover:border-[#7c5cff]/40 hover:bg-white/5'
+                      }`}
                   >
                     <Clock3 className={`mb-1 h-4 w-4 ${selected ? 'text-white' : 'text-slate-500'}`} />
                     <span className="text-xs font-extrabold">{pack.label}</span>
@@ -193,11 +160,10 @@ export function RegisterGroupModal({
               <button
                 type="button"
                 onClick={() => onChange({ ...form, requestedHours: 12 })}
-                className={`col-span-2 flex min-h-[4.25rem] items-center justify-center gap-3 rounded-2xl border px-4 py-3 text-left transition duration-200 sm:col-span-2 ${
-                  form.requestedHours === 12
-                    ? 'border-transparent bg-gradient-to-r from-[#C659A2] via-[#7c5cff] to-[#0387C0] text-white shadow-[0_10px_24px_rgba(124,92,255,.35)]'
-                    : 'border-white/10 bg-[#0b1220] text-slate-300 hover:border-[#7c5cff]/40 hover:bg-white/5'
-                }`}
+                className={`col-span-2 flex min-h-[4.25rem] items-center justify-center gap-3 rounded-2xl border px-4 py-3 text-left transition duration-200 sm:col-span-2 ${form.requestedHours === 12
+                  ? 'border-transparent bg-gradient-to-r from-[#C659A2] via-[#7c5cff] to-[#0387C0] text-white shadow-[0_10px_24px_rgba(124,92,255,.35)]'
+                  : 'border-white/10 bg-[#0b1220] text-slate-300 hover:border-[#7c5cff]/40 hover:bg-white/5'
+                  }`}
               >
                 <Sun className="h-5 w-5 shrink-0" />
                 <span>
@@ -234,27 +200,6 @@ export function RegisterGroupModal({
                 <Info className="h-3 w-3 opacity-70" />
               </span>
             </div>
-          </div>
-
-          <div>
-            <label className="mb-2 flex items-center gap-2 text-xs font-bold text-slate-300">
-              <Table2 className="h-3.5 w-3.5 text-slate-400" />
-              Mesa Física (Opcional)
-            </label>
-            <select
-              value={form.tableId}
-              onChange={(e) => onChange({ ...form, tableId: e.target.value })}
-              className="w-full appearance-none rounded-2xl border border-white/10 bg-[#0b1220] px-4 py-3 text-sm font-semibold text-slate-200 outline-none focus:border-[#7c5cff] focus:ring-2 focus:ring-[#7c5cff]/25"
-            >
-              <option value="">Sin mesa asignada (Salón / Barra)</option>
-              {tables
-                .filter((t) => t.isAvailable)
-                .map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name} (Capacidad: {t.capacity} personas)
-                  </option>
-                ))}
-            </select>
           </div>
 
           <div>

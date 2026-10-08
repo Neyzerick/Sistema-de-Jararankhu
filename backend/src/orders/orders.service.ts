@@ -20,8 +20,6 @@ const ORDER_INCLUDE = {
       requestedHours: true,
       startTime: true,
       status: true,
-      complimentaryDrinkClaimed: true,
-      table: { select: { id: true, name: true, number: true } },
       user: { select: { id: true, username: true } },
     },
   },
@@ -60,7 +58,6 @@ export class OrdersService {
     const activeStays = await this.prisma.stay.findMany({
       where: { status: 'ACTIVA' },
       include: {
-        table: { select: { id: true, name: true, number: true } },
         user: { select: { id: true, username: true } },
         order: {
           include: {
@@ -82,8 +79,6 @@ export class OrdersService {
       requestedHours: stay.requestedHours,
       startTime: stay.startTime,
       status: stay.status,
-      complimentaryDrinkClaimed: stay.complimentaryDrinkClaimed,
-      table: stay.table,
       attendedBy: stay.user,
       order: stay.order,
       pendingComplimentary: stay.order

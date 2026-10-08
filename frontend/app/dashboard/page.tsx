@@ -16,7 +16,7 @@ type ModuleCardProps = {
 
 function ModuleCard({ icon, title, description, color, footer, available = false }: ModuleCardProps) {
   return (
-    <article className="jar-enter group flex min-h-[14.75rem] flex-col rounded-3xl border border-white bg-white p-5 shadow-[0_12px_28px_rgba(138,69,89,.10)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_18px_35px_rgba(138,69,89,.16)]">
+    <article className="jar-enter group flex flex-col rounded-3xl border border-white bg-white p-5 shadow-[0_12px_28px_rgba(138,69,89,.10)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_18px_35px_rgba(138,69,89,.16)] sm:min-h-[14.75rem]">
       <div className={`mb-5 flex h-12 w-12 items-center justify-center rounded-2xl shadow-sm ${color}`}>{icon}</div>
       <h2 className="text-base font-extrabold text-[#1C2627]">{title}</h2>
       <p className="mt-2 text-sm leading-6 text-slate-500">{description}</p>
@@ -33,13 +33,13 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-7">
-      <section className="jar-enter relative overflow-hidden rounded-3xl bg-[#1C2627] px-6 py-7 text-white shadow-[0_15px_35px_rgba(28,38,39,.2)] sm:px-8">
+      <section className="jar-enter relative overflow-hidden rounded-3xl bg-[#1C2627] px-5 py-6 text-white shadow-[0_15px_35px_rgba(28,38,39,.2)] sm:px-8 sm:py-7">
         <div aria-hidden="true" className="absolute -right-20 -top-20 h-52 w-52 rounded-full bg-[#C659A2]/35 blur-2xl" />
         <div aria-hidden="true" className="absolute bottom-0 right-24 h-1 w-44 bg-gradient-to-r from-[#FDD263] via-[#FA924B] to-[#F86A7B]" />
         <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-sm font-bold text-[#FDD263]">Panel principal</p>
-            <h1 className="mt-1 text-3xl font-extrabold tracking-[-.04em]">Hola, @{user.username}</h1>
+            <h1 className="mt-1 text-2xl font-extrabold tracking-[-.04em] sm:text-3xl">Hola, @{user.username}</h1>
             <p className="mt-2 max-w-xl text-sm leading-6 text-white/70">Bienvenida/o al espacio de trabajo de Jararankhu Anticafé.</p>
           </div>
           <div className="flex flex-wrap gap-2">

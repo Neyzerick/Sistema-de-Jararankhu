@@ -1,8 +1,8 @@
 import { IsString, IsOptional, IsInt, Min, Max, MaxLength } from 'class-validator';
 
 export class AddOrderItemDto {
-  @IsString()
-  menuItemId: string;
+  @IsInt()
+  menuItemId: number;
 
   @IsOptional()
   @IsInt()

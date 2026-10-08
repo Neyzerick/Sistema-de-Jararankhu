@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import { Banknote, ClipboardList, Coins, Lock, X } from 'lucide-react';
 
 interface CashCountModalProps {
   shift: {
@@ -120,7 +121,7 @@ export function CashCountModal({
         <div className="bg-[#1C2627] text-white p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 border-b border-white/10">
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-xl">📋</span>
+              <ClipboardList className="h-5 w-5" />
               <h2 className="text-xl sm:text-2xl font-black uppercase tracking-wider">
                 Arqueo y Cierre de Turno
               </h2>
@@ -139,10 +140,12 @@ export function CashCountModal({
               </span>
             </div>
             <button
+              type="button"
               onClick={onClose}
-              className="rounded-xl bg-white/10 p-2 text-white/80 hover:bg-white/20 hover:text-white transition text-sm font-bold"
+              className="rounded-xl bg-white/10 p-2 text-white/80 hover:bg-white/20 hover:text-white transition"
+              aria-label="Cerrar"
             >
-              ✕
+              <X className="h-5 w-5" />
             </button>
           </div>
         </div>
@@ -185,8 +188,8 @@ export function CashCountModal({
                           className="hover:bg-slate-50/80 transition"
                         >
                           <td className="py-1.5 px-3 font-bold text-slate-800 flex items-center gap-1.5">
-                            <span className="text-xs">
-                              {d.isCoin ? '🪙' : '💵'}
+                            <span className="flex h-4 w-4 items-center justify-center text-slate-500">
+                              {d.isCoin ? <Coins className="h-3.5 w-3.5" /> : <Banknote className="h-3.5 w-3.5" />}
                             </span>
                             Bs {d.label}
                           </td>
@@ -375,7 +378,14 @@ export function CashCountModal({
               disabled={isSubmitting}
               className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-[#1C2627] hover:bg-black text-xs font-black text-white transition shadow-lg disabled:opacity-50 flex items-center justify-center gap-2"
             >
-              {isSubmitting ? 'Procesando Cierre...' : '🔒 Confirmar y Cerrar Turno'}
+              {isSubmitting ? (
+                'Procesando Cierre...'
+              ) : (
+                <>
+                  <Lock className="h-4 w-4" />
+                  Confirmar y Cerrar Turno
+                </>
+              )}
             </button>
           </div>
         </form>

@@ -122,7 +122,6 @@ export default function UsersManagementPage() {
   const [roleFilter, setRoleFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [page, setPage] = useState(1);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [formData, setFormData] = useState({
@@ -174,7 +173,6 @@ export default function UsersManagementPage() {
 
   useEffect(() => {
     setPage(1);
-    setSelectedIds([]);
   }, [query, roleFilter, statusFilter]);
 
   if (!hasRole('ADMINISTRADOR')) {
@@ -306,12 +304,6 @@ export default function UsersManagementPage() {
       setter([...currentList, roleId]);
     }
   };
-
-  const toggleSelected = (id: string) => {
-    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  };
-
-  const allVisibleSelected = pagedUsers.length > 0 && pagedUsers.every((u) => selectedIds.includes(u.id));
 
   const renderStatusBadge = (status: UserData['accessStatus']) => {
     if (status === 'ACTIVE') {
@@ -464,23 +456,7 @@ export default function UsersManagementPage() {
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b border-white/8 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    <th className="px-5 py-4">
-                      <input
-                        type="checkbox"
-                        checked={allVisibleSelected}
-                        onChange={() => {
-                          if (allVisibleSelected) {
-                            setSelectedIds((prev) => prev.filter((id) => !pagedUsers.some((u) => u.id === id)));
-                          } else {
-                            setSelectedIds((prev) => [...new Set([...prev, ...pagedUsers.map((u) => u.id)])]);
-                          }
-                        }}
-                        className="h-4 w-4 rounded border-white/20 bg-transparent"
-                        aria-label="Seleccionar todos"
-                      />
-                    </th>
-                    <th className="px-3 py-4">Usuario</th>
-                    <th className="px-3 py-4">Correo electrónico</th>
+                    <th className="px-5 py-4">Usuario</th>
                     <th className="px-3 py-4">Roles asignados</th>
                     <th className="px-3 py-4">Estado del acceso</th>
                     <th className="px-5 py-4 text-right">Acciones</th>
@@ -494,28 +470,18 @@ export default function UsersManagementPage() {
                       style={{ animationDelay: `${index * 40}ms` }}
                     >
                       <td className="px-5 py-4">
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.includes(u.id)}
-                          onChange={() => toggleSelected(u.id)}
-                          className="h-4 w-4 rounded border-white/20"
-                          aria-label={`Seleccionar ${u.username}`}
-                        />
-                      </td>
-                      <td className="px-3 py-4">
                         <div className="flex items-center gap-3">
                           <span
-                            className={`flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br text-xs font-bold text-white ${avatarTone(u.username)}`}
+                            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br text-xs font-bold text-white ${avatarTone(u.username)}`}
                           >
                             {initials(u.username)}
                           </span>
-                          <div>
-                            <p className="font-bold text-white">{u.username}</p>
-                            <p className="text-xs text-slate-500">@{u.username.toLowerCase()}</p>
+                          <div className="min-w-0">
+                            <p className="truncate font-bold text-white">{u.username}</p>
+                            <p className="truncate text-xs text-slate-500">{u.email}</p>
                           </div>
                         </div>
                       </td>
-                      <td className="px-3 py-4 text-slate-300">{u.email}</td>
                       <td className="px-3 py-4">
                         <div className="flex flex-wrap gap-1.5">
                           {u.roles.map((role) => {
@@ -583,20 +549,25 @@ export default function UsersManagementPage() {
             <div className="divide-y divide-white/8 md:hidden">
               {pagedUsers.map((u, index) => (
                 <div key={u.id} className="jar-row-in space-y-3 p-4" style={{ animationDelay: `${index * 40}ms` }}>
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <span
-                        className={`flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br text-xs font-bold text-white ${avatarTone(u.username)}`}
-                      >
-                        {initials(u.username)}
-                      </span>
-                      <div>
-                        <p className="text-sm font-bold text-white">{u.username}</p>
-                        <p className="text-xs text-slate-400">{u.email}</p>
-                      </div>
+                  <div className="flex items-center gap-3">
+                    <span
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br text-xs font-bold text-white ${avatarTone(u.username)}`}
+                    >
+                      {initials(u.username)}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-white">{u.username}</p>
+                      <p className="truncate text-xs text-slate-400">{u.email}</p>
                     </div>
+                  </div>
+
+                  <div className="flex items-center gap-3 border-t border-white/6 pt-3">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                      Estado
+                    </span>
                     {renderStatusBadge(u.accessStatus)}
                   </div>
+
                   <div className="flex flex-wrap gap-1">
                     {u.roles.map((role) => {
                       const roleMeta = AVAILABLE_ROLES.find((r) => r.id === role);

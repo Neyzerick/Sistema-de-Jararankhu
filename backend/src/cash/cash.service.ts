@@ -51,11 +51,7 @@ export class CashService {
                 email: true,
               },
             },
-            stay: {
-              include: {
-                table: true,
-              },
-            },
+            stay: true,
           },
         },
       },
@@ -138,7 +134,6 @@ export class CashService {
         stay: p.stay
           ? {
               ...p.stay,
-              pricePerHour: Number(p.stay.pricePerHour),
               timeCost: p.stay.timeCost ? Number(p.stay.timeCost) : null,
               paidAmount: Number(p.stay.paidAmount || 0),
             }

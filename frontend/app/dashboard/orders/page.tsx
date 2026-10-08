@@ -1,6 +1,30 @@
 'use client';
 
 import React, { useEffect, useState, useMemo } from 'react';
+import {
+  Bell,
+  CheckCircle2,
+  ChefHat,
+  ClipboardList,
+Coffee,
+  CupSoda,
+  IceCreamBowl,
+GlassWater,
+  Leaf,
+  Martini,
+  Minus,
+  Pencil,
+  Plus,
+  Receipt,
+  RefreshCw,
+  Search,
+  Snowflake,
+  Sprout,
+  Trash2,
+  Users,
+  X,
+  Zap,
+} from 'lucide-react';
 import { useAuth } from '@/components/auth-provider';
 import { apiFetch } from '@/lib/api';
 
@@ -9,7 +33,7 @@ import { apiFetch } from '@/lib/api';
 // ─────────────────────────────────────────────────────────────────────────────
 
 interface MenuItemData {
-  id: string;
+  id: number;
   name: string;
   description?: string;
   category: string;      // BEBIDA_FRIA | BEBIDA_CALIENTE
@@ -22,7 +46,7 @@ interface MenuItemData {
 interface OrderItemData {
   id: string;
   orderId: string;
-  menuItemId: string;
+  menuItemId: number;
   quantity: number;
   variant?: string;
   notes?: string;
@@ -47,8 +71,6 @@ interface ActiveGroupData {
   requestedHours: number;
   startTime: string;
   status: string;
-  complimentaryDrinkClaimed: boolean;
-  table?: { id: string; name: string; number: number } | null;
   attendedBy: { id: string; username: string };
   order: OrderData | null;
   pendingComplimentary: boolean;
@@ -59,17 +81,31 @@ interface ActiveGroupData {
 // ─────────────────────────────────────────────────────────────────────────────
 
 const CATEGORY_LABELS: Record<string, string> = {
-  BEBIDA_FRIA: '🧊 Bebidas Frías',
-  BEBIDA_CALIENTE: '☕ Bebidas Calientes',
+  BEBIDA_FRIA: 'Bebidas Frías',
+  BEBIDA_CALIENTE: 'Bebidas Calientes',
+};
+
+const CATEGORY_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  BEBIDA_FRIA: Snowflake,
+  BEBIDA_CALIENTE: Coffee,
 };
 
 const SUBCATEGORY_LABELS: Record<string, string> = {
-  COCTEL: '🍹 Cocteles de la Casa',
-  SODA: '🥤 Sodas Personales',
-  FRAPPE: '🥛 Frappes',
-  CAFE: '☕ Café',
-  TE: '🍵 Té',
-  INFUSION: '🌿 Infusiones',
+  COCTEL: 'Cocteles de la Casa',
+  SODA: 'Sodas Personales',
+  FRAPPE: 'Frappes',
+  CAFE: 'Café',
+  TE: 'Té',
+  INFUSION: 'Infusiones',
+};
+
+const SUBCATEGORY_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  COCTEL: Martini,
+  SODA: CupSoda,
+  FRAPPE: IceCreamBowl,
+  CAFE: Coffee,
+  TE: Leaf,
+  INFUSION: Sprout,
 };
 
 const SUBCATEGORY_ORDER: Record<string, number> = {
@@ -111,7 +147,7 @@ export default function OrdersPage() {
   // Filtros y búsqueda de menú
   const [menuSearch, setMenuSearch] = useState('');
   const [menuCategory, setMenuCategory] = useState<'ALL' | 'BEBIDA_FRIA' | 'BEBIDA_CALIENTE'>('ALL');
-  const [addingItemId, setAddingItemId] = useState<string | null>(null);
+  const [addingItemId, setAddingItemId] = useState<number | null>(null);
 
   // Modal de edición de ítem
   const [editingItem, setEditingItem] = useState<OrderItemData | null>(null);
@@ -119,6 +155,9 @@ export default function OrdersPage() {
 
   // Orden activa search en grupos
   const [groupSearch, setGroupSearch] = useState('');
+
+  // Panel visible en móvil (en lg+ se muestran los tres a la vez)
+  const [mobilePane, setMobilePane] = useState<'groups' | 'order' | 'menu'>('groups');
 
   // ───────────────────────────────────────────────────────────────────────────
   // CARGA DE DATOS
@@ -165,6 +204,7 @@ export default function OrdersPage() {
     setSelectedGroup(group);
     setMenuSearch('');
     setMenuCategory('ALL');
+    setMobilePane('order');
 
     if (group.order) {
       setCurrentOrder(group.order);
@@ -338,8 +378,7 @@ export default function OrdersPage() {
     return groups.filter(
       (g) =>
         g.clientName.toLowerCase().includes(q) ||
-        g.attendedBy.username.toLowerCase().includes(q) ||
-        (g.table?.name || '').toLowerCase().includes(q),
+        g.attendedBy.username.toLowerCase().includes(q),
     );
   }, [groups, groupSearch]);
 
@@ -347,26 +386,67 @@ export default function OrdersPage() {
   // RENDER
   // ─────────────────────────────────────────────────────────────────────────────
 
+  const paneClass = (pane: 'groups' | 'order' | 'menu') =>
+    `min-h-0 min-w-0 flex-1 ${mobilePane === pane ? 'flex' : 'hidden'} lg:flex`;
+
+  const navBtn = (active: boolean) =>
+    `flex-1 rounded-xl py-2 text-[11px] font-black transition ${
+      active ? 'bg-[#086CA2] text-white shadow-sm' : 'bg-white/5 text-slate-400 hover:bg-white/10'
+    }`;
+
   return (
-    <div className="flex h-full gap-0 overflow-hidden">
+    <div className="flex h-full flex-col gap-3 overflow-hidden lg:flex-row lg:gap-0">
+
+      {/* Navegación por paneles (solo móvil/tableta) */}
+      <div className="flex shrink-0 gap-1.5 rounded-2xl border border-white/8 bg-white/4 p-1.5 lg:hidden">
+        <button
+          type="button"
+          onClick={() => setMobilePane('groups')}
+          className={navBtn(mobilePane === 'groups')}
+        >
+          Grupos
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobilePane('order')}
+          disabled={!selectedGroup}
+          className={`${navBtn(mobilePane === 'order')} disabled:cursor-not-allowed disabled:opacity-40`}
+        >
+          Pedido
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobilePane('menu')}
+          disabled={!selectedGroup}
+          className={`${navBtn(mobilePane === 'menu')} disabled:cursor-not-allowed disabled:opacity-40`}
+        >
+          Menú
+        </button>
+      </div>
 
       {/* ======================================== */}
       {/* PANEL IZQUIERDO: LISTA DE GRUPOS ACTIVOS  */}
       {/* ======================================== */}
-      <div className={`flex flex-col border-r border-slate-200/40 bg-[#0d1528] transition-all duration-300 ${selectedGroup ? 'w-80 shrink-0' : 'flex-1'}`}>
+      <div
+        className={`${paneClass('groups')} flex-col border-r border-slate-200/40 bg-[#0d1528] transition-all duration-300 ${
+          selectedGroup ? 'lg:w-80 lg:shrink-0' : 'lg:w-full'
+        }`}
+      >
 
         {/* Encabezado */}
         <div className="px-5 pt-6 pb-4 border-b border-slate-700/40">
           <div className="flex items-center justify-between mb-1">
             <h1 className="text-lg font-black text-white tracking-tight flex items-center gap-2">
-              <span>🧾</span> Consumos y Pedidos
+              <Receipt className="h-5 w-5 text-[#5ec3f5]" /> Consumos y Pedidos
             </h1>
             <button
+              type="button"
               onClick={loadData}
-              className="text-xs text-slate-400 hover:text-slate-200 transition px-2 py-1 rounded-lg hover:bg-white/5"
+              className="rounded-lg p-2 text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
               title="Actualizar grupos"
+              aria-label="Actualizar grupos"
             >
-              ↻
+              <RefreshCw className="h-4 w-4" />
             </button>
           </div>
           <p className="text-xs text-slate-400">
@@ -377,7 +457,7 @@ export default function OrdersPage() {
         {/* Búsqueda de grupos */}
         <div className="px-4 pt-3 pb-2">
           <div className="flex items-center gap-2 bg-white/5 px-3 py-2 rounded-2xl border border-white/10">
-            <span className="text-slate-500 text-xs">🔍</span>
+            <Search className="h-3.5 w-3.5 shrink-0 text-slate-500" />
             <input
               type="text"
               placeholder="Buscar grupo..."
@@ -398,7 +478,14 @@ export default function OrdersPage() {
             }`}
           >
             <span className="truncate">{feedback.message}</span>
-            <button onClick={() => setFeedback(null)} className="ml-2 shrink-0">✕</button>
+            <button
+              type="button"
+              onClick={() => setFeedback(null)}
+              className="ml-2 shrink-0 rounded-lg p-1 transition hover:bg-black/20"
+              aria-label="Cerrar aviso"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
         )}
 
@@ -408,7 +495,7 @@ export default function OrdersPage() {
             <div className="text-center py-12 text-xs text-slate-500">Cargando grupos...</div>
           ) : filteredGroups.length === 0 ? (
             <div className="text-center py-12 space-y-2">
-              <span className="text-3xl block">👥</span>
+              <Users className="mx-auto h-8 w-8 text-slate-600" />
               <p className="text-xs text-slate-500 font-semibold">
                 No hay grupos activos
               </p>
@@ -437,14 +524,9 @@ export default function OrdersPage() {
                     <div className="min-w-0">
                       <p className="text-sm font-black text-white truncate">{group.clientName}</p>
                       <div className="flex items-center gap-2 mt-1 flex-wrap">
-                        <span className="text-[11px] text-slate-400 font-semibold">
-                          👥 {group.peopleCount} personas
+                        <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 font-semibold">
+                          <Users className="h-3 w-3" /> {group.peopleCount} personas
                         </span>
-                        {group.table && (
-                          <span className="text-[11px] text-slate-500">
-                            🪑 {group.table.name}
-                          </span>
-                        )}
                       </div>
                       <p className="text-[11px] text-slate-500 mt-1">
                         Entrada: {formatTime(group.startTime)} · @{group.attendedBy.username}
@@ -458,8 +540,8 @@ export default function OrdersPage() {
                             {itemCount} ítem{itemCount !== 1 ? 's' : ''}
                           </span>
                           {sentToKitchen && (
-                            <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">
-                              🍳 En cocina
+                            <span className="inline-flex items-center gap-1 rounded-full border border-blue-500/30 bg-blue-500/20 px-2 py-0.5 text-[10px] font-black text-blue-300">
+                              <ChefHat className="h-3 w-3" /> En cocina
                             </span>
                           )}
                         </>
@@ -470,8 +552,8 @@ export default function OrdersPage() {
                       )}
 
                       {group.pendingComplimentary && (
-                        <span className="text-[10px] font-bold text-[#C659A2]">
-                          ☕ Cortesía pendiente
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#C659A2]">
+                          <Coffee className="h-3 w-3" /> Cortesía pendiente
                         </span>
                       )}
                     </div>
@@ -487,35 +569,40 @@ export default function OrdersPage() {
       {/* PANEL CENTRAL/DERECHO: PEDIDO ACTIVO + MENÚ            */}
       {/* ====================================================== */}
       {selectedGroup ? (
-        <div className="flex flex-1 min-w-0 overflow-hidden">
+        <div className="contents lg:flex lg:min-w-0 lg:flex-1 lg:overflow-hidden">
 
           {/* ── Panel del Pedido Actual ── */}
-          <div className="flex flex-col w-80 shrink-0 border-r border-slate-700/30 bg-[#111827]">
+          <div className={`${paneClass('order')} flex-col border-r border-slate-700/30 bg-[#111827] lg:w-80 lg:shrink-0`}>
 
             {/* Encabezado del grupo seleccionado */}
-            <div className="px-5 pt-5 pb-4 border-b border-slate-700/40">
+            <div className="px-4 pt-5 pb-4 border-b border-slate-700/40 sm:px-5">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <h2 className="text-base font-black text-white">{selectedGroup.clientName}</h2>
                   <div className="flex items-center gap-2 mt-1 flex-wrap">
-                    <span className="text-xs text-slate-400">👥 {selectedGroup.peopleCount} personas</span>
-                    {selectedGroup.table && (
-                      <span className="text-xs text-slate-500">🪑 {selectedGroup.table.name}</span>
-                    )}
+                    <span className="inline-flex items-center gap-1 text-xs text-slate-400">
+                      <Users className="h-3.5 w-3.5" /> {selectedGroup.peopleCount} personas
+                    </span>
                   </div>
                 </div>
                 <button
-                  onClick={() => { setSelectedGroup(null); setCurrentOrder(null); }}
-                  className="text-slate-500 hover:text-slate-300 text-lg shrink-0"
+                  type="button"
+                  onClick={() => {
+                    setSelectedGroup(null);
+                    setCurrentOrder(null);
+                    setMobilePane('groups');
+                  }}
+                  className="shrink-0 rounded-lg p-1.5 text-slate-500 transition hover:bg-white/5 hover:text-slate-300"
+                  aria-label="Cerrar pedido"
                 >
-                  ✕
+                  <X className="h-4 w-4" />
                 </button>
               </div>
 
               {/* Badge de cortesías pendientes */}
               {complimentaryLeft > 0 ? (
                 <div className="mt-3 flex items-center gap-2 bg-amber-500/10 border border-amber-500/25 rounded-2xl px-3 py-2">
-                  <span className="text-base">☕</span>
+                  <Coffee className="h-4 w-4 shrink-0" />
                   <div>
                     <p className="text-xs font-black text-amber-400">
                       {complimentaryLeft} bebida{complimentaryLeft !== 1 ? 's' : ''} de cortesía pendiente{complimentaryLeft !== 1 ? 's' : ''}
@@ -527,7 +614,7 @@ export default function OrdersPage() {
                 </div>
               ) : (
                 <div className="mt-3 flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/25 rounded-2xl px-3 py-2">
-                  <span className="text-base">✅</span>
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
                   <p className="text-xs font-black text-emerald-400">
                     Todas las cortesías asignadas ({maxComplimentary}/{maxComplimentary})
                   </p>
@@ -553,7 +640,7 @@ export default function OrdersPage() {
                 <div className="text-center py-8 text-xs text-slate-500">Cargando pedido...</div>
               ) : !currentOrder || currentOrder.items.length === 0 ? (
                 <div className="text-center py-10 space-y-2">
-                  <span className="text-3xl block">🍹</span>
+                  <GlassWater className="mx-auto h-8 w-8 text-slate-600" />
                   <p className="text-xs text-slate-500 font-semibold">
                     El pedido está vacío
                   </p>
@@ -566,9 +653,9 @@ export default function OrdersPage() {
                   {/* Separación cortesías / adicionales */}
                   {currentOrder.items.filter((i) => i.isComplimentary).length > 0 && (
                     <div>
-                      <p className="text-[10px] uppercase font-extrabold text-[#C659A2] tracking-widest mb-1.5">
-                        ☕ Bebidas de Cortesía
-                      </p>
+                      <span className="mb-1.5 flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-widest text-[#C659A2]">
+                        <Coffee className="h-3 w-3" /> Bebidas de Cortesía
+                      </span>
                       {currentOrder.items
                         .filter((i) => i.isComplimentary)
                         .map((item) => (
@@ -584,8 +671,8 @@ export default function OrdersPage() {
 
                   {currentOrder.items.filter((i) => !i.isComplimentary).length > 0 && (
                     <div>
-                      <p className="text-[10px] uppercase font-extrabold text-slate-400 tracking-widest mb-1.5">
-                        🧾 Pedidos Adicionales
+                      <p className="mb-1.5 flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-widest text-slate-400">
+                        <ClipboardList className="h-3 w-3" /> Pedidos Adicionales
                       </p>
                       {currentOrder.items
                         .filter((i) => !i.isComplimentary)
@@ -612,28 +699,38 @@ export default function OrdersPage() {
               <button
                 onClick={handleSendToKitchen}
                 disabled={!currentOrder || currentOrder.items.length === 0 || currentOrder.status === 'EN_PREPARACION' || currentOrder.status === 'LISTO'}
-                className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#086CA2] via-[#C659A2] to-[#F86A7B] text-white text-xs font-black shadow-lg hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition transform active:scale-95"
+                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#086CA2] via-[#C659A2] to-[#F86A7B] py-3 text-xs font-black text-white shadow-lg transition active:scale-95 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                {currentOrder?.status === 'EN_PREPARACION'
-                  ? '🍳 Enviado a Cocina'
-                  : currentOrder?.status === 'LISTO'
-                  ? '✅ Pedido Listo'
-                  : '🔔 Enviar a Cocina'}
+                {currentOrder?.status === 'EN_PREPARACION' ? (
+                  <>
+                    <ChefHat className="h-4 w-4" /> Enviado a Cocina
+                  </>
+                ) : currentOrder?.status === 'LISTO' ? (
+                  <>
+                    <CheckCircle2 className="h-4 w-4" /> Pedido Listo
+                  </>
+                ) : (
+                  <>
+                    <Bell className="h-4 w-4" /> Enviar a Cocina
+                  </>
+                )}
               </button>
             </div>
           </div>
 
           {/* ── Panel del Menú ── */}
-          <div className="flex flex-col flex-1 min-w-0 bg-[#0f172a]">
+          <div className={`${paneClass('menu')} flex-col bg-[#0f172a]`}>
 
             {/* Encabezado del Menú */}
-            <div className="px-6 pt-5 pb-4 border-b border-slate-700/30">
-              <h3 className="text-base font-black text-white mb-3">📋 Menú de Bebidas de Cortesía</h3>
+            <div className="px-4 pt-5 pb-4 border-b border-slate-700/30 sm:px-6">
+              <h3 className="mb-3 flex items-center gap-2 text-base font-black text-white">
+                <ClipboardList className="h-4 w-4 text-[#5ec3f5]" /> Menú de Bebidas de Cortesía
+              </h3>
 
               {/* Filtros */}
-              <div className="flex flex-col sm:flex-row gap-2">
+              <div className="flex flex-col gap-2 sm:flex-row">
                 <div className="flex items-center gap-2 bg-white/5 border border-white/10 rounded-2xl px-3 py-2 flex-1">
-                  <span className="text-slate-500 text-xs">🔍</span>
+                  <Search className="h-3.5 w-3.5 shrink-0 text-slate-500" />
                   <input
                     type="text"
                     placeholder="Buscar bebida..."
@@ -642,7 +739,14 @@ export default function OrdersPage() {
                     className="bg-transparent text-xs font-semibold text-slate-200 placeholder-slate-500 focus:outline-none w-full"
                   />
                   {menuSearch && (
-                    <button onClick={() => setMenuSearch('')} className="text-slate-500 hover:text-slate-300 text-xs">✕</button>
+                    <button
+                      type="button"
+                      onClick={() => setMenuSearch('')}
+                      className="shrink-0 rounded-lg p-1 text-slate-500 transition hover:bg-white/5 hover:text-slate-300"
+                      aria-label="Limpiar búsqueda"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
                   )}
                 </div>
 
@@ -651,13 +755,23 @@ export default function OrdersPage() {
                     <button
                       key={cat}
                       onClick={() => setMenuCategory(cat)}
-                      className={`px-3 py-2 rounded-xl text-xs font-bold transition ${
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
                         menuCategory === cat
                           ? 'bg-[#086CA2] text-white shadow-sm'
                           : 'bg-white/5 text-slate-400 hover:bg-white/10 hover:text-slate-200'
                       }`}
                     >
-                      {cat === 'ALL' ? 'Todas' : cat === 'BEBIDA_FRIA' ? '🧊 Frías' : '☕ Calientes'}
+                      {cat === 'ALL' ? (
+                        'Todas'
+                      ) : cat === 'BEBIDA_FRIA' ? (
+                        <>
+                          <Snowflake className="h-3.5 w-3.5" /> Frías
+                        </>
+                      ) : (
+                        <>
+                          <Coffee className="h-3.5 w-3.5" /> Calientes
+                        </>
+                      )}
                     </button>
                   ))}
                 </div>
@@ -665,19 +779,27 @@ export default function OrdersPage() {
 
               {/* Aviso cortesías */}
               {complimentaryLeft > 0 && (
-                <p className="text-[11px] text-amber-400 font-bold mt-2">
-                  ⚡ Tienes {complimentaryLeft} bebida{complimentaryLeft !== 1 ? 's' : ''} de cortesía por asignar. Usa el botón <span className="text-[#C659A2]">☕ Cortesía</span> para marcarlas.
+                <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-amber-400">
+                  <Zap className="h-3.5 w-3.5 shrink-0" /> Tienes {complimentaryLeft} bebida{complimentaryLeft !== 1 ? 's' : ''} de cortesía por asignar. Usa el botón{' '}
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-[#C659A2]/20 px-1.5 py-0.5 text-[#e87fd0]">
+                    <Coffee className="h-3 w-3" /> Cortesía
+                  </span>{' '}
+                  para marcarlas.
                 </p>
               )}
             </div>
 
             {/* Ítems del Menú */}
-            <div className="flex-1 overflow-y-auto px-6 py-4 space-y-6">
+            <div className="flex-1 overflow-y-auto px-4 py-4 space-y-6 sm:px-6">
               {Object.entries(menuGrouped)
                 .sort(([a], [b]) => a.localeCompare(b))
                 .map(([category, subcats]) => (
                   <div key={category}>
-                    <h4 className="text-sm font-black text-white mb-3 flex items-center gap-2">
+                    <h4 className="mb-3 flex items-center gap-2 text-sm font-black text-white">
+                      {(() => {
+                        const CategoryIcon = CATEGORY_ICONS[category] ?? GlassWater;
+                        return <CategoryIcon className="h-4 w-4 text-[#5ec3f5]" />;
+                      })()}
                       <span>{CATEGORY_LABELS[category] || category}</span>
                     </h4>
 
@@ -685,10 +807,14 @@ export default function OrdersPage() {
                       .sort(([a], [b]) => (SUBCATEGORY_ORDER[a] ?? 99) - (SUBCATEGORY_ORDER[b] ?? 99))
                       .map(([subcat, items]) => (
                         <div key={subcat} className="mb-4">
-                          <p className="text-xs font-extrabold text-slate-400 uppercase tracking-widest mb-2">
+                          <p className="mb-2 flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-widest text-slate-400">
+                            {(() => {
+                              const SubIcon = SUBCATEGORY_ICONS[subcat] ?? GlassWater;
+                              return <SubIcon className="h-3.5 w-3.5" />;
+                            })()}
                             {SUBCATEGORY_LABELS[subcat] || subcat}
                           </p>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
                             {items.map((item) => {
                               const isAdding = addingItemId === item.id;
                               // Cuántas veces está en el pedido
@@ -718,20 +844,23 @@ export default function OrdersPage() {
                                   {/* Botones: Cortesía y Adicional */}
                                   <div className="flex gap-1.5">
                                     <button
+                                      type="button"
                                       onClick={() => handleAddItem(item, true)}
                                       disabled={isAdding || complimentaryLeft === 0 || !currentOrder}
-                                      className="flex-1 py-1.5 rounded-xl text-[11px] font-black bg-[#C659A2]/20 text-[#e87fd0] border border-[#C659A2]/30 hover:bg-[#C659A2]/35 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                                      className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#C659A2]/30 bg-[#C659A2]/20 py-1.5 text-[11px] font-black text-[#e87fd0] transition hover:bg-[#C659A2]/35 disabled:cursor-not-allowed disabled:opacity-40"
                                       title={complimentaryLeft === 0 ? 'Todas las cortesías ya asignadas' : 'Agregar como cortesía'}
                                     >
-                                      {isAdding ? '...' : '☕ Cortesía'}
+                                      <Coffee className="h-3.5 w-3.5" />
+                                      {isAdding ? '...' : 'Cortesía'}
                                     </button>
                                     <button
+                                      type="button"
                                       onClick={() => handleAddItem(item, false)}
                                       disabled={isAdding || !currentOrder}
-                                      className="flex-1 py-1.5 rounded-xl text-[11px] font-black bg-white/8 text-slate-300 border border-white/10 hover:bg-white/15 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition"
+                                      className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/8 py-1.5 text-[11px] font-black text-slate-300 transition hover:bg-white/15 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
                                       title="Agregar como pedido adicional"
                                     >
-                                      {isAdding ? '...' : '＋ Adicional'}
+                                      <Plus className="h-3.5 w-3.5" /> Adicional
                                     </button>
                                   </div>
                                 </div>
@@ -752,10 +881,10 @@ export default function OrdersPage() {
           </div>
         </div>
       ) : (
-        // Estado vacío: ningún grupo seleccionado
-        <div className="flex flex-1 items-center justify-center bg-[#0f172a]">
+        // Estado vacío: ningún grupo seleccionado (solo en lg+, en móvil se ve la lista)
+        <div className="hidden min-h-0 min-w-0 flex-1 items-center justify-center bg-[#0f172a] lg:flex">
           <div className="text-center space-y-4 px-6">
-            <span className="text-6xl block">🧾</span>
+            <Receipt className="mx-auto h-12 w-12 text-slate-600" />
             <h2 className="text-lg font-black text-white">Selecciona un Grupo</h2>
             <p className="text-sm text-slate-400 max-w-sm">
               Elige un grupo de la lista de la izquierda para ver y gestionar su pedido de consumos.
@@ -782,10 +911,12 @@ export default function OrdersPage() {
                 <p className="text-xs text-slate-400 mt-0.5">{editingItem.menuItem.name}</p>
               </div>
               <button
+                type="button"
                 onClick={() => setEditingItem(null)}
-                className="text-slate-500 hover:text-slate-300 text-lg"
+                className="rounded-lg p-1.5 text-slate-500 transition hover:bg-white/5 hover:text-slate-300"
+                aria-label="Cerrar"
               >
-                ✕
+                <X className="h-4 w-4" />
               </button>
             </div>
 
@@ -796,17 +927,19 @@ export default function OrdersPage() {
                 <button
                   type="button"
                   onClick={() => setEditForm((f) => ({ ...f, quantity: Math.max(1, f.quantity - 1) }))}
-                  className="h-9 w-9 rounded-xl bg-white/8 text-white font-black hover:bg-white/15 transition"
+                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/8 text-white transition hover:bg-white/15"
+                  aria-label="Restar uno"
                 >
-                  -
+                  <Minus className="h-4 w-4" />
                 </button>
                 <span className="text-xl font-black text-white w-8 text-center">{editForm.quantity}</span>
                 <button
                   type="button"
                   onClick={() => setEditForm((f) => ({ ...f, quantity: Math.min(20, f.quantity + 1) }))}
-                  className="h-9 w-9 rounded-xl bg-white/8 text-white font-black hover:bg-white/15 transition"
+                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/8 text-white transition hover:bg-white/15"
+                  aria-label="Sumar uno"
                 >
-                  +
+                  <Plus className="h-4 w-4" />
                 </button>
               </div>
             </div>
@@ -909,18 +1042,22 @@ function OrderItemCard({
       {canEdit && (
         <div className="flex flex-col gap-1 shrink-0">
           <button
+            type="button"
             onClick={onEdit}
-            className="p-1.5 rounded-lg bg-white/8 text-slate-400 hover:text-white hover:bg-white/15 transition text-xs"
+            className="rounded-lg bg-white/8 p-1.5 text-slate-400 transition hover:bg-white/15 hover:text-white"
             title="Editar"
+            aria-label="Editar"
           >
-            ✏️
+            <Pencil className="h-3.5 w-3.5" />
           </button>
           <button
+            type="button"
             onClick={onRemove}
-            className="p-1.5 rounded-lg bg-rose-500/10 text-rose-400 hover:bg-rose-500/25 transition text-xs"
+            className="rounded-lg bg-rose-500/10 p-1.5 text-rose-400 transition hover:bg-rose-500/25"
             title="Eliminar"
+            aria-label="Eliminar"
           >
-            🗑️
+            <Trash2 className="h-3.5 w-3.5" />
           </button>
         </div>
       )}

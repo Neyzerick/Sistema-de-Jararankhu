@@ -19,12 +19,14 @@ import {
   Gauge,
   History,
   Info,
+  Package,
   Plus,
   Receipt,
   Search,
   Shield,
   Table2,
   Timer,
+  User,
   Users,
   Wallet,
   X,
@@ -159,29 +161,12 @@ interface ActiveStayData {
   peopleCount: number;
   requestedHours: number;
   startTime: string;
-  complimentaryDrinkClaimed: boolean;
-  pricePerHour: number;
   notes?: string;
-  tableId?: string | null;
-  table?: {
-    id: string;
-    number: number;
-    name: string;
-    capacity: number;
-  } | null;
   user: {
     id: string;
     username: string;
     email?: string;
   };
-}
-
-interface TableData {
-  id: string;
-  number: number;
-  name: string;
-  capacity: number;
-  isAvailable: boolean;
 }
 
 interface StayHistoryItem {
@@ -192,16 +177,10 @@ interface StayHistoryItem {
   startTime: string;
   endTime?: string;
   status: string;
-  complimentaryDrinkClaimed: boolean;
   totalMinutes?: number;
-  pricePerHour: number;
   timeCost?: number;
   paidAmount?: number;
   notes?: string;
-  table?: {
-    number: number;
-    name: string;
-  } | null;
   user: {
     username: string;
     email?: string;
@@ -220,7 +199,6 @@ export default function StaysPage() {
   // Estados principales de navegación
   const [activeTab, setActiveTab] = useState<'active' | 'history' | 'rates'>('active');
   const [activeStays, setActiveStays] = useState<ActiveStayData[]>([]);
-  const [tables, setTables] = useState<TableData[]>([]);
   const [history, setHistory] = useState<StayHistoryItem[]>([]);
   const [historyTotal, setHistoryTotal] = useState<number>(0);
   const [isLoading, setIsLoading] = useState(true);
@@ -248,12 +226,8 @@ export default function StaysPage() {
     clientName: '',
     peopleCount: 2,
     requestedHours: 1,
-    tableId: '',
     notes: '',
   });
-
-  const [selectedStayForRelocate, setSelectedStayForRelocate] = useState<ActiveStayData | null>(null);
-  const [targetTableId, setTargetTableId] = useState('');
 
   const [closingStay, setClosingStay] = useState<ActiveStayData | null>(null);
   const [paymentModalStay, setPaymentModalStay] = useState<PendingStay | null>(null);
@@ -279,7 +253,6 @@ export default function StaysPage() {
       gain.connect(ctx.destination);
 
       if (type === 'tolerance') {
-        // Melodía suave de 2 notas para tolerancia (D5 -> F#5)
         osc.type = 'sine';
         osc.frequency.setValueAtTime(587.33, ctx.currentTime);
         osc.frequency.setValueAtTime(739.99, ctx.currentTime + 0.15);
@@ -288,7 +261,6 @@ export default function StaysPage() {
         osc.start(ctx.currentTime);
         osc.stop(ctx.currentTime + 0.45);
       } else {
-        // Alerta de 3 tonos para tiempo excedido (A5 -> D6 -> A5)
         osc.type = 'triangle';
         osc.frequency.setValueAtTime(880, ctx.currentTime);
         osc.frequency.setValueAtTime(1174.66, ctx.currentTime + 0.12);
@@ -303,16 +275,12 @@ export default function StaysPage() {
     }
   };
 
-  // Carga de datos de estadías activas y mesas
+  // Carga de datos de estadías activas
   const loadActiveData = async () => {
     try {
       setIsLoading(true);
-      const [activeData, tablesData] = await Promise.all([
-        apiFetch<ActiveStayData[]>('/stays/active'),
-        apiFetch<TableData[]>('/tables'),
-      ]);
+      const activeData = await apiFetch<ActiveStayData[]>('/stays/active');
       setActiveStays(activeData);
-      setTables(tablesData);
     } catch (err: any) {
       setFeedback({ type: 'error', message: err.message || 'Error al cargar estadías activas' });
     } finally {
@@ -426,8 +394,7 @@ export default function StaysPage() {
       const matchesSearch =
         groupSearch.trim() === '' ||
         stay.clientName.toLowerCase().includes(groupSearch.toLowerCase()) ||
-        stay.user.username.toLowerCase().includes(groupSearch.toLowerCase()) ||
-        (stay.table && stay.table.name.toLowerCase().includes(groupSearch.toLowerCase()));
+        stay.user.username.toLowerCase().includes(groupSearch.toLowerCase());
 
       if (!matchesSearch) return false;
 
@@ -473,8 +440,7 @@ export default function StaysPage() {
       const matchesSearch =
         historySearch.trim() === '' ||
         item.clientName.toLowerCase().includes(historySearch.toLowerCase()) ||
-        item.user.username.toLowerCase().includes(historySearch.toLowerCase()) ||
-        (item.table && item.table.name.toLowerCase().includes(historySearch.toLowerCase()));
+        item.user.username.toLowerCase().includes(historySearch.toLowerCase());
 
       if (!matchesSearch) return false;
 
@@ -531,7 +497,6 @@ export default function StaysPage() {
           clientName: checkInForm.clientName.trim(),
           peopleCount: Number(checkInForm.peopleCount),
           requestedHours: Number(checkInForm.requestedHours),
-          tableId: checkInForm.tableId ? checkInForm.tableId : undefined,
           notes: checkInForm.notes.trim() || undefined,
         }),
       });
@@ -542,7 +507,6 @@ export default function StaysPage() {
         clientName: '',
         peopleCount: 2,
         requestedHours: 1,
-        tableId: '',
         notes: '',
       });
       loadActiveData();
@@ -550,15 +514,6 @@ export default function StaysPage() {
       setFeedback({ type: 'error', message: err.message || 'Error al registrar grupo' });
     } finally {
       setCheckInSubmitting(false);
-    }
-  };
-
-  const handleToggleDrink = async (stayId: string) => {
-    try {
-      await apiFetch(`/stays/${stayId}/complimentary-drink`, { method: 'PATCH' });
-      loadActiveData();
-    } catch (err: any) {
-      alert(err.message || 'Error al actualizar bebida de cortesía');
     }
   };
 
@@ -575,23 +530,6 @@ export default function StaysPage() {
     }
   };
 
-  const handleRelocateTable = async () => {
-    if (!selectedStayForRelocate || !targetTableId) return;
-
-    try {
-      await apiFetch(`/stays/${selectedStayForRelocate.id}/table`, {
-        method: 'PATCH',
-        body: JSON.stringify({ newTableId: targetTableId }),
-      });
-      setFeedback({ type: 'success', message: 'Mesa asignada/cambiada correctamente' });
-      setSelectedStayForRelocate(null);
-      setTargetTableId('');
-      loadActiveData();
-    } catch (err: any) {
-      alert(err.message || 'Error al cambiar mesa');
-    }
-  };
-
   const handleConfirmClose = async (stay: ActiveStayData) => {
     try {
       const closed = await apiFetch(`/stays/${stay.id}/close`, {
@@ -604,11 +542,9 @@ export default function StaysPage() {
         clientName: closed.clientName,
         peopleCount: closed.peopleCount,
         totalMinutes: closed.totalMinutes,
-        pricePerHour: Number(closed.pricePerHour || 0),
         timeCost: Number(closed.timeCost || 0),
         paidAmount: Number(closed.paidAmount || 0),
         remainingBalance: Math.max(0, Number(closed.timeCost || 0) - Number(closed.paidAmount || 0)),
-        table: closed.table,
       };
 
       setClosingStay(null);
@@ -945,16 +881,6 @@ export default function StaysPage() {
                                 <Users className="h-3 w-3 text-slate-500" />
                                 {stay.peopleCount} {stay.peopleCount === 1 ? 'persona' : 'personas'}
                               </span>
-                              {stay.table ? (
-                                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#0387C0]/35 bg-[#0387C0]/20 px-2.5 py-1 text-[11px] font-bold text-[#7dd3fc]">
-                                  <Table2 className="h-3 w-3" />
-                                  {stay.table.name}
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/8 bg-[#0b1220] px-2.5 py-1 text-[11px] font-bold text-slate-500">
-                                  Sin mesa asignada
-                                </span>
-                              )}
                             </div>
                           </div>
 
@@ -1078,33 +1004,7 @@ export default function StaysPage() {
                         </div>
                       </div>
 
-                      {/* Bebida de Cortesía */}
-                      <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#fbbf24]/25 bg-[#fbbf24]/10 p-3 text-xs">
-                        <div className="flex items-center gap-2">
-                          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#fbbf24]/15">
-                            <Coffee className="h-4 w-4 text-[#fcd34d]" />
-                          </span>
-                          <div>
-                            <span className="block font-bold text-[#fcd34d]">Bebida de Cortesía</span>
-                            <span className="text-[10px] text-[#fcd34d]/70">
-                              {stay.complimentaryDrinkClaimed ? 'Entregada al grupo' : 'Pendiente de entrega'}
-                            </span>
-                          </div>
-                        </div>
 
-                        <button
-                          type="button"
-                          onClick={() => handleToggleDrink(stay.id)}
-                          className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold transition ${
-                            stay.complimentaryDrinkClaimed
-                              ? 'bg-[#058148] text-white hover:bg-[#34d399]/90'
-                              : 'border border-[#fbbf24]/40 bg-transparent text-[#fcd34d] hover:bg-[#fbbf24]/20'
-                          }`}
-                        >
-                          {stay.complimentaryDrinkClaimed && <Check className="h-3.5 w-3.5" />}
-                          {stay.complimentaryDrinkClaimed ? 'Entregada' : 'Entregar'}
-                        </button>
-                      </div>
 
                       {/* Notas si existen */}
                       {stay.notes && (
@@ -1116,30 +1016,15 @@ export default function StaysPage() {
 
                       {/* Acciones de la Tarjeta */}
                       <div className="space-y-2 border-t border-white/6 pt-3">
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleExtendTime(stay.id, 1)}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/8 bg-[#0b1220] px-3 py-2 text-xs font-bold text-slate-200 transition hover:bg-white/5"
-                            title="Añadir 1 hora más al tiempo contratado por el grupo"
-                          >
-                            <Timer className="h-3.5 w-3.5 text-[#c4b5fd]" />
-                            +1 Hora
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedStayForRelocate(stay);
-                              setTargetTableId(stay.tableId || '');
-                            }}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/8 bg-[#0b1220] px-3 py-2 text-xs font-bold text-slate-200 transition hover:bg-white/5"
-                            title="Asignar o cambiar de mesa física"
-                          >
-                            <Table2 className="h-3.5 w-3.5 text-[#7dd3fc]" />
-                            {stay.table ? 'Cambiar Mesa' : 'Asignar Mesa'}
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleExtendTime(stay.id, 1)}
+                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/8 bg-[#0b1220] px-3 py-2 text-xs font-bold text-slate-200 transition hover:bg-white/5"
+                          title="Añadir 1 hora más al tiempo contratado por el grupo"
+                        >
+                          <Timer className="h-3.5 w-3.5 text-[#c4b5fd]" />
+                          +1 Hora al Grupo
+                        </button>
 
                         {/* Botón Principal: Finalizar y Cobrar */}
                         <button
@@ -1307,7 +1192,102 @@ export default function StaysPage() {
                 </p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+                {/* Vista de tarjetas para celular */}
+                <div className="space-y-3 p-3 md:hidden">
+                  {filteredHistory.map((item, rowIndex) => {
+                    const isCancelled = item.status === 'CANCELADA';
+                    const cost = Number(item.timeCost || 0);
+                    const paid = Number(item.paidAmount || 0);
+                    const balance = Math.max(0, cost - paid);
+
+                    return (
+                      <article
+                        key={item.id}
+                        className="jar-row-in space-y-3 rounded-2xl border border-white/8 bg-white/4 p-4"
+                        style={{ animationDelay: `${rowIndex * 40}ms` }}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate font-extrabold text-white">{item.clientName}</p>
+                            <p className="mt-0.5 text-[11px] text-slate-500">
+                              {formatDateOnly(item.startTime)} · {formatTimeOnly(item.startTime)}
+                            </p>
+                          </div>
+                          <span
+                            className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${
+                              isCancelled
+                                ? 'border-[#fb7185]/30 bg-[#fb7185]/10 text-[#fda4af]'
+                                : 'border-[#34d399]/30 bg-[#34d399]/10 text-[#6ee7b7]'
+                            }`}
+                          >
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${isCancelled ? 'bg-[#fb7185]' : 'bg-[#34d399]'}`}
+                            />
+                            {item.status}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-400">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Users className="h-3.5 w-3.5" />
+                            {item.peopleCount}
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <Clock3 className="h-3.5 w-3.5" />
+                            {item.totalMinutes ? formatMinutesReadable(item.totalMinutes) : '--'}
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <Package className="h-3.5 w-3.5" />
+                            {item.requestedHours >= 12 ? 'Todo el día' : `${item.requestedHours}h`}
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <User className="h-3.5 w-3.5" />@{item.user.username}
+                          </span>
+                        </div>
+
+                        <div className="flex items-end justify-between gap-3 border-t border-white/8 pt-3">
+                          <div>
+                            <p className="text-base font-extrabold text-white">Bs {cost.toFixed(2)}</p>
+                            {cost > 0 && (
+                              <p
+                                className={`text-[11px] font-bold ${
+                                  balance <= 0 ? 'text-[#6ee7b7]' : 'text-[#fcd34d]'
+                                }`}
+                              >
+                                {balance <= 0 ? 'Pagado' : `Saldo: Bs ${balance.toFixed(2)}`}
+                              </p>
+                            )}
+                          </div>
+                          {item.status === 'FINALIZADA' && balance > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const pending: PendingStay = {
+                                  id: item.id,
+                                  clientName: item.clientName,
+                                  peopleCount: item.peopleCount,
+                                  totalMinutes: item.totalMinutes,
+                                  timeCost: cost,
+                                  paidAmount: paid,
+                                  remainingBalance: balance,
+                                };
+                                setPaymentModalStay(pending);
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#34d399] to-[#058148] px-3 py-2 text-xs font-bold text-white transition hover:brightness-110"
+                            >
+                              <Wallet className="h-3.5 w-3.5" />
+                              Cobrar
+                            </button>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+
+                {/* Vista de tabla para tableta y escritorio */}
+                <div className="hidden overflow-x-auto md:block">
                 <table className="w-full text-left text-sm">
                   <thead className="border-b border-white/8 bg-white/3 text-xs font-semibold uppercase tracking-wider text-slate-400">
                     <tr>
@@ -1316,8 +1296,6 @@ export default function StaysPage() {
                       <th className="px-3 py-4">Fecha y Horario</th>
                       <th className="px-3 py-4">Duración Total</th>
                       <th className="px-3 py-4">Paquete</th>
-                      <th className="px-3 py-4">Cortesía</th>
-                      <th className="px-3 py-4">Mesa</th>
                       <th className="px-3 py-4">Atendido Por</th>
                       <th className="px-3 py-4">Importe</th>
                       <th className="px-3 py-4">Estado</th>
@@ -1368,28 +1346,6 @@ export default function StaysPage() {
                           <td className="px-3 py-4 font-bold text-slate-200">
                             {item.requestedHours >= 12 ? 'Todo el día' : `${item.requestedHours}h`}
                           </td>
-                          <td className="px-3 py-4">
-                            {item.complimentaryDrinkClaimed ? (
-                              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#34d399]/30 bg-[#34d399]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#6ee7b7]">
-                                <Check className="h-3 w-3" />
-                                Entregada
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/8 bg-[#0b1220] px-2.5 py-0.5 text-[11px] font-semibold text-slate-400">
-                                No reclamada
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-3 py-4 font-medium text-slate-300">
-                            {item.table ? (
-                              <span className="inline-flex items-center gap-1.5">
-                                <Table2 className="h-3.5 w-3.5 text-slate-500" />
-                                {item.table.name}
-                              </span>
-                            ) : (
-                              <span className="italic text-slate-500">Sin mesa</span>
-                            )}
-                          </td>
                           <td className="px-3 py-4 font-semibold text-slate-200">@{item.user.username}</td>
                           <td className="px-3 py-4">
                             <span className="block font-extrabold text-white">Bs {cost.toFixed(2)}</span>
@@ -1436,11 +1392,9 @@ export default function StaysPage() {
                                     clientName: item.clientName,
                                     peopleCount: item.peopleCount,
                                     totalMinutes: item.totalMinutes,
-                                    pricePerHour: Number(item.pricePerHour || 0),
                                     timeCost: cost,
                                     paidAmount: paid,
                                     remainingBalance: pendingBalance,
-                                    table: item.table ? { id: '', number: item.table.number, name: item.table.name } : null,
                                   };
                                   setPaymentModalStay(pending);
                                 }}
@@ -1456,7 +1410,8 @@ export default function StaysPage() {
                     })}
                   </tbody>
                 </table>
-              </div>
+                </div>
+              </>
             )}
           </section>
         </div>
@@ -1578,104 +1533,17 @@ export default function StaysPage() {
       {/* ========================================================= */}
       {/* MODAL: REGISTRAR NUEVO GRUPO */}
       {/* ========================================================= */}
-      <ModalPortal>
-        <RegisterGroupModal
-          open={showCheckInModal}
-          form={checkInForm}
-          tables={tables}
-          username={user?.username}
-          submitting={checkInSubmitting}
-          onChange={setCheckInForm}
-          onClose={() => setShowCheckInModal(false)}
-          onSubmit={handleOpenGroupStay}
-        />
-      </ModalPortal>
-
-      {/* ========================================================= */}
-      {/* MODAL: CAMBIAR O ASIGNAR MESA */}
-      {/* ========================================================= */}
-      {selectedStayForRelocate && (
+      {showCheckInModal && (
         <ModalPortal>
-          <div
-            className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-[#0b1220]/70 p-5 backdrop-blur-sm sm:p-8"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="relocate-table-title"
-          >
-            <div className="jar-fade-scale w-full max-w-sm space-y-5 rounded-3xl border border-white/10 bg-[#121a2e] p-7 text-slate-100 shadow-2xl sm:p-8">
-              <div className="flex items-start gap-3">
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0387C0] to-[#7c5cff] shadow-[0_10px_24px_rgba(3,135,192,.35)]">
-                  <Table2 className="h-5 w-5 text-white" />
-                </span>
-                <div>
-                  <h3 id="relocate-table-title" className="text-lg font-extrabold text-white">
-                    Asignar o Cambiar Mesa
-                  </h3>
-                  <p className="mt-0.5 text-sm text-slate-400">{selectedStayForRelocate.clientName}</p>
-                </div>
-              </div>
-
-              <div className="space-y-2 rounded-2xl border border-white/10 bg-[#0b1220] p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-400">
-                    <Table2 className="h-3.5 w-3.5" />
-                    Mesa actual
-                  </span>
-                  <strong className="text-sm font-extrabold text-white">
-                    {selectedStayForRelocate.table ? selectedStayForRelocate.table.name : 'Sin mesa'}
-                  </strong>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-400">
-                    <Users className="h-3.5 w-3.5" />
-                    Personas
-                  </span>
-                  <strong className="text-sm font-extrabold text-white">{selectedStayForRelocate.peopleCount}</strong>
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-2 flex items-center gap-2 text-xs font-bold text-slate-300">
-                  <Table2 className="h-3.5 w-3.5 text-slate-400" />
-                  Mesa destino
-                </label>
-                <select
-                  value={targetTableId}
-                  onChange={(e) => setTargetTableId(e.target.value)}
-                  className="w-full appearance-none rounded-2xl border border-white/10 bg-[#0b1220] px-4 py-3 text-sm font-semibold text-slate-200 outline-none focus:border-[#7c5cff] focus:ring-2 focus:ring-[#7c5cff]/25"
-                >
-                  <option value="">Selecciona una mesa disponible</option>
-                  {tables
-                    .filter((t) => t.isAvailable || t.id === selectedStayForRelocate.tableId)
-                    .map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} (Capacidad: {t.capacity})
-                      </option>
-                    ))}
-                </select>
-              </div>
-
-              <div className="flex items-center gap-2 border-t border-white/10 pt-4">
-                <button
-                  type="button"
-                  onClick={() => setSelectedStayForRelocate(null)}
-                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl border border-white/10 bg-transparent px-4 py-2.5 text-sm font-bold text-slate-300 transition hover:bg-white/5"
-                >
-                  <X className="h-4 w-4" />
-                  Cancelar
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRelocateTable}
-                  disabled={!targetTableId}
-                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#C659A2] to-[#7c5cff] px-4 py-2.5 text-sm font-extrabold text-white transition hover:brightness-110 disabled:opacity-50"
-                >
-                  <Check className="h-4 w-4" />
-                  Confirmar Mesa
-                </button>
-              </div>
-            </div>
-          </div>
+          <RegisterGroupModal
+            open={showCheckInModal}
+            form={checkInForm}
+            username={user?.username}
+            submitting={checkInSubmitting}
+            onChange={setCheckInForm}
+            onClose={() => setShowCheckInModal(false)}
+            onSubmit={handleOpenGroupStay}
+          />
         </ModalPortal>
       )}
 

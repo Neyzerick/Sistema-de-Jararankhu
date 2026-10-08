@@ -14,6 +14,10 @@ function LockIcon() {
   return <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="h-5 w-5"><rect x="4.75" y="10" width="14.5" height="10" rx="2" stroke="currentColor" strokeWidth="1.8" /><path d="M8 10V7.5a4 4 0 018 0V10M12 14v2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>;
 }
 
+function ArrowRightIcon() {
+  return <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="h-4 w-4"><path d="M4 12h15m0 0l-5.5-5.5M19 12l-5.5 5.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+}
+
 function EyeIcon({ hidden }: { hidden: boolean }) {
   return hidden ? <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="h-5 w-5"><path d="M3 3l18 18M10.6 10.7a2 2 0 002.7 2.7M9.9 5.1A10.7 10.7 0 0112 5c5.2 0 8.7 5.1 9.5 7-.3.8-1.1 2.1-2.3 3.4M6.1 6.2C4.1 7.6 2.8 10.1 2.5 12c.8 1.9 4.3 7 9.5 7 .8 0 1.6-.1 2.3-.3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg> : <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="h-5 w-5"><path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /><circle cx="12" cy="12" r="2.6" stroke="currentColor" strokeWidth="1.8" /></svg>;
 }
@@ -82,7 +86,7 @@ export default function LoginPage() {
                   </div>
                   <div className="flex items-center rounded-xl border border-[#E388BB] bg-[#fffafb] text-[#AB3488] transition focus-within:border-[#086CA2] focus-within:ring-4 focus-within:ring-[#0387C0]/15"><span className="px-4"><LockIcon /></span><input id="password" type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required placeholder="Ingresa tu contraseña" className="min-w-0 flex-1 bg-transparent py-3 text-sm text-[#1C2627] outline-none placeholder:text-[#8A4559]/60" /><button type="button" onClick={() => setShowPassword(!showPassword)} className="px-4 py-3 text-[#AB3488] transition hover:text-[#0387C0]" aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}><EyeIcon hidden={showPassword} /></button></div>
                 </div>
-                <button type="submit" disabled={isSubmitting} className="group flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#C659A2] via-[#F86A7B] to-[#FA924B] px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-[#C659A2]/25 transition hover:brightness-105 focus:outline-none focus:ring-4 focus:ring-[#E388BB]/50 disabled:cursor-not-allowed disabled:opacity-60">{isSubmitting ? <><span className="h-4 w-4 animate-spin rounded-full border-2 border-white/45 border-t-white" />Iniciando sesión...</> : <>Ingresar al sistema <span className="text-lg leading-none transition-transform group-hover:translate-x-1">→</span></>}</button>
+                <button type="submit" disabled={isSubmitting} className="group flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#C659A2] via-[#F86A7B] to-[#FA924B] px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-[#C659A2]/25 transition hover:brightness-105 focus:outline-none focus:ring-4 focus:ring-[#E388BB]/50 disabled:cursor-not-allowed disabled:opacity-60">{isSubmitting ? <><span className="h-4 w-4 animate-spin rounded-full border-2 border-white/45 border-t-white" />Iniciando sesión...</> : <>Ingresar al sistema <ArrowRightIcon /></>}</button>
               </form>
 
               <div className="mt-8 flex items-center gap-3"><span className="h-px flex-1 bg-[#E388BB]/45" /><span className="h-2 w-2 rounded-full bg-[#EBB744]" /><span className="h-px flex-1 bg-[#E388BB]/45" /></div>

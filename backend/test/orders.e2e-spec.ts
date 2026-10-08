@@ -10,8 +10,8 @@ describe('Orders Module (e2e)', () => {
   let prisma: PrismaService;
   let stayId: string;
   let orderId: string;
-  let menuItemId1: string;
-  let menuItemId2: string;
+  let menuItemId1: number;
+  let menuItemId2: number;
   let createdItemId: string;
 
   beforeAll(async () => {

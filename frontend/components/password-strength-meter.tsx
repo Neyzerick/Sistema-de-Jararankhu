@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { Check, Circle } from 'lucide-react';
 import { PasswordStrengthResult } from '@/lib/password-validator';
 
 interface PasswordStrengthMeterProps {
@@ -74,60 +75,28 @@ export function PasswordStrengthMeter({ result, password }: PasswordStrengthMete
       </p>
 
       {/* Lista de Criterios NIST / OWASP */}
-      <div className="grid grid-cols-2 gap-x-2 gap-y-1 pt-1 text-[11px]">
-        <div className="flex items-center gap-1.5">
-          <span className={hasMinLength ? 'text-emerald-600 font-bold' : 'text-slate-400'}>
-            {hasMinLength ? '✓' : '○'}
-          </span>
-          <span className={hasMinLength ? 'text-slate-700' : 'text-slate-400'}>
-            Mínimo 8 caracteres
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <span className={isStrongLength ? 'text-emerald-600 font-bold' : 'text-slate-400'}>
-            {isStrongLength ? '✓' : '○'}
-          </span>
-          <span className={isStrongLength ? 'text-slate-700' : 'text-slate-400'}>
-            12+ caracteres (Fuerte)
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <span className={hasLower ? 'text-emerald-600 font-bold' : 'text-slate-400'}>
-            {hasLower ? '✓' : '○'}
-          </span>
-          <span className={hasLower ? 'text-slate-700' : 'text-slate-400'}>
-            Minúsculas (a-z)
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <span className={hasUpper ? 'text-emerald-600 font-bold' : 'text-slate-400'}>
-            {hasUpper ? '✓' : '○'}
-          </span>
-          <span className={hasUpper ? 'text-slate-700' : 'text-slate-400'}>
-            Mayúsculas (A-Z)
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <span className={hasNumber ? 'text-emerald-600 font-bold' : 'text-slate-400'}>
-            {hasNumber ? '✓' : '○'}
-          </span>
-          <span className={hasNumber ? 'text-slate-700' : 'text-slate-400'}>
-            Números (0-9)
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <span className={hasSymbol ? 'text-emerald-600 font-bold' : 'text-slate-400'}>
-            {hasSymbol ? '✓' : '○'}
-          </span>
-          <span className={hasSymbol ? 'text-slate-700' : 'text-slate-400'}>
-            Símbolos (!@#$...)
-          </span>
-        </div>
+      <div className="grid grid-cols-1 gap-x-4 gap-y-1.5 pt-1 text-[11px] sm:grid-cols-2">
+        {(
+          [
+            { ok: hasMinLength, label: 'Mínimo 8 caracteres' },
+            { ok: isStrongLength, label: '12+ caracteres (Fuerte)' },
+            { ok: hasLower, label: 'Minúsculas (a-z)' },
+            { ok: hasUpper, label: 'Mayúsculas (A-Z)' },
+            { ok: hasNumber, label: 'Números (0-9)' },
+            { ok: hasSymbol, label: 'Símbolos (!@#$...)' },
+          ] as const
+        ).map(({ ok, label }) => (
+          <div key={label} className="flex items-center gap-2">
+            <span
+              className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${
+                ok ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200/70 text-slate-400'
+              }`}
+            >
+              {ok ? <Check className="h-3 w-3" strokeWidth={3} /> : <Circle className="h-2 w-2" />}
+            </span>
+            <span className={ok ? 'font-semibold text-slate-700' : 'text-slate-400'}>{label}</span>
+          </div>
+        ))}
       </div>
 
       {hasObviousSequence && (

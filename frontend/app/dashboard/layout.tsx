@@ -116,7 +116,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const sidebar = (
     <aside className="relative flex h-full w-[16.5rem] shrink-0 flex-col overflow-hidden border-r border-white/8 bg-[#09101c]">
       <div className="jar-slide-left flex items-center gap-3 px-5 pb-6 pt-6">
-          <Image src={gecko} alt="Jararankhu" className="h-11 w-11 object-contain" />
+        <Image src={gecko} alt="Jararankhu" className="h-11 w-11 object-contain" />
         <div>
           <p className="text-sm font-extrabold tracking-tight text-white">Jararankhu</p>
           <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#7dd3fc]">Anticafé</p>
@@ -126,13 +126,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <nav className="flex-1 space-y-1 px-3">
         {visibleNav.map((item) => {
           const active = item.href ? pathname === item.href : false;
-          const className = `group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition duration-200 ${
-            active
-              ? 'bg-gradient-to-r from-[#5b4bdb] to-[#7c5cff] text-white shadow-[0_8px_20px_rgba(92,75,219,.35)]'
-              : item.soon
-                ? 'cursor-not-allowed text-slate-500'
-                : 'text-slate-300 hover:bg-white/8 hover:text-white'
-          }`;
+          const className = `group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition duration-200 ${active
+            ? 'bg-gradient-to-r from-[#5b4bdb] to-[#7c5cff] text-white shadow-[0_8px_20px_rgba(92,75,219,.35)]'
+            : item.soon
+              ? 'cursor-not-allowed text-slate-500'
+              : 'text-slate-300 hover:bg-white/8 hover:text-white'
+            }`;
 
           const content = (
             <>
@@ -204,14 +203,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </div>
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+      <div className="flex h-screen min-w-0 flex-1 flex-col overflow-hidden">
+        {/* <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">*/}
         <header
-          className={`sticky top-0 z-40 flex h-[4.25rem] items-center justify-between px-4 sm:px-6 ${
-            isDarkShell
-              ? 'border-b border-white/8 bg-[#0d1528]/90 backdrop-blur-md'
-              : 'border-b border-[#1C2627]/10 bg-[#1C2627] text-white'
-          }`}
-        >
+          className={`shrink-0 z-40 flex h-[4.25rem] items-center justify-between px-4 sm:px-6 ${isDarkShell
+            ? 'border-b border-white/8 bg-[#0d1528]/90 backdrop-blur-md'
+            : 'border-b border-[#1C2627]/10 bg-[#1C2627] text-white'
+            }`}
+        >{/* <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">*/}
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -225,13 +224,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
 
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              className="relative rounded-full border border-white/10 bg-white/5 p-2 text-slate-200 transition hover:bg-white/10"
-              aria-label="Notificaciones"
-            >
-              <Bell className="h-4 w-4" />
-            </button>
+
             <div className="flex items-center gap-2 rounded-full border border-white/10 bg-white/5 py-1 pl-1 pr-3">
               <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#7c5cff] to-[#C659A2] text-xs font-bold text-white">
                 {user.username.slice(0, 1).toUpperCase()}
@@ -253,13 +246,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[90rem] flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
+        <div className="flex-1 overflow-y-auto">
+          <main className="mx-auto w-full max-w-[90rem] flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
 
-        {!isDarkShell && (
-          <footer className="border-t border-[#E388BB]/30 bg-white py-5 text-center text-xs text-[#8A4559]">
-            Jararankhu Anticafé © {new Date().getFullYear()} · Sistema de Gestión
-          </footer>
-        )}
+          {!isDarkShell && (
+            <footer className="border-t border-[#E388BB]/30 bg-white py-5 text-center text-xs text-[#8A4559]">
+              Jararankhu Anticafé © {new Date().getFullYear()} · Sistema de Gestión
+            </footer>
+          )}
+        </div>
       </div>
     </div>
   );

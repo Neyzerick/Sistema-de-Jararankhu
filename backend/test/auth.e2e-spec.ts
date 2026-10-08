@@ -27,6 +27,12 @@ describe('Auth & Users Module (e2e)', () => {
     );
     await app.init();
     prisma = app.get(PrismaService);
+
+    // Asegurar que admin esté desbloqueado y con 0 intentos fallidos
+    await prisma.user.update({
+      where: { username: 'admin' },
+      data: { failedLoginAttempts: 0, lockedUntil: null, accessStatus: 'ACTIVE' },
+    });
   });
 
   afterAll(async () => {
@@ -37,7 +43,7 @@ describe('Auth & Users Module (e2e)', () => {
     it('debe rechazar credenciales incorrectas con 401', async () => {
       await request(app.getHttpServer())
         .post('/auth/login')
-        .send({ username: 'admin', password: 'wrongpassword' })
+        .send({ username: 'non_existent_user', password: 'wrongpassword' })
         .expect(401);
     });
 

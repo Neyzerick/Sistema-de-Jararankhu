@@ -1,6 +1,19 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import {
+  ArrowDownRight,
+  Banknote,
+  CheckCircle2,
+  ClipboardList,
+  Clock3,
+  Lock,
+  Moon,
+  Receipt,
+  Sun,
+  Unlock,
+  Wallet,
+} from 'lucide-react';
 import { useAuth } from '@/components/auth-provider';
 import { apiFetch } from '@/lib/api';
 import { MovementModal } from '@/components/cash/movement-modal';
@@ -123,7 +136,7 @@ export default function CashDashboardPage() {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
         <div className="text-center space-y-2">
-          <div className="text-3xl animate-spin">⏳</div>
+          <span className="mx-auto block h-7 w-7 animate-spin rounded-full border-2 border-slate-400 border-t-transparent" />
           <p className="text-xs font-bold text-slate-500">Cargando estado de caja...</p>
         </div>
       </div>
@@ -136,7 +149,7 @@ export default function CashDashboardPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-black text-[#1C2627] tracking-tight flex items-center gap-2">
-            <span>💵</span> Control de Caja y Cobros
+            <Wallet className="h-7 w-7 text-[#086CA2] sm:h-8 sm:w-8" /> Control de Caja y Cobros
           </h1>
           <p className="text-xs text-slate-500 mt-1">
             Gestión de turnos, arqueos físicos de efectivo y registro de pagos de estadías
@@ -149,13 +162,13 @@ export default function CashDashboardPage() {
               onClick={() => setIsMovementModalOpen(true)}
               className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition shadow-sm flex items-center gap-1.5"
             >
-              <span>💸</span> Movimiento Caja Chica
+              <ArrowDownRight className="h-4 w-4" /> Movimiento Caja Chica
             </button>
             <button
               onClick={() => setIsCashCountModalOpen(true)}
               className="rounded-xl bg-[#1C2627] hover:bg-black px-4 py-2 text-xs font-black text-white transition shadow-md flex items-center gap-1.5"
             >
-              <span>📋</span> Arqueo y Cierre
+              <ClipboardList className="h-4 w-4" /> Arqueo y Cierre
             </button>
           </div>
         )}
@@ -170,8 +183,8 @@ export default function CashDashboardPage() {
       {/* CASO 1: NO HAY TURNO ABIERTO (APERTURA DE TURNO) */}
       {!shift ? (
         <div className="mx-auto max-w-xl rounded-3xl bg-white p-6 sm:p-8 shadow-xl border border-slate-200 text-center space-y-6">
-          <div className="w-16 h-16 rounded-2xl bg-[#086CA2]/10 text-[#086CA2] flex items-center justify-center mx-auto text-3xl">
-            🔒
+          <div className="w-16 h-16 rounded-2xl bg-[#086CA2]/10 text-[#086CA2] flex items-center justify-center mx-auto">
+            <Lock className="h-8 w-8" />
           </div>
 
           <div>
@@ -199,7 +212,7 @@ export default function CashDashboardPage() {
                       : 'bg-slate-50 border-slate-200 text-slate-600 font-bold'
                   }`}
                 >
-                  <span className="block text-lg">☀️</span>
+                  <span className="block"><Sun className="mx-auto h-6 w-6" /></span>
                   <span className="text-xs">Turno Mañana (M)</span>
                 </button>
 
@@ -212,7 +225,7 @@ export default function CashDashboardPage() {
                       : 'bg-slate-50 border-slate-200 text-slate-600 font-bold'
                   }`}
                 >
-                  <span className="block text-lg">🌙</span>
+                  <span className="block"><Moon className="mx-auto h-6 w-6" /></span>
                   <span className="text-xs">Turno Tarde (T)</span>
                 </button>
               </div>
@@ -260,7 +273,14 @@ export default function CashDashboardPage() {
               disabled={isOpening}
               className="w-full rounded-xl bg-[#1C2627] hover:bg-black py-3 text-xs font-black text-white transition shadow-lg disabled:opacity-50"
             >
-              {isOpening ? 'Iniciando Turno...' : '🔓 Abrir Turno de Caja'}
+              {isOpening ? (
+                'Iniciando Turno...'
+              ) : (
+                <>
+                  <Unlock className="mx-auto h-4 w-4" />
+                  Abrir Turno de Caja
+                </>
+              )}
             </button>
           </form>
         </div>
@@ -285,7 +305,7 @@ export default function CashDashboardPage() {
             </div>
 
             {/* FÓRMULA OFICIAL: SALDO ANTERIOR + INGRESOS - GASTOS = SALDO CIERRE */}
-            <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">
               {/* Saldo Anterior */}
               <div className="rounded-2xl bg-slate-50 p-4 border border-slate-200">
                 <span className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider">
@@ -359,16 +379,17 @@ export default function CashDashboardPage() {
           </div>
 
           {/* PESTAÑAS DE TRABAJO */}
-          <div className="flex gap-2 border-b border-slate-200 pb-1">
+          <div className="flex gap-2 overflow-x-auto border-b border-slate-200 pb-1">
             <button
+              type="button"
               onClick={() => setActiveTab('pending')}
-              className={`px-4 py-2 text-xs font-black rounded-xl transition flex items-center gap-1.5 ${
+              className={`shrink-0 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-black transition flex items-center gap-1.5 ${
                 activeTab === 'pending'
                   ? 'bg-[#1C2627] text-white shadow-sm'
                   : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
-              <span>⏱️</span> Cuentas por Cobrar
+              <Clock3 className="h-4 w-4" /> Cuentas por Cobrar
               {pendingStays.length > 0 && (
                 <span className="ml-1 rounded-full bg-[#C659A2] px-1.5 py-0.2 text-[10px] font-black text-white">
                   {pendingStays.length}
@@ -377,25 +398,27 @@ export default function CashDashboardPage() {
             </button>
 
             <button
+              type="button"
               onClick={() => setActiveTab('movements')}
-              className={`px-4 py-2 text-xs font-black rounded-xl transition flex items-center gap-1.5 ${
+              className={`shrink-0 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-black transition flex items-center gap-1.5 ${
                 activeTab === 'movements'
                   ? 'bg-[#1C2627] text-white shadow-sm'
                   : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
-              <span>💸</span> Gastos y Caja Chica ({shift.movements.length})
+              <ArrowDownRight className="h-4 w-4" /> Gastos y Caja Chica ({shift.movements.length})
             </button>
 
             <button
+              type="button"
               onClick={() => setActiveTab('payments')}
-              className={`px-4 py-2 text-xs font-black rounded-xl transition flex items-center gap-1.5 ${
+              className={`shrink-0 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-black transition flex items-center gap-1.5 ${
                 activeTab === 'payments'
                   ? 'bg-[#1C2627] text-white shadow-sm'
                   : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
-              <span>🧾</span> Cobros Realizados ({shift.payments.length})
+              <Receipt className="h-4 w-4" /> Cobros Realizados ({shift.payments.length})
             </button>
           </div>
 
@@ -404,7 +427,9 @@ export default function CashDashboardPage() {
             <div className="space-y-4">
               {pendingStays.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center bg-white">
-                  <div className="text-3xl mb-2">✓</div>
+                  <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100">
+                    <CheckCircle2 className="h-6 w-6 text-emerald-600" />
+                  </div>
                   <h3 className="text-sm font-black text-slate-800">
                     No hay estadías pendientes de cobro
                   </h3>
@@ -430,7 +455,7 @@ export default function CashDashboardPage() {
                           <div className="flex justify-between items-start">
                             <div>
                               <span className="text-xs font-black text-[#086CA2] block">
-                                {stay.table ? `Mesa ${stay.table.number}` : 'Mesa General'}
+                                Cliente / Grupo
                               </span>
                               <h4 className="text-base font-black text-slate-900">
                                 {stay.clientName}
@@ -469,7 +494,7 @@ export default function CashDashboardPage() {
                           onClick={() => setSelectedStayToPay(stay)}
                           className="mt-4 w-full rounded-xl bg-[#C659A2] hover:bg-[#A84386] text-white py-2.5 text-xs font-black transition shadow-sm flex items-center justify-center gap-1.5"
                         >
-                          <span>💵</span> Cobrar Cuenta
+                          <Banknote className="h-4 w-4" /> Cobrar Cuenta
                         </button>
                       </div>
                     );
@@ -481,13 +506,14 @@ export default function CashDashboardPage() {
 
           {activeTab === 'movements' && (
             <div className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
-              <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/50 p-4">
                 <h3 className="text-xs font-black uppercase text-slate-700 tracking-wider">
-                  Detalle de Gastos e Ingresos de Caja Chica (Hoja Física)
+                  Detalle de Gastos e Ingresos de Caja Chica
                 </h3>
                 <button
+                  type="button"
                   onClick={() => setIsMovementModalOpen(true)}
-                  className="rounded-lg bg-[#086CA2] hover:bg-[#06537D] text-white px-3 py-1.5 text-xs font-bold transition shadow-sm"
+                  className="rounded-lg bg-[#086CA2] px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#06537D]"
                 >
                   + Nuevo Registro
                 </button>
@@ -498,7 +524,42 @@ export default function CashDashboardPage() {
                   No hay egresos ni ingresos registrados en este turno.
                 </div>
               ) : (
-                <table className="w-full text-left text-xs">
+                <>
+                  {/* Lista para celular */}
+                  <div className="divide-y divide-slate-100 md:hidden">
+                    {shift.movements.map((m) => (
+                      <div key={m.id} className="flex items-start justify-between gap-3 p-4">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase ${
+                                m.type === 'EGRESO'
+                                  ? 'border-rose-200 bg-rose-50 text-rose-700'
+                                  : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                              }`}
+                            >
+                              {m.type}
+                            </span>
+                            <span className="text-[11px] text-slate-500">
+                              {new Date(m.createdAt).toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' })}
+                            </span>
+                          </div>
+                          <p className="mt-1.5 text-xs font-bold text-slate-800">{m.reason}</p>
+                        </div>
+                        <span
+                          className={`shrink-0 text-sm font-black ${
+                            m.type === 'EGRESO' ? 'text-rose-600' : 'text-emerald-600'
+                          }`}
+                        >
+                          {m.type === 'EGRESO' ? '-' : '+'} Bs {Number(m.amount).toFixed(2)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Tabla para tableta y escritorio */}
+                  <div className="hidden overflow-x-auto md:block">
+                  <table className="w-full text-left text-xs">
                   <thead className="bg-slate-100/70 text-slate-600 font-bold uppercase text-[10px]">
                     <tr>
                       <th className="py-2.5 px-4">Hora</th>
@@ -540,6 +601,8 @@ export default function CashDashboardPage() {
                     ))}
                   </tbody>
                 </table>
+                  </div>
+                </>
               )}
             </div>
           )}
@@ -557,7 +620,35 @@ export default function CashDashboardPage() {
                   Aún no se han registrado cobros en este turno.
                 </div>
               ) : (
-                <table className="w-full text-left text-xs">
+                <>
+                  {/* Lista para celular */}
+                  <div className="divide-y divide-slate-100 md:hidden">
+                    {shift.payments.map((p) => (
+                      <div key={p.id} className="flex items-start justify-between gap-3 p-4">
+                        <div className="min-w-0">
+                          <span className="block truncate text-xs font-bold text-slate-800">
+                            {p.stay?.clientName || 'Cliente'}
+                          </span>
+                          <span className="mt-0.5 block text-[11px] text-slate-400">
+                            {new Date(p.createdAt).toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' })}
+                            {p.stay?.table ? ` · Mesa ${p.stay.table.number}` : ''}
+                          </span>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <span className="block text-sm font-black text-slate-900">
+                            Bs {Number(p.amount).toFixed(2)}
+                          </span>
+                          <span className="mt-0.5 inline-block rounded-full bg-[#086CA2]/10 px-2 py-0.5 text-[10px] font-black uppercase text-[#086CA2]">
+                            {p.method}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Tabla para tableta y escritorio */}
+                  <div className="hidden overflow-x-auto md:block">
+                  <table className="w-full text-left text-xs">
                   <thead className="bg-slate-100/70 text-slate-600 font-bold uppercase text-[10px]">
                     <tr>
                       <th className="py-2.5 px-4">Hora</th>
@@ -594,6 +685,8 @@ export default function CashDashboardPage() {
                     ))}
                   </tbody>
                 </table>
+                  </div>
+                </>
               )}
             </div>
           )}

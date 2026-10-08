@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { ArrowDownRight, ArrowUpRight, Banknote, QrCode, X } from 'lucide-react';
 
 interface MovementModalProps {
   shiftId: string;
@@ -66,8 +67,18 @@ export function MovementModal({
       <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-slate-200">
         <div className="flex items-center justify-between pb-4 border-b border-slate-100">
           <div>
-            <h3 className="text-lg font-black text-[#1C2627]">
-              {type === 'EGRESO' ? '💸 Registrar Gasto / Egreso' : '💵 Registrar Ingreso Extra'}
+            <h3 className="flex items-center gap-2 text-lg font-black text-[#1C2627]">
+              {type === 'EGRESO' ? (
+                <>
+                  <ArrowUpRight className="h-5 w-5 text-rose-500" />
+                  Registrar Gasto / Egreso
+                </>
+              ) : (
+                <>
+                  <ArrowDownRight className="h-5 w-5 text-emerald-500" />
+                  Registrar Ingreso Extra
+                </>
+              )}
             </h3>
             <p className="text-xs text-slate-500">
               Movimiento de caja chica durante el turno
@@ -76,8 +87,9 @@ export function MovementModal({
           <button
             onClick={onClose}
             className="text-slate-400 hover:text-slate-600 text-lg p-1 rounded-lg hover:bg-slate-100 transition"
+            aria-label="Cerrar"
           >
-            ✕
+            <X className="h-5 w-5" />
           </button>
         </div>
 
@@ -128,24 +140,26 @@ export function MovementModal({
               <button
                 type="button"
                 onClick={() => setMethod('EFECTIVO')}
-                className={`py-2 text-xs font-bold rounded-xl border transition ${
+                className={`inline-flex items-center justify-center gap-2 py-2 text-xs font-bold rounded-xl border transition ${
                   method === 'EFECTIVO'
                     ? 'bg-[#086CA2]/10 border-[#086CA2] text-[#086CA2]'
                     : 'bg-slate-50 border-slate-200 text-slate-500'
                 }`}
               >
-                💵 Efectivo (EFEC)
+                <Banknote className="h-4 w-4" />
+                Efectivo (EFEC)
               </button>
               <button
                 type="button"
                 onClick={() => setMethod('QR')}
-                className={`py-2 text-xs font-bold rounded-xl border transition ${
+                className={`inline-flex items-center justify-center gap-2 py-2 text-xs font-bold rounded-xl border transition ${
                   method === 'QR'
                     ? 'bg-[#086CA2]/10 border-[#086CA2] text-[#086CA2]'
                     : 'bg-slate-50 border-slate-200 text-slate-500'
                 }`}
               >
-                📱 QR / Banco
+                <QrCode className="h-4 w-4" />
+                QR / Banco
               </button>
             </div>
           </div>

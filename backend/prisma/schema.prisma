@@ -6,6 +6,8 @@ datasource db {
   provider = "postgresql"
 }
 
+// ─── ENUMERACIONES ────────────────────────────────────────────────────────────
+
 enum RoleName {
   ADMINISTRADOR
   CAJERO
@@ -42,7 +44,6 @@ enum PaymentMethod {
   TARJETA_PREPAGO
 }
 
-
 enum PaymentStatus {
   COMPLETADO
   ANULADO
@@ -60,6 +61,24 @@ enum AccessStatus {
   INACTIVE
 }
 
+enum OrderStatus {
+  PENDIENTE
+  EN_PREPARACION
+  LISTO
+  ENTREGADO
+  CANCELADO
+}
+
+enum OrderItemStatus {
+  PENDIENTE
+  EN_PREPARACION
+  LISTO
+  ENTREGADO
+  CANCELADO
+}
+
+// ─── USUARIOS Y SEGURIDAD ─────────────────────────────────────────────────────
+
 model User {
   id                  String       @id @default(uuid())
   username            String       @unique
@@ -71,20 +90,19 @@ model User {
   createdAt           DateTime     @default(now()) @map("created_at")
   updatedAt           DateTime     @updatedAt @map("updated_at")
 
-  userRoles         UserRole[]
-  auditLogs         AuditLog[]
-  stays             Stay[]
-  openedCashShifts  CashShift[]          @relation("OpenedCashShifts")
-  closedCashShifts  CashShift[]          @relation("ClosedCashShifts")
-  cashMovements     CashMovement[]
-  payments          Payment[]
-  activationTokens  ActivationToken[]
+  userRoles           UserRole[]
+  auditLogs           AuditLog[]
+  stays               Stay[]
+  openedCashShifts    CashShift[]          @relation("OpenedCashShifts")
+  closedCashShifts    CashShift[]          @relation("ClosedCashShifts")
+  cashMovements       CashMovement[]
+  payments            Payment[]
+  activationTokens    ActivationToken[]
   passwordResetTokens PasswordResetToken[]
-  orders            Order[]
+  orders              Order[]
 
-  @@map("users")
+  @@map("usuarios")
 }
-
 
 model ActivationToken {
   id        String    @id @default(uuid())
@@ -96,7 +114,7 @@ model ActivationToken {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@map("activation_tokens")
+  @@map("tokens_activacion")
 }
 
 model PasswordResetToken {
@@ -109,7 +127,7 @@ model PasswordResetToken {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@map("password_reset_tokens")
+  @@map("tokens_recuperacion")
 }
 
 model Role {
@@ -132,61 +150,36 @@ model UserRole {
   role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
 
   @@unique([userId, roleId])
-  @@map("user_roles")
+  @@map("usuario_roles")
 }
 
-model Table {
-  id          String   @id @default(uuid())
-  number      Int      @unique
-  name        String
-  capacity    Int      @default(4)
-  isAvailable Boolean  @default(true) @map("is_available")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
-
-  stays Stay[]
-
-  @@map("tables")
-}
+// ─── ESTADÍAS Y GRUPOS ────────────────────────────────────────────────────────
 
 model Stay {
-  id                        String            @id @default(uuid())
-  clientName                String            @map("client_name")
-  peopleCount               Int               @default(1) @map("people_count")
-  tableId                   String?           @map("table_id")
-  requestedHours            Int               @default(1) @map("requested_hours")
-  userId                    String            @map("user_id")
-  startTime                 DateTime          @default(now()) @map("start_time")
-  endTime                   DateTime?         @map("end_time")
-  status                    StayStatus        @default(ACTIVA)
-  paymentStatus             StayPaymentStatus @default(PENDIENTE) @map("payment_status")
-  complimentaryDrinkClaimed Boolean           @default(false) @map("complimentary_drink_claimed")
-  totalMinutes              Int?              @map("total_minutes")
-  pricePerHour              Decimal           @default(6.00) @map("price_per_hour") @db.Decimal(10, 2)
-  timeCost                  Decimal?          @map("time_cost") @db.Decimal(10, 2)
-  paidAmount                Decimal           @default(0.00) @map("paid_amount") @db.Decimal(10, 2)
-  notes                     String?
-  createdAt                 DateTime          @default(now()) @map("created_at")
-  updatedAt                 DateTime          @updatedAt @map("updated_at")
+  id             String            @id @default(uuid())
+  clientName     String            @map("client_name")
+  peopleCount    Int               @default(1) @map("people_count")
+  requestedHours Int               @default(1) @map("requested_hours")
+  userId         String            @map("user_id")
+  startTime      DateTime          @default(now()) @map("start_time")
+  endTime        DateTime?         @map("end_time")
+  status         StayStatus        @default(ACTIVA)
+  paymentStatus  StayPaymentStatus @default(PENDIENTE) @map("payment_status")
+  totalMinutes   Int?              @map("total_minutes")
+  timeCost       Decimal?          @map("time_cost") @db.Decimal(10, 2)
+  paidAmount     Decimal           @default(0.00) @map("paid_amount") @db.Decimal(10, 2)
+  notes          String?
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
 
-  table    Table?    @relation(fields: [tableId], references: [id], onDelete: SetNull)
   user     User      @relation(fields: [userId], references: [id], onDelete: Restrict)
   payments Payment[]
   order    Order?
 
-  @@map("stays")
+  @@map("estadias")
 }
 
-model TimeRateConfig {
-  id                 String   @id @default(uuid())
-  pricePerHour       Decimal  @default(15.00) @map("price_per_hour") @db.Decimal(10, 2)
-  minimumMinutes     Int      @default(30) @map("minimum_minutes")
-  gracePeriodMinutes Int      @default(5) @map("grace_period_minutes")
-  isActive           Boolean  @default(true) @map("is_active")
-  updatedAt          DateTime @updatedAt @map("updated_at")
-
-  @@map("time_rate_configs")
-}
+// ─── CAJA Y PAGOS ─────────────────────────────────────────────────────────────
 
 model CashShift {
   id               String      @id @default(uuid())
@@ -215,7 +208,7 @@ model CashShift {
   movements CashMovement[]
   payments  Payment[]
 
-  @@map("cash_shifts")
+  @@map("turnos_caja")
 }
 
 model CashMovement {
@@ -228,11 +221,10 @@ model CashMovement {
   reason      String
   createdAt   DateTime         @default(now()) @map("created_at")
 
-
   cashShift CashShift @relation(fields: [cashShiftId], references: [id], onDelete: Cascade)
   user      User      @relation(fields: [userId], references: [id], onDelete: Restrict)
 
-  @@map("cash_movements")
+  @@map("movimientos_caja")
 }
 
 model Payment {
@@ -252,8 +244,10 @@ model Payment {
   cashShift CashShift? @relation(fields: [cashShiftId], references: [id], onDelete: SetNull)
   user      User       @relation(fields: [userId], references: [id], onDelete: Restrict)
 
-  @@map("payments")
+  @@map("pagos")
 }
+
+// ─── AUDITORÍA ────────────────────────────────────────────────────────────────
 
 model AuditLog {
   id        String   @id @default(uuid())
@@ -266,29 +260,13 @@ model AuditLog {
 
   user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
-  @@map("audit_logs")
+  @@map("registros_auditoria")
 }
 
-// ─── MÓDULO CONSUMOS Y PEDIDOS (Sprint 3) ───────────────────────────────
-
-enum OrderStatus {
-  PENDIENTE
-  EN_PREPARACION
-  LISTO
-  ENTREGADO
-  CANCELADO
-}
-
-enum OrderItemStatus {
-  PENDIENTE
-  EN_PREPARACION
-  LISTO
-  ENTREGADO
-  CANCELADO
-}
+// ─── CONSUMOS Y PEDIDOS ───────────────────────────────────────────────────────
 
 model MenuItem {
-  id              String   @id @default(uuid())
+  id              Int      @id @default(autoincrement())
   name            String
   description     String?
   category        String   // BEBIDA_FRIA, BEBIDA_CALIENTE
@@ -301,13 +279,13 @@ model MenuItem {
 
   orderItems OrderItem[]
 
-  @@map("menu_items")
+  @@map("items_menu")
 }
 
 model Order {
   id        String      @id @default(uuid())
   stayId    String      @unique @map("stay_id")
-  userId    String      @map("user_id")  // mesero que tomó el pedido
+  userId    String      @map("user_id")
   status    OrderStatus @default(PENDIENTE)
   notes     String?
   createdAt DateTime    @default(now()) @map("created_at")
@@ -317,23 +295,23 @@ model Order {
   user  User        @relation(fields: [userId], references: [id], onDelete: Restrict)
   items OrderItem[]
 
-  @@map("orders")
+  @@map("pedidos")
 }
 
 model OrderItem {
-  id           String          @id @default(uuid())
-  orderId      String          @map("order_id")
-  menuItemId   String          @map("menu_item_id")
-  quantity     Int             @default(1)
-  variant      String?         // para Sodas/Frappes con sabores
-  notes        String?
-  isComplimentary Boolean      @default(false) @map("is_complimentary")
-  status       OrderItemStatus @default(PENDIENTE)
-  createdAt    DateTime        @default(now()) @map("created_at")
-  updatedAt    DateTime        @updatedAt @map("updated_at")
+  id              String          @id @default(uuid())
+  orderId         String          @map("order_id")
+  menuItemId      Int             @map("menu_item_id")
+  quantity        Int             @default(1)
+  variant         String?
+  notes           String?
+  isComplimentary Boolean         @default(false) @map("is_complimentary")
+  status          OrderItemStatus @default(PENDIENTE)
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
 
   order    Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   menuItem MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
 
-  @@map("order_items")
-}
+  @@map("items_pedido")
+}

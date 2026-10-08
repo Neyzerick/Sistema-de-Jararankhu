@@ -2,10 +2,6 @@ import { IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 
 export class CreateStayDto {
   @IsString()
-  @IsOptional()
-  tableId?: string;
-
-  @IsString()
   @IsNotEmpty({ message: 'El nombre o número del grupo es obligatorio' })
   clientName: string;
 

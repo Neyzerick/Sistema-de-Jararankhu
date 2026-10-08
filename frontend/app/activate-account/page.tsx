@@ -4,6 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import React, { Suspense, useState, useMemo } from 'react';
+import { ArrowRight } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { evaluatePasswordStrength } from '@/lib/password-validator';
 import { PasswordStrengthMeter } from '@/components/password-strength-meter';
@@ -153,7 +154,8 @@ function ActivateAccountContent() {
                 href="/login"
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#C659A2] via-[#F86A7B] to-[#FA924B] px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-[#C659A2]/25 transition hover:brightness-105"
               >
-                Ir a Iniciar Sesión →
+                Ir a Iniciar Sesión
+                <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
           ) : (
@@ -222,7 +224,10 @@ function ActivateAccountContent() {
                     Activando cuenta...
                   </>
                 ) : (
-                  <>Guardar Contraseña y Activar Cuenta →</>
+                  <>
+                      Guardar Contraseña y Activar Cuenta
+                      <ArrowRight className="h-4 w-4" />
+                    </>
                 )}
               </button>
 

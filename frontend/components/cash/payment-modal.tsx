@@ -1,21 +1,16 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import { Banknote, Check, Printer, QrCode, X } from 'lucide-react';
 
 export interface PendingStay {
   id: string;
   clientName: string;
   peopleCount: number;
   totalMinutes?: number | null;
-  pricePerHour: number;
   timeCost?: number | null;
   paidAmount?: number | null;
   remainingBalance?: number | null;
-  table?: {
-    id: string;
-    number: number;
-    name: string;
-  } | null;
 }
 
 interface PaymentModalProps {
@@ -155,8 +150,8 @@ export function PaymentModal({
         {/* VISTA 1: RECIBO DIGITAL (tras completar pago) */}
         {completedPayment ? (
           <div className="p-6 text-center space-y-4">
-            <div className="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto text-2xl font-black">
-              ✓
+            <div className="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
+              <Check className="h-7 w-7" strokeWidth={3} />
             </div>
 
             <div>
@@ -179,14 +174,7 @@ export function PaymentModal({
               </div>
 
               <div className="flex justify-between">
-                <span className="text-slate-500">Mesa:</span>
-                <span className="font-bold text-slate-800">
-                  {stay.table ? `Mesa ${stay.table.number} - ${stay.table.name}` : 'Mesa General'}
-                </span>
-              </div>
-
-              <div className="flex justify-between">
-                <span className="text-slate-500">Cliente:</span>
+                <span className="text-slate-500">Grupo / Cliente:</span>
                 <span className="font-bold text-slate-800">{stay.clientName}</span>
               </div>
 
@@ -238,7 +226,8 @@ export function PaymentModal({
                 onClick={handlePrintReceipt}
                 className="w-1/2 rounded-xl border border-slate-300 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100 transition flex items-center justify-center gap-1.5"
               >
-                🖨️ Imprimir Recibo
+                <Printer className="h-4 w-4" />
+                Imprimir Recibo
               </button>
               <button
                 type="button"
@@ -262,14 +251,16 @@ export function PaymentModal({
                   Cobrar Cuenta de Estadía
                 </h3>
                 <p className="text-xs text-white/70">
-                  {stay.table ? `Mesa ${stay.table.number}` : 'Mesa'} · {stay.clientName} ({stay.peopleCount} personas)
+                  Cliente / Grupo: {stay.clientName} ({stay.peopleCount} personas)
                 </p>
               </div>
               <button
+                type="button"
                 onClick={onClose}
                 className="rounded-lg bg-white/10 p-1.5 text-white/70 hover:bg-white/20 hover:text-white transition"
+                aria-label="Cerrar"
               >
-                ✕
+                <X className="h-4 w-4" />
               </button>
             </div>
 
@@ -360,7 +351,7 @@ export function PaymentModal({
                         : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 font-bold'
                     }`}
                   >
-                    <span className="text-2xl">💵</span>
+                    <Banknote className="h-7 w-7" />
                     <span className="text-xs">Efectivo</span>
                   </button>
 
@@ -373,7 +364,7 @@ export function PaymentModal({
                         : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 font-bold'
                     }`}
                   >
-                    <span className="text-2xl">📱</span>
+                    <QrCode className="h-7 w-7" />
                     <span className="text-xs">Código QR</span>
                   </button>
                 </div>
@@ -461,8 +452,8 @@ export function PaymentModal({
               ) : (
                 /* Cobro por QR (HU-M04-04) */
                 <div className="rounded-xl bg-[#086CA2]/5 p-4 border border-[#086CA2]/20 text-center space-y-2">
-                  <div className="w-28 h-28 bg-white border border-slate-300 rounded-xl mx-auto flex items-center justify-center text-4xl shadow-sm">
-                    📱
+                  <div className="w-28 h-28 bg-white border border-slate-300 rounded-xl mx-auto flex items-center justify-center shadow-sm">
+                    <QrCode className="h-16 w-16 text-slate-400" />
                   </div>
                   <p className="text-xs font-bold text-slate-700">
                     Muestra el QR del mostrador al cliente por Bs {parseFloat(amount || '0').toFixed(2)}
@@ -501,7 +492,14 @@ export function PaymentModal({
                   disabled={isSubmitting}
                   className="w-2/3 rounded-xl bg-[#C659A2] hover:bg-[#A84386] py-3 text-xs font-black text-white transition shadow-md disabled:opacity-50 flex items-center justify-center gap-2"
                 >
-                  {isSubmitting ? 'Procesando...' : `✓ Confirmar Cobro (Bs ${parseFloat(amount || '0').toFixed(2)})`}
+                  {isSubmitting ? (
+                    'Procesando...'
+                  ) : (
+                    <>
+                      <Check className="h-4 w-4" strokeWidth={3} />
+                      Confirmar Cobro (Bs {parseFloat(amount || '0').toFixed(2)})
+                    </>
+                  )}
                 </button>
               </div>
             </form>

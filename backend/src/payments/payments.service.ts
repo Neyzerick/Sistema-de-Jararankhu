@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
-import { CreatePaymentDto, PaymentMethodEnum } from './dto/create-payment.dto.js';
+import { CreatePaymentDto } from './dto/create-payment.dto.js';
 
 @Injectable()
 export class PaymentsService {
@@ -15,68 +15,63 @@ export class PaymentsService {
   ) {}
 
   async processPayment(dto: CreatePaymentDto, userId: string) {
+    // 1. Validar que exista turno de caja ABIERTO
     const activeShift = await this.prisma.cashShift.findFirst({
       where: { status: 'ABIERTO' },
     });
 
     if (!activeShift) {
       throw new BadRequestException(
-        'Debe existir un turno de caja abierto para registrar un cobro',
+        'No se pueden procesar cobros sin un turno de caja ABIERTO. Abra caja primero.',
       );
     }
 
-    let stay: any = null;
+    // 2. Si viene asociado a estadía, validar
+    let stay = null;
     if (dto.stayId) {
       stay = await this.prisma.stay.findUnique({
         where: { id: dto.stayId },
-        include: { table: true, payments: { where: { status: 'COMPLETADO' } } },
       });
 
       if (!stay) {
-        throw new NotFoundException('La estadía indicada no existe');
+        throw new NotFoundException('Estadía no encontrada');
       }
 
       if (stay.paymentStatus === 'PAGADO') {
-        throw new BadRequestException('Esta estadía ya ha sido pagada en su totalidad');
+        throw new BadRequestException('Esta estadía ya se encuentra completamente pagada');
       }
     }
 
-    let change = 0;
-    let amountReceived = dto.amount;
+    // 3. Validar montos y calcular cambio si es efectivo
+    let change: number | null = null;
+    let amountReceived: number | null = null;
 
-    if (dto.method === PaymentMethodEnum.EFECTIVO) {
-      if (dto.amountReceived === undefined || dto.amountReceived === null) {
+    if (dto.method === 'EFECTIVO' && dto.amountReceived !== undefined && dto.amountReceived !== null) {
+      const received = dto.amountReceived;
+      if (received < dto.amount) {
         throw new BadRequestException(
-          'Para pagos en efectivo se debe indicar el monto recibido',
+          `El monto recibido (${received} Bs) no puede ser menor al monto a cobrar (${dto.amount} Bs)`,
         );
       }
-      if (dto.amountReceived < dto.amount) {
-        throw new BadRequestException(
-          'El monto recibido en efectivo no puede ser menor al monto a pagar',
-        );
-      }
-      amountReceived = dto.amountReceived;
-      change = Number((amountReceived - dto.amount).toFixed(2));
-    } else {
-      amountReceived = dto.amount;
-      change = 0;
+      amountReceived = received;
+      change = Number((received - dto.amount).toFixed(2));
     }
 
+    // 4. Transacción: Crear pago y actualizar estadía si corresponde
     const payment = await this.prisma.$transaction(async (tx) => {
-      let updatedStay: any = null;
-      if (dto.stayId && stay) {
+      // Si hay estadía, acumular pagado y revisar si queda saldo
+      if (stay) {
+        const currentPaid = Number(stay.paidAmount || 0);
+        const newPaid = Number((currentPaid + dto.amount).toFixed(2));
         const totalCost = Number(stay.timeCost || 0);
-        const previousPaid = Number(stay.paidAmount || 0);
-        const newPaidAmount = Number((previousPaid + dto.amount).toFixed(2));
 
-        // Si cubre el costo total (con tolerancia de 0.01 por redondeo), marcar como PAGADO
-        const isFullyPaid = newPaidAmount >= totalCost - 0.01;
+        const newPaymentStatus = newPaid >= totalCost && totalCost > 0 ? 'PAGADO' : 'PENDIENTE';
 
-        updatedStay = await tx.stay.update({
-          where: { id: dto.stayId },
+        await tx.stay.update({
+          where: { id: stay.id },
           data: {
-            paidAmount: newPaidAmount,
-            paymentStatus: isFullyPaid ? 'PAGADO' : 'PENDIENTE',
+            paidAmount: newPaid,
+            paymentStatus: newPaymentStatus,
           },
         });
       }
@@ -94,11 +89,7 @@ export class PaymentsService {
           notes: dto.notes,
         },
         include: {
-          stay: {
-            include: {
-              table: true,
-            },
-          },
+          stay: true,
           user: {
             select: {
               id: true,
@@ -111,7 +102,6 @@ export class PaymentsService {
 
       return createdPayment;
     });
-
 
     await this.auditService.log({
       action: 'PAYMENT_PROCESSED',
@@ -136,7 +126,6 @@ export class PaymentsService {
       stay: payment.stay
         ? {
             ...payment.stay,
-            pricePerHour: Number(payment.stay.pricePerHour),
             timeCost: payment.stay.timeCost ? Number(payment.stay.timeCost) : null,
             paidAmount: Number(payment.stay.paidAmount || 0),
           }
@@ -152,7 +141,6 @@ export class PaymentsService {
       },
       orderBy: { endTime: 'desc' },
       include: {
-        table: true,
         payments: {
           where: { status: 'COMPLETADO' },
           select: { id: true, amount: true, method: true, createdAt: true },
@@ -174,7 +162,6 @@ export class PaymentsService {
 
       return {
         ...s,
-        pricePerHour: Number(s.pricePerHour),
         timeCost,
         paidAmount,
         remainingBalance,
@@ -185,7 +172,6 @@ export class PaymentsService {
       };
     });
   }
-
 
   async getPaymentsHistory(limit = 50, offset = 0) {
     const [payments, total] = await Promise.all([
@@ -201,11 +187,7 @@ export class PaymentsService {
               email: true,
             },
           },
-          stay: {
-            include: {
-              table: true,
-            },
-          },
+          stay: true,
         },
       }),
       this.prisma.payment.count(),
@@ -223,7 +205,6 @@ export class PaymentsService {
         stay: p.stay
           ? {
               ...p.stay,
-              pricePerHour: Number(p.stay.pricePerHour),
               timeCost: p.stay.timeCost ? Number(p.stay.timeCost) : null,
             }
           : null,

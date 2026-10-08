@@ -3,6 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import React, { useState } from 'react';
+import { ArrowRight } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import logo1 from '../../public/img/logo-jararankhu-transparente.png';
 import logo2 from '../../public/img/logo-letras-negras.png';
@@ -167,7 +168,10 @@ export default function ForgotPasswordPage() {
                         Enviando enlace...
                       </>
                     ) : (
-                      <>Enviar instrucciones de recuperación →</>
+                      <>
+                        Enviar instrucciones de recuperación
+                        <ArrowRight className="h-4 w-4" />
+                      </>
                     )}
                   </button>
 
