@@ -6,7 +6,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { CreateStayDto } from './dto/create-stay.dto.js';
-import { calculateStayPricing } from './utils/stay-pricing.js';
+import { calculateStayPricing, calculatePersonPricing } from './utils/stay-pricing.js';
 
 const STAY_USER_SELECT = {
   select: { id: true, username: true, email: true },
@@ -26,6 +26,9 @@ export class StaysService {
       where: { status: 'ACTIVA' },
       include: {
         user: STAY_USER_SELECT,
+        members: {
+          orderBy: { createdAt: 'asc' },
+        },
       },
       orderBy: { startTime: 'asc' },
     });
@@ -37,17 +40,31 @@ export class StaysService {
         0,
         Math.floor((now.getTime() - new Date(s.startTime).getTime()) / 60000),
       );
-      const requestedHours = s.requestedHours || 1;
-      const pricing = calculateStayPricing(elapsedMinutes, s.peopleCount, requestedHours);
+
+      const members = (s.members || []).map((m) => {
+        let mElapsed = m.totalMinutes || 0;
+        if (m.status === 'ACTIVO') {
+          mElapsed = Math.max(0, Math.floor((now.getTime() - new Date(m.startTime).getTime()) / 60000));
+        }
+
+        return {
+          ...m,
+          timeCost: m.timeCost ? Number(m.timeCost) : null,
+          paidAmount: Number(m.paidAmount || 0),
+          elapsedMinutes: mElapsed,
+        };
+      });
+
+      const activeMembersCount = members.filter((m) => m.status === 'ACTIVO').length;
 
       return {
         ...s,
-        requestedHours,
+        requestedHours: s.requestedHours || 1,
         timeCost: s.timeCost ? Number(s.timeCost) : null,
         paidAmount: Number(s.paidAmount || 0),
         elapsedMinutes,
-        estimatedCost: pricing.totalCost,
-        pricing,
+        activeMembersCount: members.length > 0 ? activeMembersCount : s.peopleCount,
+        members,
       };
     });
   }
@@ -83,8 +100,9 @@ export class StaysService {
         where: whereClause,
         include: {
           user: STAY_USER_SELECT,
+          members: { orderBy: { createdAt: 'asc' } },
           payments: {
-            select: { id: true, amount: true, method: true, status: true },
+            select: { id: true, amount: true, method: true, status: true, stayMemberId: true },
           },
         },
         orderBy: { createdAt: 'desc' },
@@ -103,6 +121,11 @@ export class StaysService {
         requestedHours: s.requestedHours || 1,
         timeCost: s.timeCost ? Number(s.timeCost) : null,
         paidAmount: Number(s.paidAmount || 0),
+        members: s.members.map((m) => ({
+          ...m,
+          timeCost: m.timeCost ? Number(m.timeCost) : null,
+          paidAmount: Number(m.paidAmount || 0),
+        })),
       })),
     };
   }
@@ -112,41 +135,83 @@ export class StaysService {
   async findOne(id: string) {
     const stay = await this.prisma.stay.findUnique({
       where: { id },
-      include: { user: STAY_USER_SELECT },
+      include: {
+        user: STAY_USER_SELECT,
+        members: { orderBy: { createdAt: 'asc' } },
+      },
     });
 
     if (!stay) {
       throw new NotFoundException('Estadía no encontrada');
     }
 
+    const now = new Date();
     const elapsedMinutes =
       stay.totalMinutes ??
-      Math.max(0, Math.floor((new Date().getTime() - new Date(stay.startTime).getTime()) / 60000));
+      Math.max(0, Math.floor((now.getTime() - new Date(stay.startTime).getTime()) / 60000));
+
+    const members = (stay.members || []).map((m) => {
+      let mElapsed = m.totalMinutes || 0;
+
+      if (m.status === 'ACTIVO') {
+        mElapsed = Math.max(0, Math.floor((now.getTime() - new Date(m.startTime).getTime()) / 60000));
+      }
+
+      return {
+        ...m,
+        timeCost: m.timeCost ? Number(m.timeCost) : null,
+        paidAmount: Number(m.paidAmount || 0),
+        elapsedMinutes: mElapsed,
+      };
+    });
 
     return {
       ...stay,
       timeCost: stay.timeCost ? Number(stay.timeCost) : null,
       paidAmount: Number(stay.paidAmount || 0),
       elapsedMinutes,
+      members,
     };
   }
 
-  // ─── ABRIR ESTADÍA ────────────────────────────────────────────────────────
+  // ─── ABRIR ESTADÍA (CREAR GRUPO CON MIEMBROS) ─────────────────────────────
 
   async openStay(createStayDto: CreateStayDto, currentUserId: string) {
     const requestedHours = createStayDto.requestedHours || 1;
-    const pricing = calculateStayPricing(0, createStayDto.peopleCount, requestedHours);
+    const count = Math.max(1, createStayDto.peopleCount);
+
+    // Preparar miembros
+    const membersData = [];
+    for (let i = 0; i < count; i++) {
+      const name =
+        createStayDto.memberNames && createStayDto.memberNames[i]
+          ? createStayDto.memberNames[i]
+          : `Persona ${i + 1}`;
+
+      membersData.push({
+        name,
+        startTime: new Date(),
+        status: 'ACTIVO' as const,
+        paymentStatus: 'PENDIENTE' as const,
+      });
+    }
 
     const stay = await this.prisma.stay.create({
       data: {
         clientName: createStayDto.clientName,
-        peopleCount: createStayDto.peopleCount,
+        peopleCount: count,
         requestedHours,
         userId: currentUserId,
         startTime: new Date(),
         notes: createStayDto.notes,
+        members: {
+          create: membersData,
+        },
       },
-      include: { user: STAY_USER_SELECT },
+      include: {
+        user: STAY_USER_SELECT,
+        members: true,
+      },
     });
 
     await this.auditService.log({
@@ -157,10 +222,16 @@ export class StaysService {
       details: {
         clientName: stay.clientName,
         peopleCount: stay.peopleCount,
-        requestedHours,
-        baseRate: pricing.baseRatePerPerson,
+        membersCount: membersData.length,
       },
     });
+
+    const members = stay.members.map((m) => ({
+      ...m,
+      timeCost: null,
+      paidAmount: 0,
+      elapsedMinutes: 0,
+    }));
 
     return {
       ...stay,
@@ -168,15 +239,115 @@ export class StaysService {
       timeCost: null,
       paidAmount: 0,
       elapsedMinutes: 0,
-      estimatedCost: pricing.totalCost,
-      pricing,
+      members,
     };
   }
 
-  // ─── CERRAR ESTADÍA ───────────────────────────────────────────────────────
+  // ─── FINALIZAR TIEMPO DE UN MIEMBRO INDIVIDUAL ───────────────────────────
+
+  async checkoutMember(stayId: string, memberId: string, currentUserId: string) {
+    const member = await this.prisma.stayMember.findFirst({
+      where: { id: memberId, stayId },
+      include: { stay: true },
+    });
+
+    if (!member) throw new NotFoundException('Miembro no encontrado en esta estadía');
+    if (member.status !== 'ACTIVO') {
+      throw new BadRequestException('Este miembro ya tiene registrada su salida');
+    }
+
+    const endTime = new Date();
+    const totalMinutes = Math.max(
+      1,
+      Math.ceil((endTime.getTime() - new Date(member.startTime).getTime()) / 60000),
+    );
+
+    // Nota: El monto a cobrar no se calcula aquí, lo asigna manualmente el cajero en Caja
+    const updatedMember = await this.prisma.stayMember.update({
+      where: { id: memberId },
+      data: {
+        endTime,
+        totalMinutes,
+        status: 'FINALIZADO',
+        paymentStatus: 'PENDIENTE',
+      },
+    });
+
+    // Si ya no quedan miembros activos en la estadía, finalizarla automáticamente
+    const activeRemaining = await this.prisma.stayMember.count({
+      where: {
+        stayId,
+        status: 'ACTIVO',
+      },
+    });
+
+    if (activeRemaining === 0) {
+      const stayElapsed = Math.max(
+        1,
+        Math.ceil((endTime.getTime() - new Date(member.stay.startTime).getTime()) / 60000),
+      );
+      await this.prisma.stay.update({
+        where: { id: stayId },
+        data: {
+          endTime,
+          totalMinutes: stayElapsed,
+          status: 'FINALIZADA',
+        },
+      });
+    }
+
+    await this.auditService.log({
+      action: 'STAY_MEMBER_CHECKOUT',
+      entity: 'StayMember',
+      entityId: memberId,
+      userId: currentUserId,
+      details: {
+        stayId,
+        memberName: member.name,
+        totalMinutes,
+      },
+    });
+
+    return {
+      ...updatedMember,
+      totalMinutes,
+      timeCost: updatedMember.timeCost ? Number(updatedMember.timeCost) : null,
+      paidAmount: Number(updatedMember.paidAmount || 0),
+    };
+  }
+
+  // ─── AGREGAR MIEMBRO (DESHABILITADO POR REGLA DE NEGOCIO) ─────────────────
+
+  async addMember(stayId: string, name: string | undefined, currentUserId: string) {
+    throw new BadRequestException(
+      'No está permitido agregar personas a un grupo en curso. Registre un nuevo grupo para personas adicionales.',
+    );
+  }
+
+  // ─── RENOMBRAR MIEMBRO ────────────────────────────────────────────────────
+
+  async renameMember(stayId: string, memberId: string, name: string, currentUserId: string) {
+    const member = await this.prisma.stayMember.findFirst({
+      where: { id: memberId, stayId },
+    });
+
+    if (!member) throw new NotFoundException('Miembro no encontrado');
+
+    const updated = await this.prisma.stayMember.update({
+      where: { id: memberId },
+      data: { name: name.trim() },
+    });
+
+    return updated;
+  }
+
+  // ─── CERRAR ESTADÍA COMPLETA (FINALIZAR GRUPO) ────────────────────────────
 
   async closeStay(stayId: string, currentUserId: string) {
-    const stay = await this.prisma.stay.findUnique({ where: { id: stayId } });
+    const stay = await this.prisma.stay.findUnique({
+      where: { id: stayId },
+      include: { members: true },
+    });
 
     if (!stay) throw new NotFoundException('Estadía no encontrada');
     if (stay.status !== 'ACTIVA') {
@@ -184,23 +355,50 @@ export class StaysService {
     }
 
     const endTime = new Date();
-    const elapsedMinutes = Math.max(
-      1,
+    let maxMinutes = 1;
+
+    // Finalizar todos los miembros que sigan activos
+    const updateMemberPromises = (stay.members || []).map((m) => {
+      if (m.status === 'ACTIVO') {
+        const mMinutes = Math.max(
+          1,
+          Math.ceil((endTime.getTime() - new Date(m.startTime).getTime()) / 60000),
+        );
+        if (mMinutes > maxMinutes) maxMinutes = mMinutes;
+
+        return this.prisma.stayMember.update({
+          where: { id: m.id },
+          data: {
+            endTime,
+            totalMinutes: mMinutes,
+            status: 'FINALIZADO',
+            paymentStatus: 'PENDIENTE',
+          },
+        });
+      } else {
+        if ((m.totalMinutes || 0) > maxMinutes) maxMinutes = m.totalMinutes || 1;
+        return Promise.resolve(m);
+      }
+    });
+
+    await Promise.all(updateMemberPromises);
+
+    const stayMinutes = Math.max(
+      maxMinutes,
       Math.ceil((endTime.getTime() - new Date(stay.startTime).getTime()) / 60000),
     );
-
-    const requestedHours = stay.requestedHours || 1;
-    const pricing = calculateStayPricing(elapsedMinutes, stay.peopleCount, requestedHours);
 
     const closedStay = await this.prisma.stay.update({
       where: { id: stayId },
       data: {
         endTime,
-        totalMinutes: elapsedMinutes,
-        timeCost: pricing.totalCost,
+        totalMinutes: stayMinutes,
         status: 'FINALIZADA',
       },
-      include: { user: STAY_USER_SELECT },
+      include: {
+        user: STAY_USER_SELECT,
+        members: true,
+      },
     });
 
     await this.auditService.log({
@@ -210,19 +408,15 @@ export class StaysService {
       userId: currentUserId,
       details: {
         clientName: stay.clientName,
-        totalMinutes: elapsedMinutes,
-        timeCost: pricing.totalCost,
+        totalMinutes: stayMinutes,
         peopleCount: stay.peopleCount,
-        requestedHours,
-        pricing,
       },
     });
 
     return {
       ...closedStay,
-      timeCost: Number(closedStay.timeCost),
+      timeCost: closedStay.timeCost ? Number(closedStay.timeCost) : null,
       paidAmount: Number(closedStay.paidAmount || 0),
-      pricing,
     };
   }
 

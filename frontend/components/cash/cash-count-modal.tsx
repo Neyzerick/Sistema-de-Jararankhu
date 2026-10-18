@@ -115,24 +115,24 @@ export function CashCountModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto animate-fade-in">
-      <div className="w-full max-w-4xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden my-6">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b1220]/75 backdrop-blur-md p-3 sm:p-4 overflow-y-auto animate-fade-in">
+      <div className="w-full max-w-4xl rounded-2xl border border-white/10 bg-[#121a2e] text-slate-100 shadow-2xl overflow-hidden my-6">
         {/* Encabezado Réplica Hoja de Arqueos */}
-        <div className="bg-[#1C2627] text-white p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 border-b border-white/10">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 bg-[#0b1220] p-5 text-white sm:p-6">
           <div>
             <div className="flex items-center gap-2">
               <ClipboardList className="h-5 w-5" />
-              <h2 className="text-xl sm:text-2xl font-black uppercase tracking-wider">
+              <h2 className="text-xl font-black uppercase tracking-wider sm:text-2xl">
                 Arqueo y Cierre de Turno
               </h2>
             </div>
-            <p className="text-xs text-white/70 mt-1">
+            <p className="mt-1 text-xs text-white/70">
               Jararankhu Anticafé · Conteo Físico de Efectivo y Conciliación
             </p>
           </div>
           <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-white/10 px-3 py-1.5 text-center border border-white/20">
-              <span className="block text-[10px] uppercase font-bold text-white/60">
+            <div className="rounded-xl border border-white/20 bg-white/10 px-3 py-1.5 text-center">
+              <span className="block text-[10px] font-bold uppercase text-white/60">
                 TURNO
               </span>
               <span className="text-sm font-black text-[#FDD263]">
@@ -142,7 +142,7 @@ export function CashCountModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl bg-white/10 p-2 text-white/80 hover:bg-white/20 hover:text-white transition"
+              className="rounded-xl bg-white/10 p-2 text-white/80 transition hover:bg-white/20 hover:text-white"
               aria-label="Cerrar"
             >
               <X className="h-5 w-5" />
@@ -151,56 +151,56 @@ export function CashCountModal({
         </div>
 
         {error && (
-          <div className="mx-6 mt-4 rounded-xl bg-red-50 p-3 text-xs text-red-600 font-bold border border-red-200">
+          <div className="mx-6 mt-4 rounded-xl border border-[#fb7185]/35 bg-[#F86A7B]/10 p-3 text-xs font-bold text-[#fda4af]">
             {error}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <form onSubmit={handleSubmit} className="space-y-6 p-5 sm:p-6">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             {/* Columna Izquierda: Tabla de Cortes de Efectivo */}
-            <div className="lg:col-span-7 space-y-3">
-              <div className="flex items-center justify-between pb-1 border-b border-slate-200">
-                <h3 className="text-sm font-black text-[#1C2627] uppercase tracking-wide">
+            <div className="space-y-3 lg:col-span-7">
+              <div className="flex items-center justify-between border-b border-white/10 pb-1">
+                <h3 className="text-sm font-black uppercase tracking-wide text-white">
                   Desglose de Cortes de Efectivo
                 </h3>
-                <span className="text-xs text-slate-500 font-bold">
+                <span className="text-xs font-bold text-slate-400">
                   Billetes y Monedas (Bs.)
                 </span>
               </div>
 
-              <div className="rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+              <div className="overflow-hidden rounded-xl border border-white/10 shadow-sm">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-100 text-slate-700 font-black uppercase tracking-wider text-[11px] border-b border-slate-200">
+                  <thead className="border-b border-white/10 bg-[#0b1220] text-[11px] font-black uppercase tracking-wider text-slate-300">
                     <tr>
-                      <th className="py-2 px-3">Corte (Bs.)</th>
-                      <th className="py-2 px-3 text-center">Cantidad</th>
-                      <th className="py-2 px-3 text-right">Subtotal</th>
+                      <th className="px-3 py-2">Corte (Bs.)</th>
+                      <th className="px-3 py-2 text-center">Cantidad</th>
+                      <th className="px-3 py-2 text-right">Subtotal</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 font-medium">
+                  <tbody className="divide-y divide-white/6 font-medium">
                     {DENOMINATIONS.map((d) => {
                       const count = counts[d.value.toString()] || 0;
                       const subtotal = Number((count * d.value).toFixed(2));
                       return (
                         <tr
                           key={d.value}
-                          className="hover:bg-slate-50/80 transition"
+                          className="transition hover:bg-white/4"
                         >
-                          <td className="py-1.5 px-3 font-bold text-slate-800 flex items-center gap-1.5">
-                            <span className="flex h-4 w-4 items-center justify-center text-slate-500">
+                          <td className="flex items-center gap-1.5 px-3 py-1.5 font-bold text-slate-200">
+                            <span className="flex h-4 w-4 items-center justify-center text-slate-400">
                               {d.isCoin ? <Coins className="h-3.5 w-3.5" /> : <Banknote className="h-3.5 w-3.5" />}
                             </span>
                             Bs {d.label}
                           </td>
-                          <td className="py-1 px-3">
+                          <td className="px-3 py-1">
                             <div className="flex items-center justify-center gap-1">
                               <button
                                 type="button"
                                 onClick={() =>
                                   handleCountChange(d.value.toString(), -1)
                                 }
-                                className="w-6 h-6 rounded bg-slate-200 text-slate-700 font-black hover:bg-slate-300 transition text-xs flex items-center justify-center"
+                                className="flex h-6 w-6 items-center justify-center rounded bg-white/10 text-xs font-black text-slate-200 transition hover:bg-white/20"
                               >
                                 -
                               </button>
@@ -215,48 +215,48 @@ export function CashCountModal({
                                     e.target.value,
                                   )
                                 }
-                                className="w-14 text-center rounded border border-slate-300 py-0.5 text-xs font-bold text-[#1C2627] focus:border-[#086CA2] focus:outline-none"
+                                className="w-14 rounded border border-white/10 bg-[#0b1220] py-0.5 text-center text-xs font-bold text-white outline-none placeholder:text-slate-600 focus:border-[#7c5cff]"
                               />
                               <button
                                 type="button"
                                 onClick={() =>
                                   handleCountChange(d.value.toString(), 1)
                                 }
-                                className="w-6 h-6 rounded bg-slate-200 text-slate-700 font-black hover:bg-slate-300 transition text-xs flex items-center justify-center"
+                                className="flex h-6 w-6 items-center justify-center rounded bg-white/10 text-xs font-black text-slate-200 transition hover:bg-white/20"
                               >
                                 +
                               </button>
                             </div>
                           </td>
-                          <td className="py-1.5 px-3 text-right font-bold text-slate-800">
+                          <td className="px-3 py-1.5 text-right font-bold text-slate-200">
                             Bs {subtotal.toFixed(2)}
                           </td>
                         </tr>
                       );
                     })}
                   </tbody>
-                  <tfoot className="bg-slate-50 border-t-2 border-slate-300 font-black text-xs text-slate-800">
+                  <tfoot className="border-t-2 border-white/15 bg-[#0b1220] text-xs font-black text-slate-200">
                     <tr>
-                      <td colSpan={2} className="py-2.5 px-3 uppercase">
+                      <td colSpan={2} className="px-3 py-2.5 uppercase">
                         Sub Total EFECTIVO Físico:
                       </td>
-                      <td className="py-2.5 px-3 text-right text-sm text-[#086CA2]">
+                      <td className="px-3 py-2.5 text-right text-sm text-[#7dd3fc]">
                         Bs {physicalCashTotal.toFixed(2)}
                       </td>
                     </tr>
-                    <tr className="bg-slate-100/70 border-t border-slate-200">
-                      <td colSpan={2} className="py-2 px-3 uppercase text-slate-600">
+                    <tr className="border-t border-white/10 bg-white/5">
+                      <td colSpan={2} className="px-3 py-2 uppercase text-slate-400">
                         Sub Total QR (Ventas + Cobros):
                       </td>
-                      <td className="py-2 px-3 text-right text-xs text-slate-700">
+                      <td className="px-3 py-2 text-right text-xs text-slate-300">
                         Bs {shift.totalQrSales.toFixed(2)}
                       </td>
                     </tr>
-                    <tr className="bg-[#1C2627] text-white border-t border-white/20">
-                      <td colSpan={2} className="py-2.5 px-3 uppercase tracking-wider text-[11px]">
+                    <tr className="border-t border-white/10 bg-[#7c5cff]/15 text-white">
+                      <td colSpan={2} className="px-3 py-2.5 text-[11px] uppercase tracking-wider">
                         TOTAL FÍSICO + QR:
                       </td>
-                      <td className="py-2.5 px-3 text-right font-black text-sm text-[#FDD263]">
+                      <td className="px-3 py-2.5 text-right text-sm font-black text-[#FDD263]">
                         Bs {(physicalCashTotal + shift.totalQrSales).toFixed(2)}
                       </td>
                     </tr>
@@ -266,21 +266,21 @@ export function CashCountModal({
             </div>
 
             {/* Columna Derecha: Cuadrante de Cuadre Jararankhu */}
-            <div className="lg:col-span-5 space-y-4">
-              <h3 className="text-sm font-black text-[#1C2627] uppercase tracking-wide pb-1 border-b border-slate-200">
+            <div className="space-y-4 lg:col-span-5">
+              <h3 className="border-b border-white/10 pb-1 text-sm font-black uppercase tracking-wide text-white">
                 Resumen de Cuadre de Caja
               </h3>
 
               {/* Cuadrante Réplica Hoja Física */}
-              <div className="rounded-xl border border-slate-200 p-4 space-y-2.5 bg-slate-50/60 shadow-sm text-xs">
-                <div className="flex justify-between items-center py-1">
-                  <span className="font-bold text-slate-600">SALDO ANTERIOR (Fondo Inicial):</span>
-                  <span className="font-black text-slate-900">
+              <div className="space-y-2.5 rounded-xl border border-white/10 bg-[#0b1220] p-4 text-xs shadow-sm">
+                <div className="flex items-center justify-between py-1">
+                  <span className="font-bold text-slate-400">SALDO ANTERIOR (Fondo Inicial):</span>
+                  <span className="font-black text-slate-200">
                     Bs {shift.initialCash.toFixed(2)}
                   </span>
                 </div>
 
-                <div className="flex justify-between items-center py-1 border-t border-slate-200 text-emerald-700">
+                <div className="flex items-center justify-between border-t border-white/10 py-1 text-[#6ee7b7]">
                   <span className="font-bold">(+) TOTAL VENTAS EFECTIVO:</span>
                   <span className="font-black">
                     +Bs {shift.totalCashSales.toFixed(2)}
@@ -288,7 +288,7 @@ export function CashCountModal({
                 </div>
 
                 {shift.totalCashIn > 0 && (
-                  <div className="flex justify-between items-center py-1 border-t border-slate-200 text-emerald-700">
+                  <div className="flex items-center justify-between border-t border-white/10 py-1 text-[#6ee7b7]">
                     <span className="font-bold">(+) INGRESOS CAJA CHICA:</span>
                     <span className="font-black">
                       +Bs {shift.totalCashIn.toFixed(2)}
@@ -296,18 +296,18 @@ export function CashCountModal({
                   </div>
                 )}
 
-                <div className="flex justify-between items-center py-1 border-t border-slate-200 text-rose-600">
+                <div className="flex items-center justify-between border-t border-white/10 py-1 text-[#fda4af]">
                   <span className="font-bold">(-) TOTAL GASTOS (Egresos):</span>
                   <span className="font-black">
                     -Bs {shift.totalCashOut.toFixed(2)}
                   </span>
                 </div>
 
-                <div className="border-t-2 border-slate-300 pt-2 flex justify-between items-center">
-                  <span className="font-black text-slate-900 uppercase">
+                <div className="flex items-center justify-between border-t-2 border-white/15 pt-2">
+                  <span className="font-black uppercase text-white">
                     (=) SALDO ESPERADO EN CAJA:
                   </span>
-                  <span className="text-base font-black text-slate-900">
+                  <span className="text-base font-black text-white">
                     Bs {shift.expectedCash.toFixed(2)}
                   </span>
                 </div>
@@ -315,15 +315,15 @@ export function CashCountModal({
 
               {/* Comparación de Efectivo Contado vs Esperado */}
               <div
-                className={`rounded-xl p-4 border transition ${
+                className={`rounded-xl border p-4 transition ${
                   difference === 0
-                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                    ? 'bg-[#058148]/15 border-[#34d399]/40 text-[#6ee7b7]'
                     : difference > 0
-                    ? 'bg-blue-50 border-blue-300 text-blue-900'
-                    : 'bg-rose-50 border-rose-300 text-rose-900'
+                    ? 'bg-[#0387C0]/15 border-[#38bdf8]/40 text-[#7dd3fc]'
+                    : 'bg-[#F86A7B]/15 border-[#fb7185]/40 text-[#fda4af]'
                 }`}
               >
-                <div className="flex items-center justify-between mb-1">
+                <div className="mb-1 flex items-center justify-between">
                   <span className="text-xs font-extrabold uppercase tracking-wide">
                     {difference === 0
                       ? 'Caja cuadrada exacta'
@@ -339,7 +339,7 @@ export function CashCountModal({
                       : `-Bs ${Math.abs(difference).toFixed(2)}`}
                   </span>
                 </div>
-                <p className="text-[11px] opacity-80 leading-relaxed">
+                <p className="text-[11px] leading-relaxed opacity-80">
                   {difference === 0
                     ? 'El efectivo físico contado coincide al centavo con el saldo esperado por el sistema.'
                     : difference > 0
@@ -350,7 +350,7 @@ export function CashCountModal({
 
               {/* Observaciones */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1 uppercase tracking-wide">
+                <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-300">
                   Observaciones de Cierre (Opcional)
                 </label>
                 <textarea
@@ -358,25 +358,25 @@ export function CashCountModal({
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Justificación de diferencias, detalles de egresos o incidencias del turno..."
-                  className="w-full rounded-xl border border-slate-300 p-2.5 text-xs text-[#1C2627] focus:border-[#086CA2] focus:outline-none focus:ring-1 focus:ring-[#086CA2]"
+                  className="w-full rounded-xl border border-white/10 bg-[#0b1220] p-2.5 text-xs text-white outline-none placeholder:text-slate-500 focus:border-[#7c5cff] focus:ring-2 focus:ring-[#7c5cff]/25"
                 />
               </div>
             </div>
           </div>
 
           {/* Botones de Acción */}
-          <div className="border-t border-slate-200 pt-4 flex flex-col sm:flex-row gap-3 justify-end items-center">
+          <div className="flex flex-col items-center justify-end gap-3 border-t border-white/10 pt-4 sm:flex-row">
             <button
               type="button"
               onClick={onClose}
-              className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-100 transition"
+              className="w-full rounded-xl border border-white/10 px-5 py-2.5 text-xs font-bold text-slate-300 transition hover:bg-white/5 sm:w-auto"
             >
               Cancelar y Seguir Operando
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-[#1C2627] hover:bg-black text-xs font-black text-white transition shadow-lg disabled:opacity-50 flex items-center justify-center gap-2"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#C659A2] via-[#F86A7B] to-[#7c5cff] px-6 py-2.5 text-xs font-black text-white shadow-lg transition hover:brightness-110 disabled:opacity-50 sm:w-auto"
             >
               {isSubmitting ? (
                 'Procesando Cierre...'

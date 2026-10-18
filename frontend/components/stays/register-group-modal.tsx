@@ -5,13 +5,10 @@ import {
   ArrowRight,
   Clock3,
   Coffee,
-  Coins,
   FileText,
-  Info,
   Minus,
   Plus,
   Shield,
-  Sun,
   UserRound,
   Users,
   X,
@@ -23,17 +20,6 @@ export type CheckInForm = {
   requestedHours: number;
   notes: string;
 };
-
-const HOUR_PACKAGES = [
-  { h: 1, rate: 6, label: '1 Hora' },
-  { h: 2, rate: 11, label: '2 Horas' },
-  { h: 3, rate: 15, label: '3 Horas' },
-  { h: 4, rate: 18, label: '4 Horas' },
-  { h: 5, rate: 21, label: '5 Horas' },
-  { h: 6, rate: 24, label: '6 Horas' },
-  { h: 7, rate: 26, label: '7 Horas' },
-  { h: 8, rate: 28, label: '8 Horas' },
-];
 
 export function RegisterGroupModal({
   open,
@@ -53,9 +39,6 @@ export function RegisterGroupModal({
   onSubmit: (e: React.FormEvent) => void;
 }) {
   if (!open) return null;
-
-  const ratePerPerson = form.requestedHours >= 12 ? 30 : HOUR_PACKAGES.find((p) => p.h === form.requestedHours)?.rate ?? 6;
-  const totalEstimated = ratePerPerson * form.peopleCount;
 
   return (
     <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-[#0b1220]/75 p-4 pt-10 pb-10 backdrop-blur-md sm:p-6 sm:pt-10 sm:pb-10">
@@ -133,71 +116,28 @@ export function RegisterGroupModal({
             </div>
           </div>
 
-          <div>
-            <label className="mb-1 flex items-center justify-between text-xs font-bold text-slate-300">
-              Tiempo Solicitado
-            </label>
-            <p className="mb-3 text-[11px] text-slate-500">Selecciona el tiempo que el grupo desea estar.</p>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {HOUR_PACKAGES.map((pack) => {
-                const selected = form.requestedHours === pack.h;
-                return (
-                  <button
-                    key={pack.h}
-                    type="button"
-                    onClick={() => onChange({ ...form, requestedHours: pack.h })}
-                    className={`flex min-h-[4.5rem] flex-col items-center justify-center rounded-2xl border px-2 py-2.5 text-center transition duration-200 ${selected
-                      ? 'border-transparent bg-gradient-to-br from-[#C659A2] via-[#7c5cff] to-[#0387C0] text-white shadow-[0_10px_24px_rgba(124,92,255,.35)]'
-                      : 'border-white/10 bg-[#0b1220] text-slate-300 hover:border-[#7c5cff]/40 hover:bg-white/5'
-                      }`}
-                  >
-                    <Clock3 className={`mb-1 h-4 w-4 ${selected ? 'text-white' : 'text-slate-500'}`} />
-                    <span className="text-xs font-extrabold">{pack.label}</span>
-                    <span className={`text-[11px] ${selected ? 'text-white/80' : 'text-slate-500'}`}>({pack.rate} Bs)</span>
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                onClick={() => onChange({ ...form, requestedHours: 12 })}
-                className={`col-span-2 flex min-h-[4.25rem] items-center justify-center gap-3 rounded-2xl border px-4 py-3 text-left transition duration-200 sm:col-span-2 ${form.requestedHours === 12
-                  ? 'border-transparent bg-gradient-to-r from-[#C659A2] via-[#7c5cff] to-[#0387C0] text-white shadow-[0_10px_24px_rgba(124,92,255,.35)]'
-                  : 'border-white/10 bg-[#0b1220] text-slate-300 hover:border-[#7c5cff]/40 hover:bg-white/5'
-                  }`}
-              >
-                <Sun className="h-5 w-5 shrink-0" />
-                <span>
-                  <span className="block text-sm font-extrabold">Todo el día</span>
-                  <span className="text-xs opacity-80">(30 Bs)</span>
-                </span>
-              </button>
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-[#7c5cff]/25 bg-gradient-to-r from-[#1b1140] via-[#14203a] to-[#0f2a3a] p-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#7c5cff]/25 text-[#c4b5fd]">
-                  <Coins className="h-5 w-5" />
-                </span>
-                <div>
-                  <p className="text-sm font-extrabold text-white">Cálculo inicial estimado</p>
-                  <p className="mt-0.5 text-xs text-slate-400">
-                    {form.peopleCount} {form.peopleCount === 1 ? 'persona' : 'personas'} × Bs {ratePerPerson.toFixed(2)} c/u
-                  </p>
-                </div>
-              </div>
-              <p className="text-xl font-black tracking-tight text-white">Bs {totalEstimated.toFixed(2)}</p>
-            </div>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C659A2]/25 px-3 py-1 text-[11px] font-bold text-[#f0abfc]">
-                <Coffee className="h-3.5 w-3.5" />
-                Incluye {form.peopleCount} {form.peopleCount === 1 ? 'bebida' : 'bebidas'} de cortesía
+          {/* Banner Cronómetro Abierto */}
+          <div className="rounded-2xl border border-white/10 bg-gradient-to-br from-[#10192e] to-[#0b1220] p-4">
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#0387C0] to-[#7c5cff] text-white shadow-md">
+                <Clock3 className="h-5 w-5 animate-pulse" />
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0387C0]/20 px-3 py-1 text-[11px] font-bold text-[#7dd3fc]">
-                <Shield className="h-3.5 w-3.5" />
-                10 min de tolerancia
-                <Info className="h-3 w-3 opacity-70" />
+              <div>
+                <h4 className="text-sm font-extrabold text-white">Cronómetro Abierto · Control de Tiempo</h4>
+                <p className="text-xs text-slate-400">
+                  El cronómetro inicia inmediatamente. Puedes finalizar el tiempo a cada persona individualmente cuando se retire, y se cobrará en Caja.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/5 pt-3">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C659A2]/25 px-2.5 py-0.5 text-[11px] font-bold text-[#f0abfc]">
+                <Coffee className="h-3.5 w-3.5" />
+                Incluye 1 bebida de cortesía por persona
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0387C0]/20 px-2.5 py-0.5 text-[11px] font-bold text-[#7dd3fc]">
+                <Users className="h-3.5 w-3.5" />
+                Salidas individuales o grupales
               </span>
             </div>
           </div>

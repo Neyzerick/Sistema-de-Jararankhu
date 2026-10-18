@@ -23,6 +23,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
 
+  // Carga el perfil UNA sola vez al montar (no en cada navegación)
   useEffect(() => {
     let isMounted = true;
 
@@ -35,9 +36,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .catch(() => {
         if (isMounted) {
           setUser(null);
-          if (pathname.startsWith('/dashboard')) {
-            router.replace('/login');
-          }
         }
       })
       .finally(() => {
@@ -49,7 +47,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       isMounted = false;
     };
-  }, [pathname, router]);
+  }, []);
+
+  // Guardia de rutas sin red: solo actúa si ya terminó de cargar y no hay usuario
+  useEffect(() => {
+    if (!isLoading && !user && pathname.startsWith('/dashboard')) {
+      router.replace('/login');
+    }
+  }, [isLoading, user, pathname, router]);
 
   const login = async (username: string, password: string) => {
     const res = await apiFetch<{ user: User }>('/auth/login', {
@@ -63,7 +68,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = () => {
     // Invocamos el endpoint de logout para limpiar la cookie HttpOnly y registrar auditoría
-    apiFetch('/auth/logout', { method: 'POST' }).catch(() => {});
+    apiFetch('/auth/logout', { method: 'POST' }).catch(() => { });
     setUser(null);
     router.push('/login');
   };

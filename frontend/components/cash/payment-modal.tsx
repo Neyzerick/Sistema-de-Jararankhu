@@ -1,16 +1,69 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { Banknote, Check, Printer, QrCode, X } from 'lucide-react';
+import { Banknote, Check, Coffee, Printer, QrCode, User, X } from 'lucide-react';
+
+// =========================================================================
+// TODO: CONFIGURACIÓN DE PRECIOS DEL MENÚ
+// Cuando tu jefe defina la lista de precios oficial para los consumos adicionales,
+// puedes establecerlos aquí o conectarlos con la base de datos:
+//
+// export const MENU_PRICES: Record<string, number> = {
+//   'Café Americano': 7.00,
+//   'Capuchino': 10.00,
+//   'Frappuccino': 15.00,
+//   'Soda Italiana': 12.00,
+//   'Té / Infusión': 6.00,
+// };
+// =========================================================================
+
+export interface AdditionalOrderItem {
+  id: string;
+  menuItemId: number;
+  name: string;
+  quantity: number;
+  variant?: string | null;
+  notes?: string | null;
+  isComplimentary: boolean;
+  unitPrice?: number | null;
+}
+
+export interface StayMemberPendingItem {
+  id: string;
+  stayId: string;
+  name: string;
+  startTime: string;
+  endTime?: string | null;
+  totalMinutes?: number | null;
+  timeCost?: number | null;
+  paidAmount?: number | null;
+  status: 'ACTIVO' | 'FINALIZADO' | 'EXONERADO';
+  paymentStatus: 'PENDIENTE' | 'PAGADO' | 'EXONERADO';
+  elapsedMinutes?: number;
+}
 
 export interface PendingStay {
   id: string;
+  stayId?: string;
   clientName: string;
   peopleCount: number;
+  startTime?: string | null;
+  endTime?: string | null;
+  status?: string;
+  paymentStatus?: string;
   totalMinutes?: number | null;
   timeCost?: number | null;
   paidAmount?: number | null;
   remainingBalance?: number | null;
+  stayMemberId?: string | null;
+  stayMemberIds?: string[] | null;
+  memberName?: string | null;
+  selectedMembersList?: Array<{ id: string; name: string; totalMinutes?: number | null; status?: string }>;
+  members?: StayMemberPendingItem[];
+  finalizedUnpaidCount?: number;
+  activeMembersCount?: number;
+  paidMembersCount?: number;
+  additionalOrders?: AdditionalOrderItem[];
 }
 
 interface PaymentModalProps {
@@ -28,20 +81,14 @@ export function PaymentModal({
   onSuccess,
   apiFetch,
 }: PaymentModalProps) {
-  const totalCost = Number(stay.timeCost || 0);
-  const alreadyPaid = Number(stay.paidAmount || 0);
-  const currentBalance = stay.remainingBalance !== undefined && stay.remainingBalance !== null
-    ? Number(stay.remainingBalance)
-    : Math.max(0, totalCost - alreadyPaid);
+  // En este nuevo flujo, el cajero define manualmente el monto a cobrar
+  const defaultAmount = stay.timeCost && Number(stay.timeCost) > 0
+    ? Number(stay.timeCost).toFixed(2)
+    : '';
 
-  // Modo división de cuenta (HU-M04-06)
-  const [splitBill, setSplitBill] = useState(false);
-  const [splitCount, setSplitCount] = useState(stay.peopleCount || 2);
-
-  // Método de pago: EFECTIVO o QR (Tarjeta prepago preparada pero oculta en UI)
   const [method, setMethod] = useState<'EFECTIVO' | 'QR'>('EFECTIVO');
-  const [amount, setAmount] = useState<string>(currentBalance.toFixed(2));
-  const [amountReceived, setAmountReceived] = useState<string>(currentBalance.toFixed(2));
+  const [amount, setAmount] = useState<string>(defaultAmount);
+  const [amountReceived, setAmountReceived] = useState<string>(defaultAmount);
   const [notes, setNotes] = useState('');
 
   // Estado del recibo digital tras el cobro
@@ -49,34 +96,7 @@ export function PaymentModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Cuota por persona al dividir
-  const splitAmountPerPerson = useMemo(() => {
-    if (splitCount <= 0) return currentBalance;
-    return Number((currentBalance / splitCount).toFixed(2));
-  }, [currentBalance, splitCount]);
-
-  // Al activar o cambiar división de cuenta, sugerir cuota de 1 persona
-  const handleToggleSplit = (active: boolean) => {
-    setSplitBill(active);
-    if (active) {
-      const quota = (currentBalance / (splitCount || 2)).toFixed(2);
-      setAmount(quota);
-      setAmountReceived(quota);
-    } else {
-      setAmount(currentBalance.toFixed(2));
-      setAmountReceived(currentBalance.toFixed(2));
-    }
-  };
-
-  const handleSplitCountChange = (count: number) => {
-    const validCount = Math.max(1, count);
-    setSplitCount(validCount);
-    const quota = (currentBalance / validCount).toFixed(2);
-    setAmount(quota);
-    setAmountReceived(quota);
-  };
-
-  // Cálculo de vuelto en tiempo real
+  // Cálculo de vuelto en tiempo real para efectivo
   const change = useMemo(() => {
     if (method !== 'EFECTIVO') return 0;
     const rec = parseFloat(amountReceived);
@@ -100,12 +120,7 @@ export function PaymentModal({
 
     const payAmount = parseFloat(amount);
     if (isNaN(payAmount) || payAmount <= 0) {
-      setError('El monto a pagar debe ser mayor a 0');
-      return;
-    }
-
-    if (payAmount > currentBalance + 0.01) {
-      setError(`El monto a pagar no puede superar el saldo pendiente de Bs ${currentBalance.toFixed(2)}`);
+      setError('Por favor ingresa un monto válido mayor a 0 Bs.');
       return;
     }
 
@@ -113,21 +128,32 @@ export function PaymentModal({
     if (method === 'EFECTIVO') {
       parsedReceived = parseFloat(amountReceived);
       if (isNaN(parsedReceived) || parsedReceived < payAmount) {
-        setError('El monto recibido en efectivo no puede ser menor al monto a pagar');
+        setError('El efectivo recibido no puede ser menor al monto a cobrar');
         return;
       }
     }
 
     try {
       setIsSubmitting(true);
+      const isMulti = stay.stayMemberIds && stay.stayMemberIds.length > 1;
+      const isSingle = stay.stayMemberId || (stay.stayMemberIds && stay.stayMemberIds.length === 1);
+
+      const defaultNote = isMulti
+        ? `Cobro conjunto (${stay.stayMemberIds!.length} personas) - Grupo: ${stay.clientName}`
+        : isSingle
+        ? `Cobro a ${stay.memberName || 'integrante'} - Grupo: ${stay.clientName}`
+        : `Cobro grupo completo: ${stay.clientName}`;
+
       const res = await apiFetch('/payments', {
         method: 'POST',
         body: JSON.stringify({
-          stayId: stay.id,
+          stayId: stay.stayId || stay.id,
+          stayMemberId: stay.stayMemberId || (stay.stayMemberIds && stay.stayMemberIds.length === 1 ? stay.stayMemberIds[0] : undefined),
+          stayMemberIds: stay.stayMemberIds && stay.stayMemberIds.length > 0 ? stay.stayMemberIds : undefined,
           method,
           amount: payAmount,
           amountReceived: parsedReceived,
-          notes: notes.trim() || (splitBill ? `Pago división de cuenta (${splitCount} personas)` : undefined),
+          notes: notes.trim() || defaultNote,
         }),
       });
 
@@ -144,79 +170,82 @@ export function PaymentModal({
     window.print();
   };
 
+  const isMultiMember = stay.stayMemberIds && stay.stayMemberIds.length > 1;
+  const isSingleMember = Boolean(stay.stayMemberId || (stay.stayMemberIds && stay.stayMemberIds.length === 1));
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto animate-fade-in">
-      <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden my-6">
-        {/* VISTA 1: RECIBO DIGITAL (tras completar pago) */}
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b1220]/70 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto animate-fade-in">
+      <div className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#121a2e] text-slate-100 shadow-2xl overflow-hidden my-6">
+        {/* VISTA 1: RECIBO DIGITAL */}
         {completedPayment ? (
           <div className="p-6 text-center space-y-4">
-            <div className="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#34d399]/20 text-[#34d399]">
               <Check className="h-7 w-7" strokeWidth={3} />
             </div>
 
             <div>
-              <h3 className="text-xl font-black text-[#1C2627]">
-                ¡Pago Registrado Exitosamente!
+              <h3 className="text-xl font-black text-white">
+                ¡Cobro Registrado con Éxito!
               </h3>
-              <p className="text-xs text-slate-500">
-                Comprobante oficial de caja de Jararankhu Anticafé
+              <p className="text-xs text-slate-400">
+                Comprobante de caja de Jararankhu Anticafé
               </p>
             </div>
 
-            {/* Recibo Estilizado Imprimible */}
-            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-5 text-left text-xs space-y-2.5 font-mono shadow-inner print:border-none print:shadow-none">
-              <div className="text-center pb-2 border-b border-dashed border-slate-300">
-                <p className="font-black text-sm text-[#1C2627]">JARARANKHU ANTICAFÉ</p>
-                <p className="text-[10px] text-slate-500">Sistema de Control y Cobro de Tiempo</p>
-                <p className="text-[10px] text-slate-400 mt-1">
+            {/* Recibo */}
+            <div className="space-y-2.5 rounded-2xl border border-white/10 bg-[#0b1220] p-5 text-left font-mono text-xs shadow-inner print:border-none print:shadow-none">
+              <div className="border-b border-dashed border-white/15 pb-2 text-center">
+                <p className="text-sm font-black text-white">JARARANKHU ANTICAFÉ</p>
+                <p className="text-[10px] text-slate-400">Control de Tiempo y Cobro</p>
+                <p className="mt-1 text-[10px] text-slate-500">
                   Fecha: {new Date(completedPayment.createdAt).toLocaleString('es-BO')}
                 </p>
               </div>
 
               <div className="flex justify-between">
-                <span className="text-slate-500">Grupo / Cliente:</span>
-                <span className="font-bold text-slate-800">{stay.clientName}</span>
+                <span className="text-slate-400">
+                  {isMultiMember ? 'Integrantes Cobrados:' : 'Cliente / Miembro:'}
+                </span>
+                <span className="font-bold text-slate-200 text-right">
+                  {isMultiMember
+                    ? `${stay.selectedMembersList ? stay.selectedMembersList.map((m) => m.name).join(', ') : `${stay.stayMemberIds?.length} personas`}`
+                    : (stay.memberName || stay.clientName)}
+                </span>
+              </div>
+
+              <div className="flex justify-between">
+                <span className="text-slate-400">Grupo / Mesa:</span>
+                <span className="font-bold text-slate-300">{stay.clientName}</span>
               </div>
 
               {stay.totalMinutes && (
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Tiempo de Permanencia:</span>
-                  <span className="font-bold text-slate-800">{stay.totalMinutes} minutos</span>
+                  <span className="text-slate-400">Tiempo de Permanencia:</span>
+                  <span className="font-bold text-slate-200">{stay.totalMinutes} minutos</span>
                 </div>
               )}
 
               <div className="flex justify-between">
-                <span className="text-slate-500">Método de Pago:</span>
-                <span className="font-black text-[#086CA2]">{completedPayment.method}</span>
+                <span className="text-slate-400">Método de Pago:</span>
+                <span className="font-black text-[#7dd3fc]">{completedPayment.method}</span>
               </div>
 
-              <div className="border-t border-dashed border-slate-300 pt-2 flex justify-between items-center text-sm font-black">
-                <span className="text-slate-700">MONTO COBRADO:</span>
-                <span className="text-[#C659A2]">Bs {Number(completedPayment.amount).toFixed(2)}</span>
+              <div className="flex items-center justify-between border-t border-dashed border-white/15 pt-2 text-sm font-black">
+                <span className="text-slate-200">MONTO COBRADO:</span>
+                <span className="text-[#34d399]">Bs {Number(completedPayment.amount).toFixed(2)}</span>
               </div>
 
               {completedPayment.method === 'EFECTIVO' && (
                 <>
-                  <div className="flex justify-between text-slate-600">
+                  <div className="flex justify-between text-slate-400">
                     <span>Efectivo Recibido:</span>
                     <span>Bs {Number(completedPayment.amountReceived || 0).toFixed(2)}</span>
                   </div>
-                  <div className="flex justify-between font-bold text-emerald-700 bg-emerald-50 px-2 py-1 rounded">
+                  <div className="flex justify-between rounded bg-[#34d399]/10 px-2 py-1 font-bold text-[#6ee7b7]">
                     <span>Cambio / Vuelto:</span>
                     <span>Bs {Number(completedPayment.change || 0).toFixed(2)}</span>
                   </div>
                 </>
-              )}
-
-              {completedPayment.stay?.paymentStatus === 'PAGADO' ? (
-                <div className="mt-2 text-center bg-emerald-100 text-emerald-800 py-1.5 rounded-lg font-black text-xs">
-                  Cuenta totalmente saldada
-                </div>
-              ) : (
-                <div className="mt-2 text-center bg-amber-100 text-amber-800 py-1.5 rounded-lg font-bold text-[11px]">
-                  Pago parcial registrado. Saldo pendiente: Bs{' '}
-                  {(totalCost - (completedPayment.stay?.paidAmount || 0)).toFixed(2)}
-                </div>
               )}
             </div>
 
@@ -224,7 +253,7 @@ export function PaymentModal({
               <button
                 type="button"
                 onClick={handlePrintReceipt}
-                className="w-1/2 rounded-xl border border-slate-300 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100 transition flex items-center justify-center gap-1.5"
+                className="flex w-1/2 items-center justify-center gap-1.5 rounded-xl border border-white/10 py-2.5 text-xs font-bold text-slate-200 transition hover:bg-white/5"
               >
                 <Printer className="h-4 w-4" />
                 Imprimir Recibo
@@ -235,29 +264,38 @@ export function PaymentModal({
                   setCompletedPayment(null);
                   onClose();
                 }}
-                className="w-1/2 rounded-xl bg-[#1C2627] py-2.5 text-xs font-black text-white hover:bg-black transition shadow-sm"
+                className="w-1/2 rounded-xl bg-gradient-to-r from-[#C659A2] to-[#7c5cff] py-2.5 text-xs font-black text-white shadow-sm transition hover:brightness-110"
               >
                 Finalizar y Salir
               </button>
             </div>
           </div>
         ) : (
-          /* VISTA 2: FORMULARIO DE COBRO */
+          /* VISTA 2: FORMULARIO DE COBRO MANUAL */
           <div>
             {/* Cabecera */}
-            <div className="bg-[#1C2627] text-white p-5 flex items-center justify-between border-b border-white/10">
+            <div className="flex items-center justify-between border-b border-white/10 bg-[#0b1220] p-5 text-white">
               <div>
-                <h3 className="text-lg font-black uppercase tracking-wider">
-                  Cobrar Cuenta de Estadía
+                <h3 className="text-lg font-black uppercase tracking-wider flex items-center gap-2">
+                  <Banknote className="h-5 w-5 text-[#34d399]" />
+                  {isMultiMember
+                    ? `Cobrar Seleccionados (${stay.stayMemberIds?.length})`
+                    : isSingleMember
+                    ? `Cobro a ${stay.memberName}`
+                    : 'Cobrar Cuenta de Estadía'}
                 </h3>
-                <p className="text-xs text-white/70">
-                  Cliente / Grupo: {stay.clientName} ({stay.peopleCount} personas)
+                <p className="text-xs text-slate-400 mt-0.5">
+                  {isMultiMember
+                    ? `Cobro conjunto de ${stay.stayMemberIds?.length} personas · Grupo: ${stay.clientName}`
+                    : isSingleMember
+                    ? `Salida individual · Grupo: ${stay.clientName}`
+                    : `Grupo: ${stay.clientName} (${stay.peopleCount} personas)`}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-lg bg-white/10 p-1.5 text-white/70 hover:bg-white/20 hover:text-white transition"
+                className="rounded-lg bg-white/10 p-1.5 text-white/70 transition hover:bg-white/20 hover:text-white"
                 aria-label="Cerrar"
               >
                 <X className="h-4 w-4" />
@@ -265,124 +303,128 @@ export function PaymentModal({
             </div>
 
             {error && (
-              <div className="mx-6 mt-4 rounded-xl bg-red-50 p-3 text-xs text-red-600 font-bold border border-red-200">
+              <div className="mx-6 mt-4 rounded-xl border border-[#fb7185]/35 bg-[#fb7185]/10 p-3 text-xs font-bold text-[#fda4af]">
                 {error}
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="p-6 space-y-5">
-              {/* Tarjeta de Resumen de Cuenta (HU-M04-01) */}
-              <div className="rounded-xl bg-slate-50 p-4 border border-slate-200 text-xs space-y-2">
-                <div className="flex justify-between items-center">
-                  <span className="text-slate-500">Tiempo de permanencia:</span>
-                  <span className="font-bold text-slate-800">
+            <form onSubmit={handleSubmit} className="p-6 space-y-4">
+              {/* Resumen del tiempo */}
+              <div className="rounded-xl border border-white/10 bg-[#0b1220] p-4 text-xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-400">Permanencia Grupo:</span>
+                  <span className="font-black text-white text-sm">
                     {stay.totalMinutes ? `${stay.totalMinutes} minutos` : 'Tiempo de estadía'}
                   </span>
                 </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-slate-500">Costo total calculado:</span>
-                  <span className="font-bold text-slate-800">Bs {totalCost.toFixed(2)}</span>
-                </div>
-                {alreadyPaid > 0 && (
-                  <div className="flex justify-between items-center text-emerald-700 font-medium">
-                    <span>Abonos previos registrados:</span>
-                    <span>-Bs {alreadyPaid.toFixed(2)}</span>
+
+                {isSingleMember && stay.memberName && (
+                  <div className="flex items-center justify-between text-slate-400">
+                    <span>Integrante:</span>
+                    <span className="font-bold text-slate-200 flex items-center gap-1">
+                      <User className="h-3.5 w-3.5 text-[#a78bfa]" /> {stay.memberName}
+                    </span>
                   </div>
                 )}
-                <div className="border-t border-slate-200 pt-2 flex justify-between items-center">
-                  <span className="font-black text-slate-900 text-sm">SALDO POR COBRAR:</span>
-                  <span className="text-xl font-black text-[#C659A2]">
-                    Bs {currentBalance.toFixed(2)}
-                  </span>
-                </div>
-              </div>
 
-              {/* Opción de Dividir Cuenta Equitativamente (HU-M04-06) */}
-              <div className="rounded-xl border border-dashed border-[#086CA2]/40 bg-[#086CA2]/5 p-3 text-xs space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="flex items-center gap-2 font-black text-[#086CA2] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={splitBill}
-                      onChange={(e) => handleToggleSplit(e.target.checked)}
-                      className="w-4 h-4 rounded text-[#086CA2] focus:ring-0"
-                    />
-                    Dividir cuenta equitativamente (Split Bill)
-                  </label>
-                  {splitBill && (
-                    <div className="flex items-center gap-1">
-                      <span className="text-[11px] text-slate-500">Personas:</span>
-                      <input
-                        type="number"
-                        min="2"
-                        max="20"
-                        value={splitCount}
-                        onChange={(e) => handleSplitCountChange(parseInt(e.target.value, 10) || 2)}
-                        className="w-12 text-center rounded border border-slate-300 py-0.5 text-xs font-bold"
-                      />
+                {isMultiMember && stay.selectedMembersList && (
+                  <div className="pt-2 border-t border-white/8 space-y-1.5">
+                    <span className="text-[10px] font-black uppercase text-slate-400 block">
+                      Personas seleccionadas a cobrar:
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {stay.selectedMembersList.map((m) => (
+                        <div
+                          key={m.id}
+                          className="flex items-center justify-between rounded-lg border border-white/5 bg-white/5 px-2.5 py-1 text-[11px]"
+                        >
+                          <span className="font-bold text-slate-200 truncate">{m.name}</span>
+                          <span className="text-[10px] text-[#6ee7b7] shrink-0 font-medium ml-1">
+                            {m.totalMinutes || 1} min
+                          </span>
+                        </div>
+                      ))}
                     </div>
-                  )}
-                </div>
-
-                {splitBill && (
-                  <div className="bg-white p-2.5 rounded-lg border border-[#086CA2]/20 flex justify-between items-center">
-                    <span className="text-slate-600 font-medium">
-                      Cuota por integrante (1 de {splitCount}):
-                    </span>
-                    <span className="font-black text-[#086CA2] text-sm">
-                      Bs {splitAmountPerPerson.toFixed(2)}
-                    </span>
                   </div>
                 )}
               </div>
 
-              {/* Selector de Método de Pago (HU-M04-02) */}
+              {/* Consumos adicionales del menú si existen */}
+              {stay.additionalOrders && stay.additionalOrders.length > 0 && (
+                <div className="rounded-xl border border-white/10 bg-[#0b1220]/60 p-3.5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-black uppercase text-[#fcd34d] flex items-center gap-1.5">
+                      <Coffee className="h-3.5 w-3.5" /> Consumos Adicionales del Grupo:
+                    </span>
+                    <span className="text-[10px] text-slate-500 italic">
+                      (Suma al cobro según corresponda)
+                    </span>
+                  </div>
+                  <div className="divide-y divide-white/6 text-xs">
+                    {stay.additionalOrders.map((ord) => (
+                      <div key={ord.id} className="py-1.5 flex justify-between items-center text-slate-300">
+                        <div>
+                          <span className="font-bold text-white">{ord.quantity}x {ord.name}</span>
+                          {ord.variant && <span className="text-slate-400 text-[11px]"> · {ord.variant}</span>}
+                          {ord.notes && <span className="text-slate-500 text-[10px] block">({ord.notes})</span>}
+                        </div>
+                        {/* TODO: Si tienes precios definidos, aquí puedes mostrar: Bs {ord.unitPrice} */}
+                        <span className="text-[11px] font-mono text-slate-400 bg-white/5 px-2 py-0.5 rounded">
+                          Adicional
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Selector de Método de Pago */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase tracking-wide">
+                <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-400">
                   Método de Pago *
                 </label>
                 <div className="grid grid-cols-2 gap-3">
                   <button
                     type="button"
                     onClick={() => setMethod('EFECTIVO')}
-                    className={`p-3 rounded-xl border flex flex-col items-center gap-1 transition ${
+                    className={`flex flex-col items-center gap-1 rounded-xl border p-3 transition ${
                       method === 'EFECTIVO'
-                        ? 'bg-[#C659A2]/10 border-[#C659A2] text-[#C659A2] font-black shadow-sm'
-                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 font-bold'
+                        ? 'bg-[#34d399]/15 border-[#34d399] text-[#6ee7b7] font-black shadow-sm'
+                        : 'bg-[#0b1220] border-white/10 text-slate-400 hover:bg-white/5 font-bold'
                     }`}
                   >
-                    <Banknote className="h-7 w-7" />
+                    <Banknote className="h-6 w-6" />
                     <span className="text-xs">Efectivo</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setMethod('QR')}
-                    className={`p-3 rounded-xl border flex flex-col items-center gap-1 transition ${
+                    className={`flex flex-col items-center gap-1 rounded-xl border p-3 transition ${
                       method === 'QR'
-                        ? 'bg-[#086CA2]/10 border-[#086CA2] text-[#086CA2] font-black shadow-sm'
-                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 font-bold'
+                        ? 'bg-[#7c5cff]/20 border-[#7c5cff] text-[#a78bfa] font-black shadow-sm'
+                        : 'bg-[#0b1220] border-white/10 text-slate-400 hover:bg-white/5 font-bold'
                     }`}
                   >
-                    <QrCode className="h-7 w-7" />
+                    <QrCode className="h-6 w-6" />
                     <span className="text-xs">Código QR</span>
                   </button>
                 </div>
               </div>
 
-              {/* Monto a Cobrar en este pago */}
+              {/* Monto a Cobrar (MANUAL) */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Monto a Pagar en esta Transacción (Bs.) *
+                <label className="mb-1 block text-xs font-black uppercase text-slate-300">
+                  Monto a Cobrar (Bs.) *
                 </label>
                 <div className="relative">
-                  <span className="absolute left-3.5 top-2.5 text-sm font-bold text-slate-400">Bs</span>
+                  <span className="absolute left-3.5 top-2.5 text-sm font-bold text-slate-500">Bs</span>
                   <input
                     type="number"
-                    step="0.10"
-                    min="0.10"
-                    max={currentBalance}
+                    step="0.50"
+                    min="0.50"
                     required
+                    placeholder="0.00"
                     value={amount}
                     onChange={(e) => {
                       setAmount(e.target.value);
@@ -390,49 +432,51 @@ export function PaymentModal({
                         setAmountReceived(e.target.value);
                       }
                     }}
-                    className="w-full rounded-xl border border-slate-300 py-2.5 pl-10 pr-3 text-sm font-black text-[#1C2627] focus:border-[#086CA2] focus:outline-none"
+                    className="w-full rounded-xl border border-white/15 bg-[#0b1220] py-2.5 pl-10 pr-3 text-lg font-black text-[#34d399] outline-none focus:border-[#34d399] focus:ring-2 focus:ring-[#34d399]/25"
                   />
                 </div>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Ingresa manualmente el total a cobrar por el tiempo y/o consumos.
+                </p>
               </div>
 
               {/* DETALLE SEGÚN MÉTODO */}
               {method === 'EFECTIVO' ? (
-                /* Cobro en Efectivo (HU-M04-03) */
-                <div className="rounded-xl bg-slate-50 p-4 border border-slate-200 space-y-3">
+                <div className="space-y-3 rounded-xl border border-white/10 bg-[#0b1220] p-4">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                    <label className="mb-1 block text-xs font-bold text-slate-300">
                       Efectivo Recibido del Cliente (Bs.) *
                     </label>
                     <div className="relative">
-                      <span className="absolute left-3.5 top-2.5 text-sm font-bold text-slate-400">Bs</span>
+                      <span className="absolute left-3.5 top-2.5 text-sm font-bold text-slate-500">Bs</span>
                       <input
                         type="number"
-                        step="0.10"
+                        step="0.50"
                         min={parseFloat(amount) || 0}
                         required
                         value={amountReceived}
                         onChange={(e) => setAmountReceived(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 py-2.5 pl-10 pr-3 text-sm font-black text-slate-900 focus:border-[#C659A2] focus:outline-none"
+                        className="w-full rounded-xl border border-white/10 bg-[#111a2e] py-2 pl-10 pr-3 text-sm font-black text-white outline-none focus:border-[#34d399]"
                       />
                     </div>
                   </div>
 
                   {/* Botones rápidos de billetes */}
                   <div className="flex flex-wrap gap-1.5 pt-1">
-                    <span className="text-[10px] text-slate-400 font-bold self-center mr-1">Rápido:</span>
+                    <span className="mr-1 self-center text-[10px] font-bold text-slate-500">Rápido:</span>
                     <button
                       type="button"
                       onClick={() => setAmountReceived(amount)}
-                      className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                      className="rounded-lg border border-white/10 bg-[#111a2e] px-2 py-1 text-[11px] font-bold text-slate-200 hover:bg-white/10"
                     >
                       Exacto
                     </button>
-                    {[10, 20, 50, 100, 200].map((val) => (
+                    {[5, 10, 20, 50, 100].map((val) => (
                       <button
                         key={val}
                         type="button"
                         onClick={() => handleQuickCash(val)}
-                        className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                        className="rounded-lg border border-white/10 bg-[#111a2e] px-2 py-1 text-[11px] font-bold text-slate-200 hover:bg-white/10"
                       >
                         +{val}
                       </button>
@@ -440,41 +484,41 @@ export function PaymentModal({
                   </div>
 
                   {/* Cambio / Vuelto Calculado */}
-                  <div className="border-t border-slate-200 pt-2 flex justify-between items-center">
-                    <span className="text-xs font-black text-slate-700 uppercase">
+                  <div className="flex items-center justify-between border-t border-white/10 pt-2">
+                    <span className="text-xs font-black uppercase text-slate-300">
                       Cambio / Vuelto a Entregar:
                     </span>
-                    <span className="text-lg font-black text-emerald-600">
+                    <span className="text-base font-black text-[#6ee7b7]">
                       Bs {change.toFixed(2)}
                     </span>
                   </div>
                 </div>
               ) : (
-                /* Cobro por QR (HU-M04-04) */
-                <div className="rounded-xl bg-[#086CA2]/5 p-4 border border-[#086CA2]/20 text-center space-y-2">
-                  <div className="w-28 h-28 bg-white border border-slate-300 rounded-xl mx-auto flex items-center justify-center shadow-sm">
-                    <QrCode className="h-16 w-16 text-slate-400" />
+                /* Cobro por QR */
+                <div className="space-y-2 rounded-xl border border-[#7c5cff]/25 bg-[#7c5cff]/10 p-4 text-center">
+                  <div className="mx-auto flex h-24 w-24 items-center justify-center rounded-xl border border-white/10 bg-white shadow-sm">
+                    <QrCode className="h-14 w-14 text-slate-800" />
                   </div>
-                  <p className="text-xs font-bold text-slate-700">
-                    Muestra el QR del mostrador al cliente por Bs {parseFloat(amount || '0').toFixed(2)}
+                  <p className="text-xs font-bold text-slate-200">
+                    Muestra el QR del mostrador por Bs {parseFloat(amount || '0').toFixed(2)}
                   </p>
-                  <p className="text-[11px] text-slate-500">
-                    Al verificar la recepción en la app del banco, pulsa &quot;Confirmar Pago&quot;.
+                  <p className="text-[11px] text-slate-400">
+                    Una vez verificado el pago en la app del banco, pulsa &quot;Confirmar Cobro&quot;.
                   </p>
                 </div>
               )}
 
               {/* Notas opcionales */}
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
+                <label className="mb-1 block text-xs font-bold text-slate-400">
                   Notas / Observación (Opcional)
                 </label>
                 <input
                   type="text"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Ej. Pagó cliente Pedro, mesa 3..."
-                  className="w-full rounded-xl border border-slate-300 py-2 px-3 text-xs focus:border-[#086CA2] focus:outline-none"
+                  placeholder="Ej. Tiempo + 1 frappe adicional..."
+                  className="w-full rounded-xl border border-white/10 bg-[#0b1220] px-3 py-2 text-xs text-white outline-none placeholder:text-slate-500 focus:border-[#7c5cff]"
                 />
               </div>
 
@@ -483,14 +527,14 @@ export function PaymentModal({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="w-1/3 rounded-xl border border-slate-200 py-3 text-xs font-bold text-slate-600 hover:bg-slate-100 transition"
+                  className="w-1/3 rounded-xl border border-white/10 py-3 text-xs font-bold text-slate-300 transition hover:bg-white/5"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-2/3 rounded-xl bg-[#C659A2] hover:bg-[#A84386] py-3 text-xs font-black text-white transition shadow-md disabled:opacity-50 flex items-center justify-center gap-2"
+                  className="flex w-2/3 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#C659A2] via-[#7c5cff] to-[#0387C0] py-3 text-xs font-black text-white shadow-md transition hover:opacity-95 disabled:opacity-50"
                 >
                   {isSubmitting ? (
                     'Procesando...'

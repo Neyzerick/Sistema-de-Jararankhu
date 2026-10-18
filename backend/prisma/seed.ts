@@ -78,6 +78,52 @@ async function main() {
 
   console.log('Admin user verified (username: admin).');
 
+  const usuariosPiloto = [
+    {
+      username: 'cajero',
+      email: 'caja1@jararankhu.local',
+      password: process.env.CASHIER_INITIAL_PASSWORD!,
+      role: 'CAJERO' as const,
+    },
+    {
+      username: 'mesero',
+      email: 'mesero1@jararankhu.local',
+      password: process.env.WAITER_INITIAL_PASSWORD!,
+      role: 'MESERO' as const,
+    },
+  ];
+
+  for (const data of usuariosPiloto) {
+    if (!data.password || data.password.length < 8) {
+      throw new Error(`Define una contraseña de al menos 8 caracteres para ${data.username}`);
+    }
+
+    const role = await prisma.role.findUniqueOrThrow({
+      where: { name: data.role },
+    });
+
+    const passwordHash = await bcrypt.hash(data.password, 10);
+
+    const user = await prisma.user.upsert({
+      where: { username: data.username },
+      update: {},
+      create: {
+        username: data.username,
+        email: data.email,
+        passwordHash,
+        accessStatus: 'ACTIVE',
+      },
+    });
+
+    await prisma.userRole.upsert({
+      where: {
+        userId_roleId: { userId: user.id, roleId: role.id },
+      },
+      update: {},
+      create: { userId: user.id, roleId: role.id },
+    });
+  }
+
   // 3. Menú - Bebidas de Cortesía (Sprint 3)
   const menuItems = [
     // ── Bebidas Frías: Cocteles ──

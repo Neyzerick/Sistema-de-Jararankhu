@@ -45,53 +45,62 @@ export default function LoginPage() {
     try {
       await login(username.trim(), password);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'No pudimos iniciar sesión. Revisa tus datos e intenta nuevamente.');
+      const errorMessage = err instanceof Error ? err.message : '';
+
+      // Verificamos si el error indica demasiados intentos (por código 429 o texto)
+      if (errorMessage.includes('429') || errorMessage.toLowerCase().includes('too many requests')) {
+        setError('Demasiados intentos fallidos. Por seguridad, espera unos minutos y vuelve a intentarlo.');
+      } else if (errorMessage.includes('401') || errorMessage.toLowerCase().includes('unauthorized')) {
+        setError('Usuario o contraseña incorrectos. Verifica tus datos.');
+      } else {
+        setError(errorMessage || 'No pudimos iniciar sesión. Revisa tus datos e intenta nuevamente.');
+      }
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <main className="grid min-h-screen w-full bg-[#1C2627] lg:grid-cols-[1fr_1fr]">
-      <section className="hidden min-h-screen items-center justify-center bg-[#1C2627] px-12 py-12 lg:flex xl:px-20">
-        <Image src={logo1} alt="Jararankhu Anticafé" priority className="h-auto w-full max-w-[35rem] drop-shadow-[0_18px_28px_rgba(0,0,0,.35)]" />
+    <main className="relative grid min-h-screen w-full overflow-hidden bg-[#0d1528] lg:grid-cols-[1fr_1fr]">
+      <div aria-hidden="true" className="pointer-events-none absolute -left-32 -top-32 h-96 w-96 rounded-full bg-[#7c5cff]/15 blur-3xl" />
+      <div aria-hidden="true" className="pointer-events-none absolute -bottom-32 -right-24 h-96 w-96 rounded-full bg-[#C659A2]/15 blur-3xl" />
+
+      <section className="relative hidden min-h-screen items-center justify-center px-12 py-12 lg:flex xl:px-20">
+        <Image src={logo1} alt="Jararankhu Anticafé" priority className="h-auto w-full max-w-[35rem] drop-shadow-[0_18px_28px_rgba(0,0,0,.5)]" />
       </section>
 
-      <section className="flex min-h-screen items-center justify-center bg-[#1C2627] px-5 py-10 sm:px-10 lg:bg-white lg:px-14">
+      <section className="relative flex min-h-screen items-center justify-center px-5 py-10 sm:px-10 lg:px-14">
         <div className="w-full max-w-md">
-          <div className="rounded-[2rem] bg-gradient-to-br from-[#086CA2] via-[#C659A2] via-55% to-[#FDD263] p-[2px] shadow-[0_20px_55px_rgba(138,69,89,.18)]">
-            <div className="rounded-[calc(2rem-2px)] bg-white px-6 py-8 sm:px-10 sm:py-10">
-              <div className="mb-8 text-center">
-                <Image src={logo2} alt="Jararankhu Anticafé" priority className="mx-auto mb-6 h-auto w-full max-w-[12rem] lg:hidden" />
-                <div className="mx-auto mb-4 h-1.5 w-16 rounded-full bg-gradient-to-r from-[#C659A2] via-[#FA924B] to-[#FDD263]" />
-                <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#AB3488]">Jararankhu Anticafé</p>
-                <h1 className="mt-2 text-3xl font-extrabold tracking-[-0.04em] text-[#1C2627]">Iniciar sesión</h1>
-                <p className="mt-2 text-sm text-slate-500">Ingresa tus credenciales para continuar</p>
-              </div>
+          <div className="jar-enter rounded-[2rem] border border-white/10 bg-[#121a2e]/95 p-6 shadow-[0_30px_80px_rgba(0,0,0,.5)] backdrop-blur-xl sm:p-10">
+            <div className="mb-8 text-center">
+              <Image src={logo1} alt="Jararankhu Anticafé" priority className="mx-auto mb-6 h-auto w-full max-w-[12rem] lg:hidden" />
 
-              {error && <div role="alert" className="mb-6 flex items-start gap-3 rounded-xl border border-[#F86A7B]/45 bg-[#F86A7B]/10 p-4 text-sm leading-5 text-[#8A4559]"><AlertIcon />
-                <span>{error}</span></div>}
-
-              <form onSubmit={handleSubmit} className="space-y-5">
-                <div>
-                  <label htmlFor="username" className="mb-2 block text-sm font-semibold text-[#1C2627]">Usuario</label>
-                  <div className="flex items-center rounded-xl border border-[#E388BB] bg-[#fffafb] text-[#AB3488] transition focus-within:border-[#086CA2] focus-within:ring-4 focus-within:ring-[#0387C0]/15"><span className="px-4"><UserIcon /></span><input id="username" type="text" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" autoFocus required placeholder="Ingresa tu usuario" className="min-w-0 flex-1 bg-transparent py-3 pr-4 text-sm text-[#1C2627] outline-none placeholder:text-[#8A4559]/60" /></div>
-                </div>
-                <div>
-                  <div className="mb-2 flex items-center justify-between">
-                    <label htmlFor="password" className="block text-sm font-semibold text-[#1C2627]">Contraseña</label>
-                    <a href="/forgot-password" className="text-xs font-semibold text-[#AB3488] hover:text-[#086CA2] hover:underline">
-                      ¿Olvidaste tu contraseña?
-                    </a>
-                  </div>
-                  <div className="flex items-center rounded-xl border border-[#E388BB] bg-[#fffafb] text-[#AB3488] transition focus-within:border-[#086CA2] focus-within:ring-4 focus-within:ring-[#0387C0]/15"><span className="px-4"><LockIcon /></span><input id="password" type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required placeholder="Ingresa tu contraseña" className="min-w-0 flex-1 bg-transparent py-3 text-sm text-[#1C2627] outline-none placeholder:text-[#8A4559]/60" /><button type="button" onClick={() => setShowPassword(!showPassword)} className="px-4 py-3 text-[#AB3488] transition hover:text-[#0387C0]" aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}><EyeIcon hidden={showPassword} /></button></div>
-                </div>
-                <button type="submit" disabled={isSubmitting} className="group flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#C659A2] via-[#F86A7B] to-[#FA924B] px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-[#C659A2]/25 transition hover:brightness-105 focus:outline-none focus:ring-4 focus:ring-[#E388BB]/50 disabled:cursor-not-allowed disabled:opacity-60">{isSubmitting ? <><span className="h-4 w-4 animate-spin rounded-full border-2 border-white/45 border-t-white" />Iniciando sesión...</> : <>Ingresar al sistema <ArrowRightIcon /></>}</button>
-              </form>
-
-              <div className="mt-8 flex items-center gap-3"><span className="h-px flex-1 bg-[#E388BB]/45" /><span className="h-2 w-2 rounded-full bg-[#EBB744]" /><span className="h-px flex-1 bg-[#E388BB]/45" /></div>
-              <p className="mt-4 text-center text-xs text-[#8A4559]">Sistema de gestión · Jararankhu Anticafé</p>
+              <div className="mx-auto mb-4 h-1.5 w-16 rounded-full bg-gradient-to-r from-[#C659A2] via-[#FA924B] to-[#FDD263]" />
+              <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#7dd3fc]">Acceso al sistema</p>
+              <h1 className="mt-2 bg-gradient-to-r from-white to-[#d8b4fe] bg-clip-text text-3xl font-extrabold tracking-[-0.04em] text-transparent">Iniciar sesión</h1>
+              <p className="mt-2 text-sm text-slate-400">Ingresa tus credenciales para continuar</p>
             </div>
+
+            {error && <div role="alert" className="mb-6 flex items-start gap-3 rounded-xl border border-[#fb7185]/35 bg-[#F86A7B]/10 p-4 text-sm leading-5 text-[#fda4af]"><AlertIcon />
+              <span>{error}</span></div>}
+
+            <form onSubmit={handleSubmit} className="space-y-5">
+              <div>
+                <label htmlFor="username" className="mb-2 block text-sm font-semibold text-slate-300">Usuario</label>
+                <div className="flex items-center rounded-xl border border-white/10 bg-[#0b1220] text-slate-400 transition focus-within:border-[#7c5cff] focus-within:ring-2 focus-within:ring-[#7c5cff]/25"><span className="px-4"><UserIcon /></span><input id="username" type="text" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" autoFocus required placeholder="Ingresa tu usuario" className="min-w-0 flex-1 bg-transparent py-3 pr-4 text-sm text-white outline-none placeholder:text-slate-500" /></div>
+              </div>
+              <div>
+                <div className="mb-2 flex items-center justify-between">
+                  <label htmlFor="password" className="block text-sm font-semibold text-slate-300">Contraseña</label>
+                  <a href="/forgot-password" className="text-xs font-semibold text-[#f0abfc] hover:text-[#7dd3fc] hover:underline">
+                    ¿Olvidaste tu contraseña?
+                  </a>
+                </div>
+                <div className="flex items-center rounded-xl border border-white/10 bg-[#0b1220] text-slate-400 transition focus-within:border-[#7c5cff] focus-within:ring-2 focus-within:ring-[#7c5cff]/25"><span className="px-4"><LockIcon /></span><input id="password" type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required placeholder="Ingresa tu contraseña" className="min-w-0 flex-1 bg-transparent py-3 text-sm text-white outline-none placeholder:text-slate-500" /><button type="button" onClick={() => setShowPassword(!showPassword)} className="px-4 py-3 text-slate-400 transition hover:text-[#7dd3fc]" aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}><EyeIcon hidden={showPassword} /></button></div>
+              </div>
+              <div className="mt-8 flex items-center gap-3"><span className="h-px flex-1 bg-white/10" /><span className="h-2 w-2 rounded-full bg-[#EBB744]" /><span className="h-px flex-1 bg-white/10" /></div>
+              <button type="submit" disabled={isSubmitting} className="group flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#C659A2] via-[#F86A7B] to-[#7c5cff] px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-[#C659A2]/25 transition hover:brightness-110 focus:outline-none focus:ring-4 focus:ring-[#7c5cff]/40 disabled:cursor-not-allowed disabled:opacity-60">{isSubmitting ? <><span className="h-4 w-4 animate-spin rounded-full border-2 border-white/45 border-t-white" />Iniciando sesión...</> : <>Ingresar al sistema <ArrowRightIcon /></>}</button>
+            </form>
           </div>
         </div>
       </section>

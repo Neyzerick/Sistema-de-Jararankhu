@@ -1,4 +1,5 @@
 import {
+  IsArray,
   IsEnum,
   IsNumber,
   IsOptional,
@@ -18,6 +19,15 @@ export class CreatePaymentDto {
   @IsOptional()
   @IsString()
   stayId?: string;
+
+  @IsOptional()
+  @IsString()
+  stayMemberId?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  stayMemberIds?: string[];
 
   @IsEnum(PaymentMethodEnum, {
     message: 'El método de pago debe ser EFECTIVO, QR, TARJETA, TRANSFERENCIA o TARJETA_PREPAGO',

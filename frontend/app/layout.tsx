@@ -26,9 +26,9 @@ export default function RootLayout({
   return (
     <html
       lang="es"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`} suppressHydrationWarning
     >
-      <body className="min-h-full flex flex-col bg-stone-100 text-stone-900">
+      <body className="min-h-full flex flex-col bg-[#0b1220] text-slate-100" suppressHydrationWarning>
         <AuthProvider>{children}</AuthProvider>
       </body>
     </html>

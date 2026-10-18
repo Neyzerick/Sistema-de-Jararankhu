@@ -21,6 +21,12 @@ enum StayStatus {
   CANCELADA
 }
 
+enum StayMemberStatus {
+  ACTIVO
+  FINALIZADO
+  EXONERADO
+}
+
 enum ShiftStatus {
   ABIERTO
   CERRADO
@@ -172,11 +178,32 @@ model Stay {
   createdAt      DateTime          @default(now()) @map("created_at")
   updatedAt      DateTime          @updatedAt @map("updated_at")
 
-  user     User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user     User         @relation(fields: [userId], references: [id], onDelete: Restrict)
   payments Payment[]
   order    Order?
+  members  StayMember[]
 
   @@map("estadias")
+}
+
+model StayMember {
+  id            String            @id @default(uuid())
+  stayId        String            @map("stay_id")
+  name          String            @default("Persona")
+  startTime     DateTime          @default(now()) @map("start_time")
+  endTime       DateTime?         @map("end_time")
+  totalMinutes  Int?              @map("total_minutes")
+  timeCost      Decimal?          @map("time_cost") @db.Decimal(10, 2)
+  paidAmount    Decimal           @default(0.00) @map("paid_amount") @db.Decimal(10, 2)
+  status        StayMemberStatus  @default(ACTIVO)
+  paymentStatus StayPaymentStatus @default(PENDIENTE) @map("payment_status")
+  createdAt     DateTime          @default(now()) @map("created_at")
+  updatedAt     DateTime          @updatedAt @map("updated_at")
+
+  stay     Stay      @relation(fields: [stayId], references: [id], onDelete: Cascade)
+  payments Payment[]
+
+  @@map("estadia_miembros")
 }
 
 // ─── CAJA Y PAGOS ─────────────────────────────────────────────────────────────
@@ -230,6 +257,7 @@ model CashMovement {
 model Payment {
   id             String        @id @default(uuid())
   stayId         String?       @map("stay_id")
+  stayMemberId   String?       @map("stay_member_id")
   cashShiftId    String?       @map("cash_shift_id")
   userId         String        @map("user_id")
   method         PaymentMethod
@@ -240,9 +268,10 @@ model Payment {
   notes          String?
   createdAt      DateTime      @default(now()) @map("created_at")
 
-  stay      Stay?      @relation(fields: [stayId], references: [id], onDelete: SetNull)
-  cashShift CashShift? @relation(fields: [cashShiftId], references: [id], onDelete: SetNull)
-  user      User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  stay       Stay?       @relation(fields: [stayId], references: [id], onDelete: SetNull)
+  stayMember StayMember? @relation(fields: [stayMemberId], references: [id], onDelete: SetNull)
+  cashShift  CashShift?  @relation(fields: [cashShiftId], references: [id], onDelete: SetNull)
+  user       User        @relation(fields: [userId], references: [id], onDelete: Restrict)
 
   @@map("pagos")
 }

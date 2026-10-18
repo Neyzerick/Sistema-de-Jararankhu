@@ -57,9 +57,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const isDarkShell =
+    pathname === '/dashboard' ||
     pathname.startsWith('/dashboard/users') ||
     pathname.startsWith('/dashboard/stays') ||
-    pathname.startsWith('/dashboard/orders');
+    pathname.startsWith('/dashboard/orders') ||
+    pathname.startsWith('/dashboard/cash');
+  const isOrdersPage = pathname.startsWith('/dashboard/orders');
 
   if (isLoading) {
     return (
@@ -246,8 +249,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
         </header>
 
-        <div className="flex-1 overflow-y-auto">
-          <main className="mx-auto w-full max-w-[90rem] flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
+        <div className={`flex-1 ${isOrdersPage ? 'overflow-hidden flex flex-col min-h-0' : 'overflow-y-auto'}`}>
+          <main className={`w-full flex-1 ${isOrdersPage ? 'h-full min-h-0 p-2 sm:p-3 max-w-none flex flex-col' : 'mx-auto max-w-[90rem] p-4 sm:p-6 lg:p-8'}`}>{children}</main>
 
           {!isDarkShell && (
             <footer className="border-t border-[#E388BB]/30 bg-white py-5 text-center text-xs text-[#8A4559]">

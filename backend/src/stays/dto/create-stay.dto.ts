@@ -1,4 +1,4 @@
-import { IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
+import { IsArray, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 
 export class CreateStayDto {
   @IsString()
@@ -12,7 +12,12 @@ export class CreateStayDto {
   @IsInt()
   @Min(1)
   @IsOptional()
-  requestedHours?: number; // 1 a 8, o 12 (todo el día). Por defecto 1 hora
+  requestedHours?: number; // Opcional (por defecto 1, cronómetro abierto)
+
+  @IsArray()
+  @IsString({ each: true })
+  @IsOptional()
+  memberNames?: string[];
 
   @IsString()
   @IsOptional()

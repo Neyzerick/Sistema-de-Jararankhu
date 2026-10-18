@@ -64,6 +64,28 @@ export class StaysController {
     return this.staysService.closeStay(id, currentUserId);
   }
 
+  @Post(':id/members/:memberId/checkout')
+  @Roles('ADMINISTRADOR', 'CAJERO', 'MESERO')
+  checkoutMember(
+    @Param('id') stayId: string,
+    @Param('memberId') memberId: string,
+    @CurrentUser('sub') currentUserId: string,
+  ) {
+    return this.staysService.checkoutMember(stayId, memberId, currentUserId);
+  }
+
+
+  @Patch(':id/members/:memberId')
+  @Roles('ADMINISTRADOR', 'CAJERO', 'MESERO')
+  renameMember(
+    @Param('id') stayId: string,
+    @Param('memberId') memberId: string,
+    @Body('name') name: string,
+    @CurrentUser('sub') currentUserId: string,
+  ) {
+    return this.staysService.renameMember(stayId, memberId, name, currentUserId);
+  }
+
   @Patch(':id/extend-time')
   @Roles('ADMINISTRADOR', 'CAJERO', 'MESERO')
   extendTime(

@@ -63,30 +63,30 @@ export function MovementModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fade-in">
-      <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-slate-200">
-        <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b1220]/70 backdrop-blur-sm p-4 animate-fade-in">
+      <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#121a2e] p-6 text-slate-100 shadow-2xl">
+        <div className="flex items-center justify-between border-b border-white/10 pb-4">
           <div>
-            <h3 className="flex items-center gap-2 text-lg font-black text-[#1C2627]">
+            <h3 className="flex items-center gap-2 text-lg font-black text-white">
               {type === 'EGRESO' ? (
                 <>
-                  <ArrowUpRight className="h-5 w-5 text-rose-500" />
+                  <ArrowUpRight className="h-5 w-5 text-[#fda4af]" />
                   Registrar Gasto / Egreso
                 </>
               ) : (
                 <>
-                  <ArrowDownRight className="h-5 w-5 text-emerald-500" />
+                  <ArrowDownRight className="h-5 w-5 text-[#6ee7b7]" />
                   Registrar Ingreso Extra
                 </>
               )}
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-400">
               Movimiento de caja chica durante el turno
             </p>
           </div>
           <button
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 text-lg p-1 rounded-lg hover:bg-slate-100 transition"
+            className="rounded-lg p-1 text-lg text-slate-400 transition hover:bg-white/8 hover:text-white"
             aria-label="Cerrar"
           >
             <X className="h-5 w-5" />
@@ -94,7 +94,7 @@ export function MovementModal({
         </div>
 
         {error && (
-          <div className="mt-4 rounded-xl bg-red-50 p-3 text-xs text-red-600 font-bold border border-red-200">
+          <div className="mt-4 rounded-xl border border-[#fb7185]/35 bg-[#F86A7B]/10 p-3 text-xs font-bold text-[#fda4af]">
             {error}
           </div>
         )}
@@ -102,7 +102,7 @@ export function MovementModal({
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           {/* Selector de Tipo */}
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">
+            <label className="mb-1.5 block text-xs font-bold text-slate-300">
               Tipo de Movimiento
             </label>
             <div className="grid grid-cols-2 gap-2">
@@ -111,8 +111,8 @@ export function MovementModal({
                 onClick={() => setType('EGRESO')}
                 className={`py-2 text-xs font-black rounded-xl border transition ${
                   type === 'EGRESO'
-                    ? 'bg-rose-50 border-rose-400 text-rose-700 shadow-sm'
-                    : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100'
+                    ? 'bg-[#F86A7B]/15 border-[#fb7185]/50 text-[#fda4af] shadow-sm'
+                    : 'bg-[#0b1220] border-white/10 text-slate-400 hover:bg-white/5'
                 }`}
               >
                 (-) Gasto / Egreso
@@ -122,8 +122,8 @@ export function MovementModal({
                 onClick={() => setType('INGRESO')}
                 className={`py-2 text-xs font-black rounded-xl border transition ${
                   type === 'INGRESO'
-                    ? 'bg-emerald-50 border-emerald-400 text-emerald-700 shadow-sm'
-                    : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100'
+                    ? 'bg-[#058148]/20 border-[#34d399]/50 text-[#6ee7b7] shadow-sm'
+                    : 'bg-[#0b1220] border-white/10 text-slate-400 hover:bg-white/5'
                 }`}
               >
                 (+) Ingreso Extra
@@ -133,7 +133,7 @@ export function MovementModal({
 
           {/* Selector de Medio (EFEC / QR) */}
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">
+            <label className="mb-1.5 block text-xs font-bold text-slate-300">
               Medio de Pago
             </label>
             <div className="grid grid-cols-2 gap-2">
@@ -142,8 +142,8 @@ export function MovementModal({
                 onClick={() => setMethod('EFECTIVO')}
                 className={`inline-flex items-center justify-center gap-2 py-2 text-xs font-bold rounded-xl border transition ${
                   method === 'EFECTIVO'
-                    ? 'bg-[#086CA2]/10 border-[#086CA2] text-[#086CA2]'
-                    : 'bg-slate-50 border-slate-200 text-slate-500'
+                    ? 'bg-[#0387C0]/20 border-[#38bdf8]/50 text-[#7dd3fc]'
+                    : 'bg-[#0b1220] border-white/10 text-slate-400 hover:bg-white/5'
                 }`}
               >
                 <Banknote className="h-4 w-4" />
@@ -154,8 +154,8 @@ export function MovementModal({
                 onClick={() => setMethod('QR')}
                 className={`inline-flex items-center justify-center gap-2 py-2 text-xs font-bold rounded-xl border transition ${
                   method === 'QR'
-                    ? 'bg-[#086CA2]/10 border-[#086CA2] text-[#086CA2]'
-                    : 'bg-slate-50 border-slate-200 text-slate-500'
+                    ? 'bg-[#0387C0]/20 border-[#38bdf8]/50 text-[#7dd3fc]'
+                    : 'bg-[#0b1220] border-white/10 text-slate-400 hover:bg-white/5'
                 }`}
               >
                 <QrCode className="h-4 w-4" />
@@ -166,11 +166,11 @@ export function MovementModal({
 
           {/* Monto */}
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
+            <label className="mb-1 block text-xs font-bold text-slate-300">
               Monto (Bs.) *
             </label>
             <div className="relative">
-              <span className="absolute left-3.5 top-2.5 text-sm font-bold text-slate-400">
+              <span className="absolute left-3.5 top-2.5 text-sm font-bold text-slate-500">
                 Bs
               </span>
               <input
@@ -181,14 +181,14 @@ export function MovementModal({
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="0.00"
-                className="w-full rounded-xl border border-slate-300 py-2.5 pl-10 pr-3 text-sm font-black text-[#1C2627] focus:border-[#086CA2] focus:outline-none focus:ring-1 focus:ring-[#086CA2]"
+                className="w-full rounded-xl border border-white/10 bg-[#0b1220] py-2.5 pl-10 pr-3 text-sm font-black text-white outline-none placeholder:text-slate-500 focus:border-[#7c5cff] focus:ring-2 focus:ring-[#7c5cff]/25"
               />
             </div>
           </div>
 
           {/* Motivo / Concepto */}
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
+            <label className="mb-1 block text-xs font-bold text-slate-300">
               Concepto / Motivo *
             </label>
             <input
@@ -197,7 +197,7 @@ export function MovementModal({
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="Ej. Compra de azúcar, insumos de limpieza, cambio..."
-              className="w-full rounded-xl border border-slate-300 py-2 px-3 text-xs text-[#1C2627] focus:border-[#086CA2] focus:outline-none focus:ring-1 focus:ring-[#086CA2]"
+              className="w-full rounded-xl border border-white/10 bg-[#0b1220] px-3 py-2 text-xs text-white outline-none placeholder:text-slate-500 focus:border-[#7c5cff] focus:ring-2 focus:ring-[#7c5cff]/25"
             />
           </div>
 
@@ -205,14 +205,14 @@ export function MovementModal({
             <button
               type="button"
               onClick={onClose}
-              className="w-1/2 rounded-xl border border-slate-200 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-100 transition"
+              className="w-1/2 rounded-xl border border-white/10 py-2.5 text-xs font-bold text-slate-300 transition hover:bg-white/5"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-1/2 rounded-xl bg-[#1C2627] py-2.5 text-xs font-black text-white hover:bg-black transition disabled:opacity-50"
+              className="w-1/2 rounded-xl bg-gradient-to-r from-[#C659A2] to-[#7c5cff] py-2.5 text-xs font-black text-white transition hover:brightness-110 disabled:opacity-50"
             >
               {isSubmitting ? 'Guardando...' : 'Registrar'}
             </button>
