@@ -1,4 +1,13 @@
-import { IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import {
+  IsEnum,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 
 export enum CashMovementTypeEnum {
   INGRESO = 'INGRESO',
@@ -18,10 +27,12 @@ export class CreateMovementDto {
 
   @IsNumber()
   @Min(0.01, { message: 'El monto debe ser mayor a 0' })
+  @Max(1000000, { message: 'El monto excede el máximo permitido' })
   amount: number;
 
   @IsString()
   @IsNotEmpty({ message: 'El motivo o concepto es obligatorio' })
+  @MaxLength(200, { message: 'El motivo no puede exceder 200 caracteres' })
   reason: string;
 
   @IsOptional()
@@ -30,4 +41,3 @@ export class CreateMovementDto {
   })
   method?: MovementMethodEnum;
 }
-

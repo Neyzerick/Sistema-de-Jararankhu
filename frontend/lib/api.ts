@@ -5,7 +5,7 @@
  */
 const API_BASE_URL = '/api';
 
-export async function apiFetch<T = any>(
+export async function apiFetch<T = unknown>(
   endpoint: string,
   options: RequestInit = {},
 ): Promise<T> {

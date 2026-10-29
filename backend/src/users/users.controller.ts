@@ -78,13 +78,24 @@ export class UsersController {
     return this.usersService.assignRoles(id, assignRolesDto, currentUserId);
   }
 
+  /** Restablecer contraseña por admin: genera temporal + activa mustChangePassword */
+  @Post(':id/reset-password')
+  @Roles('ADMINISTRADOR')
+  resetPassword(
+    @Param('id') id: string,
+    @CurrentUser('sub') currentUserId: string,
+  ) {
+    return this.usersService.resetAccessByAdmin(id, currentUserId);
+  }
+
+  /** Mantener retrocompatibilidad con resend-activation y reset-access */
   @Post(':id/resend-activation')
   @Roles('ADMINISTRADOR')
   resendActivation(
     @Param('id') id: string,
     @CurrentUser('sub') currentUserId: string,
   ) {
-    return this.usersService.resendActivation(id, currentUserId);
+    return this.usersService.resetAccessByAdmin(id, currentUserId);
   }
 
   @Post(':id/reset-access')
@@ -93,7 +104,7 @@ export class UsersController {
     @Param('id') id: string,
     @CurrentUser('sub') currentUserId: string,
   ) {
-    return this.usersService.resetAccess(id, currentUserId);
+    return this.usersService.resetAccessByAdmin(id, currentUserId);
   }
 
   @Delete(':id')

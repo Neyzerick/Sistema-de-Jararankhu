@@ -1,15 +1,14 @@
 'use client';
 
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import {
   Bell,
   CheckCircle2,
   ChefHat,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   ChevronUp,
   ClipboardList,
+  Clock3,
   Coffee,
   CupSoda,
   IceCreamBowl,
@@ -27,10 +26,9 @@ import {
   Trash2,
   Users,
   X,
-  Zap,
 } from 'lucide-react';
-import { useAuth } from '@/components/auth-provider';
 import { apiFetch } from '@/lib/api';
+import { getErrorMessage } from '@/lib/errors';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // INTERFACES
@@ -40,11 +38,13 @@ interface MenuItemData {
   id: number;
   name: string;
   description?: string;
-  category: string;      // BEBIDA_FRIA | BEBIDA_CALIENTE
-  subcategory?: string;  // COCTEL | SODA | FRAPPE | CAFE | TE | INFUSION
+  category: string;
+  subcategory?: string;
   isComplimentary: boolean;
   isAvailable: boolean;
   displayOrder: number;
+  price?: number | null;
+  imageUrl?: string | null;
 }
 
 interface OrderItemData {
@@ -62,6 +62,8 @@ interface OrderItemData {
 interface OrderData {
   id: string;
   stayId: string;
+  batchNumber: number;
+  sentAt?: string | null;
   status: string;
   notes?: string;
   user: { id: string; username: string };
@@ -76,7 +78,8 @@ interface ActiveGroupData {
   startTime: string;
   status: string;
   attendedBy: { id: string; username: string };
-  order: OrderData | null;
+  order: OrderData | null;       // batch PENDIENTE actual (no enviado)
+  orders: OrderData[];           // todos los batches
   pendingComplimentary: boolean;
 }
 
@@ -87,6 +90,16 @@ interface ActiveGroupData {
 const CATEGORY_LABELS: Record<string, string> = {
   BEBIDA_FRIA: 'Bebidas Frías',
   BEBIDA_CALIENTE: 'Bebidas Calientes',
+  // Adicionales
+  COCTEL_SIN_ALCOHOL: 'Cócteles sin Alcohol',
+  FRAPPE: 'Frappés',
+  LICUADO: 'Licuados',
+  BEBIDA_CALIENTE_ADICIONAL: 'Bebidas Calientes',
+  BEBIDA_EMBOTELLADA: 'Bebidas Embotelladas',
+  SANDWICH: 'Sándwiches',
+  COMIDA_RAPIDA: 'Comida Rápida',
+  SNACK: 'Snacks',
+  SNACK_LIQUIDO: 'Snacks Líquidos',
 };
 
 const CATEGORY_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -117,17 +130,24 @@ const SUBCATEGORY_ORDER: Record<string, number> = {
 };
 
 const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
-  PENDIENTE:      { label: 'Pendiente',       cls: 'bg-[#EBB744]/15 text-[#fcd34d] border border-[#fbbf24]/35' },
-  EN_PREPARACION: { label: 'En preparación',  cls: 'bg-[#0387C0]/15 text-[#7dd3fc] border border-[#38bdf8]/35' },
-  LISTO:          { label: 'Listo',            cls: 'bg-[#058148]/20 text-[#6ee7b7] border border-[#34d399]/35' },
-  ENTREGADO:      { label: 'Entregado',        cls: 'bg-white/8 text-slate-300 border border-white/10' },
-  CANCELADO:      { label: 'Cancelado',        cls: 'bg-[#F86A7B]/15 text-[#fda4af] border border-[#fb7185]/35' },
+  PENDIENTE: { label: 'Pendiente', cls: 'bg-[#EBB744]/15 text-[#fcd34d] border border-[#fbbf24]/35' },
+  EN_PREPARACION: { label: 'En preparación', cls: 'bg-[#0387C0]/15 text-[#7dd3fc] border border-[#38bdf8]/35' },
+  LISTO: { label: 'Listo', cls: 'bg-[#058148]/20 text-[#6ee7b7] border border-[#34d399]/35' },
+  ENTREGADO: { label: 'Entregado', cls: 'bg-white/8 text-slate-300 border border-white/10' },
+  CANCELADO: { label: 'Cancelado', cls: 'bg-[#F86A7B]/15 text-[#fda4af] border border-[#fb7185]/35' },
 };
 
-function formatTime(dateStr: string) {
+function formatStrict24h(dateStr?: string, fallback = '') {
+  if (!dateStr) return fallback;
   try {
-    return new Date(dateStr).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  } catch { return '--:--'; }
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) return fallback || dateStr;
+    const hours = d.getHours().toString().padStart(2, '0');
+    const minutes = d.getMinutes().toString().padStart(2, '0');
+    return `${hours}:${minutes}`;
+  } catch {
+    return fallback || dateStr;
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -135,8 +155,6 @@ function formatTime(dateStr: string) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export default function OrdersPage() {
-  const { user } = useAuth();
-
   // Estado global
   const [groups, setGroups] = useState<ActiveGroupData[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItemData[]>([]);
@@ -153,6 +171,10 @@ export default function OrdersPage() {
   const [menuCategory, setMenuCategory] = useState<'ALL' | 'BEBIDA_FRIA' | 'BEBIDA_CALIENTE'>('ALL');
   const [addingItemId, setAddingItemId] = useState<number | null>(null);
 
+  // Tab del panel de menú: cortesía vs adicionales
+  const [menuTab, setMenuTab] = useState<'cortesia' | 'adicionales'>('cortesia');
+  const [adicionalesSearch, setAdicionalesSearch] = useState('');
+
   // Modal de edición de ítem
   const [editingItem, setEditingItem] = useState<OrderItemData | null>(null);
   const [editForm, setEditForm] = useState({ quantity: 1, variant: '', notes: '' });
@@ -163,45 +185,12 @@ export default function OrdersPage() {
   // Panel visible en móvil: solo 2 secciones ('groups' para Grupos y Pedidos, 'menu' para el Menú)
   const [mobilePane, setMobilePane] = useState<'groups' | 'menu'>('groups');
 
+  // Notificación de pedido listo
+  const [readyAlert, setReadyAlert] = useState<string | null>(null); // stayId del grupo con pedido listo
+  const prevReadyOrdersRef = useRef<Set<string>>(new Set()); // orderId de los ya listos
+
   // ───────────────────────────────────────────────────────────────────────────
   // CARGA DE DATOS
-  // ───────────────────────────────────────────────────────────────────────────
-
-  const loadData = async () => {
-    try {
-      setIsLoading(true);
-      const [groupsData, menuData] = await Promise.all([
-        apiFetch<ActiveGroupData[]>('/orders/active-groups'),
-        apiFetch<MenuItemData[]>('/orders/menu'),
-      ]);
-      setGroups(groupsData);
-      setMenuItems(menuData);
-
-      // Actualizar selectedGroup si sigue activo
-      if (selectedGroup) {
-        const refreshed = groupsData.find((g) => g.id === selectedGroup.id);
-        if (refreshed) {
-          setSelectedGroup(refreshed);
-          if (refreshed.order) setCurrentOrder(refreshed.order);
-        }
-      }
-    } catch (err: any) {
-      setFeedback({ type: 'error', message: err.message || 'Error al cargar datos' });
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => { loadData(); }, []);
-
-  // Auto-refresh cada 15 segundos para ver cambios del cocinero
-  useEffect(() => {
-    const interval = setInterval(loadData, 15000);
-    return () => clearInterval(interval);
-  }, [selectedGroup?.id]);
-
-  // ───────────────────────────────────────────────────────────────────────────
-  // SELECCIÓN Y DESPLIEGUE DE GRUPO → ABRIR PEDIDO
   // ───────────────────────────────────────────────────────────────────────────
 
   const handleSelectGroup = async (group: ActiveGroupData) => {
@@ -212,7 +201,7 @@ export default function OrdersPage() {
       return;
     }
 
-    // Crear / obtener pedido
+    // Crear / obtener el batch PENDIENTE actual
     try {
       setOrderLoading(true);
       const order = await apiFetch<OrderData>(`/orders/stay/${group.id}`, { method: 'POST' });
@@ -221,12 +210,93 @@ export default function OrdersPage() {
       setGroups((prev) =>
         prev.map((g) => (g.id === group.id ? { ...g, order } : g)),
       );
-    } catch (err: any) {
-      setFeedback({ type: 'error', message: err.message || 'Error al abrir pedido' });
+    } catch (err) {
+      setFeedback({ type: 'error', message: getErrorMessage(err, 'Error al abrir pedido') });
     } finally {
       setOrderLoading(false);
     }
   };
+
+  const loadData = async (silent = false) => {
+    try {
+      if (!silent) setIsLoading(true);
+      const [groupsData, menuData] = await Promise.all([
+        apiFetch<ActiveGroupData[]>('/orders/active-groups'),
+        apiFetch<MenuItemData[]>('/orders/menu'),
+      ]);
+      setGroups(groupsData);
+      setMenuItems(menuData);
+
+      // Detectar nuevos pedidos LISTO para notificar al mesero
+      const nowReadyIds = new Set<string>();
+      groupsData.forEach((g) => {
+        (g.orders || []).forEach((o) => {
+          if (o.status === 'LISTO') nowReadyIds.add(o.id);
+        });
+      });
+      const prevReady = prevReadyOrdersRef.current;
+      const newlyReady = [...nowReadyIds].filter((id) => !prevReady.has(id));
+      if (newlyReady.length > 0) {
+        // Sonido de notificación
+        try { new Audio('/sounds/notification.mp3').play().catch(() => {}); } catch {}
+        // Encontrar el grupo de ese pedido para el alerta
+        const alertGroup = groupsData.find((g) =>
+          (g.orders || []).some((o) => newlyReady.includes(o.id)),
+        );
+        if (alertGroup) setReadyAlert(alertGroup.clientName || alertGroup.id);
+      }
+      prevReadyOrdersRef.current = nowReadyIds;
+
+      // Actualizar selectedGroup si sigue activo
+      if (selectedGroup) {
+        const refreshed = groupsData.find((g) => g.id === selectedGroup.id);
+        if (refreshed) {
+          setSelectedGroup(refreshed);
+          if (refreshed.order) setCurrentOrder(refreshed.order);
+          else setCurrentOrder(null);
+        }
+      } else if (typeof window !== 'undefined') {
+        // Si venimos redirigidos desde Caja tras registrar grupo (?stayId=...)
+        const params = new URLSearchParams(window.location.search);
+        const stayIdParam = params.get('stayId');
+        if (stayIdParam) {
+          const target = groupsData.find((g) => g.id === stayIdParam);
+          if (target) {
+            handleSelectGroup(target);
+            setMobilePane('menu');
+          }
+        }
+      }
+    } catch (err) {
+      setFeedback({ type: 'error', message: getErrorMessage(err, 'Error al cargar datos') });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // El refresco se controla manualmente: `loadData` usa el estado actual del
+  // grupo seleccionado y no debe recrearse en cada render.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { loadData(); }, []);
+
+  // Auto-refresh cada 12 segundos para ver cambios del cocinero
+  useEffect(() => {
+    const interval = setInterval(() => loadData(true), 12000);
+    return () => clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedGroup?.id]);
+
+  // Auto-limpiar alerta de pedido listo tras 8 segundos
+  useEffect(() => {
+    if (readyAlert) {
+      const t = setTimeout(() => setReadyAlert(null), 8000);
+      return () => clearTimeout(t);
+    }
+  }, [readyAlert]);
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // SELECCIÓN Y DESPLIEGUE DE GRUPO → ABRIR PEDIDO
+  // ───────────────────────────────────────────────────────────────────────────
 
   // Alternar / desplegar grupo (acordeón)
   const handleToggleGroup = async (group: ActiveGroupData) => {
@@ -263,8 +333,8 @@ export default function OrdersPage() {
         setGroups((prev) =>
           prev.map((g) => (g.id === selectedGroup.id ? { ...g, order: targetOrder } : g)),
         );
-      } catch (err: any) {
-        setFeedback({ type: 'error', message: err.message || 'Error al preparar pedido del grupo' });
+      } catch (err) {
+        setFeedback({ type: 'error', message: getErrorMessage(err, 'Error al preparar pedido del grupo') });
         setOrderLoading(false);
         return;
       } finally {
@@ -287,8 +357,8 @@ export default function OrdersPage() {
       setGroups((prev) =>
         prev.map((g) => (g.id === selectedGroup?.id ? { ...g, order: updated } : g)),
       );
-    } catch (err: any) {
-      setFeedback({ type: 'error', message: err.message || 'Error al agregar ítem' });
+    } catch (err) {
+      setFeedback({ type: 'error', message: getErrorMessage(err, 'Error al agregar ítem') });
     } finally {
       setAddingItemId(null);
     }
@@ -308,8 +378,8 @@ export default function OrdersPage() {
       setGroups((prev) =>
         prev.map((g) => (g.id === selectedGroup?.id ? { ...g, order: updated } : g)),
       );
-    } catch (err: any) {
-      setFeedback({ type: 'error', message: err.message || 'Error al eliminar ítem' });
+    } catch (err) {
+      setFeedback({ type: 'error', message: getErrorMessage(err, 'Error al eliminar ítem') });
     }
   };
 
@@ -345,8 +415,8 @@ export default function OrdersPage() {
         prev.map((g) => (g.id === selectedGroup?.id ? { ...g, order: updated } : g)),
       );
       setEditingItem(null);
-    } catch (err: any) {
-      setFeedback({ type: 'error', message: err.message || 'Error al actualizar ítem' });
+    } catch (err) {
+      setFeedback({ type: 'error', message: getErrorMessage(err, 'Error al actualizar ítem') });
     }
   };
 
@@ -360,13 +430,91 @@ export default function OrdersPage() {
       const updated = await apiFetch<OrderData>(`/orders/${currentOrder.id}/send-to-kitchen`, {
         method: 'POST',
       });
-      setCurrentOrder(updated);
+      // El backend crea automáticamente un nuevo batch vacío tras enviar.
+      // Limpiamos el currentOrder para que el mesero pueda abrir el nuevo batch.
+      setCurrentOrder(null);
       setGroups((prev) =>
-        prev.map((g) => (g.id === selectedGroup?.id ? { ...g, order: updated } : g)),
+        prev.map((g) => (g.id === selectedGroup?.id ? { ...g, order: null } : g)),
       );
-      setFeedback({ type: 'success', message: '¡Pedido enviado a cocina exitosamente!' });
-    } catch (err: any) {
-      setFeedback({ type: 'error', message: err.message || 'Error al enviar a cocina' });
+      setFeedback({ type: 'success', message: `¡Pedido #${updated.batchNumber} enviado a cocina! El sistema abrió un nuevo pedido para el grupo.` });
+      // Recargar grupos para obtener el nuevo batch PENDIENTE
+      setTimeout(() => loadData(), 800);
+    } catch (err) {
+      setFeedback({ type: 'error', message: getErrorMessage(err, 'Error al enviar a cocina') });
+    }
+  };
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CONFIRMAR ENTREGA A LA MESA (CHECK ENTREGADO POR EL MESERO)
+  // ───────────────────────────────────────────────────────────────────────────
+
+  const handleMarkOrderDelivered = async (orderId: string) => {
+    try {
+      const updated = await apiFetch<OrderData>(`/orders/${orderId}/deliver`, {
+        method: 'POST',
+      });
+      setGroups((prev) =>
+        prev.map((g) => {
+          const updatedOrders = (g.orders || []).map((o) => (o.id === orderId ? updated : o));
+          const updatedCurrent = g.order?.id === orderId ? updated : g.order;
+          return {
+            ...g,
+            orders: updatedOrders,
+            order: updatedCurrent,
+          };
+        }),
+      );
+      if (selectedGroup) {
+        const updatedOrders = (selectedGroup.orders || []).map((o) => (o.id === orderId ? updated : o));
+        setSelectedGroup({
+          ...selectedGroup,
+          orders: updatedOrders,
+        });
+      }
+      if (currentOrder?.id === orderId) {
+        setCurrentOrder(updated);
+      }
+      setFeedback({
+        type: 'success',
+        message: '¡Pedido marcado como ENTREGADO a la mesa exitosamente!',
+      });
+      loadData(true);
+    } catch (err) {
+      setFeedback({ type: 'error', message: getErrorMessage(err, 'Error al marcar como entregado') });
+    }
+  };
+
+  const handleDeliverFromList = async (
+    e: React.MouseEvent,
+    orderId: string,
+    groupTime: string,
+  ) => {
+    e.stopPropagation();
+    try {
+      const updated = await apiFetch<OrderData>(`/orders/${orderId}/deliver`, {
+        method: 'POST',
+      });
+      setGroups((prev) =>
+        prev.map((g) => {
+          const updatedOrders = (g.orders || []).map((o) => (o.id === orderId ? updated : o));
+          const updatedCurrent = g.order?.id === orderId ? updated : g.order;
+          return {
+            ...g,
+            orders: updatedOrders,
+            order: updatedCurrent,
+          };
+        }),
+      );
+      if (selectedGroup?.order?.id === orderId) {
+        setCurrentOrder(updated);
+      }
+      setFeedback({
+        type: 'success',
+        message: `¡Pedido del grupo ${groupTime} marcado como ENTREGADO!`,
+      });
+      loadData(true);
+    } catch (err) {
+      setFeedback({ type: 'error', message: getErrorMessage(err, 'Error al marcar como entregado') });
     }
   };
 
@@ -376,6 +524,7 @@ export default function OrdersPage() {
 
   const filteredMenu = useMemo(() => {
     return menuItems.filter((item) => {
+      if (!item.isComplimentary) return false; // Solo cortesía
       if (menuCategory !== 'ALL' && item.category !== menuCategory) return false;
       if (menuSearch.trim()) {
         const q = menuSearch.toLowerCase();
@@ -387,6 +536,31 @@ export default function OrdersPage() {
       return true;
     });
   }, [menuItems, menuSearch, menuCategory]);
+
+  // Adicionales filtrados por búsqueda
+  const filteredAdicionales = useMemo(() => {
+    return menuItems.filter((item) => {
+      if (item.isComplimentary) return false; // Solo adicionales
+      if (adicionalesSearch.trim()) {
+        const q = adicionalesSearch.toLowerCase();
+        return (
+          item.name.toLowerCase().includes(q) ||
+          (item.description || '').toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [menuItems, adicionalesSearch]);
+
+  // Adicionales agrupados por categoría
+  const adicionalesGrouped = useMemo(() => {
+    const byCat: Record<string, MenuItemData[]> = {};
+    for (const item of filteredAdicionales) {
+      if (!byCat[item.category]) byCat[item.category] = [];
+      byCat[item.category].push(item);
+    }
+    return byCat;
+  }, [filteredAdicionales]);
 
   // Agrupado por categoría → subcategoría
   const menuGrouped = useMemo(() => {
@@ -400,7 +574,7 @@ export default function OrdersPage() {
     return byCategory;
   }, [filteredMenu]);
 
-  // Contadores del pedido actual
+  // Contadores del pedido actual en construcción
   const orderStats = useMemo(() => {
     if (!currentOrder) return { total: 0, complimentary: 0, pending: 0 };
     const total = currentOrder.items.reduce((s, i) => s + i.quantity, 0);
@@ -411,8 +585,26 @@ export default function OrdersPage() {
     return { total, complimentary, pending };
   }, [currentOrder]);
 
+  // Total de cortesías YA PEDIDAS en todos los pedidos enviados + las que están en el pedido actual
+  const totalComplimentaryRequested = useMemo(() => {
+    if (!selectedGroup) return 0;
+    // Cortesías en todos los pedidos ya registrados del grupo
+    const fromAllOrders = (selectedGroup.orders || [])
+      .flatMap((o) => o.items)
+      .filter((i) => i.isComplimentary)
+      .reduce((sum, i) => sum + i.quantity, 0);
+
+    // Si currentOrder tiene ítems que aún no están reflejados en selectedGroup.orders
+    const isCurrentInOrders = (selectedGroup.orders || []).some((o) => o.id === currentOrder?.id);
+    const fromCurrentExtra = !isCurrentInOrders && currentOrder
+      ? currentOrder.items.filter((i) => i.isComplimentary).reduce((sum, i) => sum + i.quantity, 0)
+      : 0;
+
+    return fromAllOrders + fromCurrentExtra;
+  }, [selectedGroup, currentOrder]);
+
   const maxComplimentary = selectedGroup?.peopleCount ?? 0;
-  const complimentaryLeft = Math.max(0, maxComplimentary - orderStats.complimentary);
+  const complimentaryLeft = Math.max(0, maxComplimentary - totalComplimentaryRequested);
 
   const filteredGroups = useMemo(() => {
     if (!groupSearch.trim()) return groups;
@@ -429,12 +621,11 @@ export default function OrdersPage() {
   // ─────────────────────────────────────────────────────────────────────────────
 
   const navBtn = (active: boolean) =>
-    `flex-1 rounded-xl py-2 text-[11px] font-black transition ${
-      active ? 'bg-[#086CA2] text-white shadow-sm' : 'bg-white/5 text-slate-400 hover:bg-white/10'
+    `flex-1 rounded-xl py-2 text-[11px] font-black transition ${active ? 'bg-[#086CA2] text-white shadow-sm' : 'bg-white/5 text-slate-400 hover:bg-white/10'
     }`;
 
   return (
-    <div className="flex h-full flex-col gap-3 overflow-hidden lg:flex-row lg:gap-0">
+    <div className="flex h-full flex-col gap-1 overflow-hidden lg:flex-row lg:gap-0">
 
       {/* Navegación por paneles (solo móvil/tableta: 2 secciones) */}
       <div className="flex shrink-0 gap-1.5 rounded-2xl border border-white/8 bg-white/4 p-1.5 lg:hidden">
@@ -458,19 +649,39 @@ export default function OrdersPage() {
       {/* PANEL IZQUIERDO: MENÚ DE BEBIDAS (50% en desktop)      */}
       {/* ====================================================== */}
       <div
-        className={`${
-          mobilePane === 'menu' ? 'flex' : 'hidden'
-        } lg:flex flex-col w-full lg:w-1/2 border-r border-slate-700/40 bg-[#0f172a] min-h-0 overflow-hidden`}
+        className={`${mobilePane === 'menu' ? 'flex' : 'hidden'
+          } lg:flex flex-col w-full lg:w-1/2 border-r border-slate-700/40 bg-[#0f172a] min-h-0 overflow-hidden`}
       >
         {/* Encabezado del Menú */}
-        <div className="px-4 pt-5 pb-3 border-b border-slate-700/30 sm:px-6">
+        <div className="px-4 pt-2 pb-3 border-b border-slate-700/30 sm:px-6">
           <div className="flex items-center justify-between mb-3">
             <h3 className="flex items-center gap-2 text-base font-black text-white">
-              <ClipboardList className="h-4 w-4 text-[#5ec3f5]" /> Menú de Bebidas
+              <ClipboardList className="h-4 w-4 text-[#5ec3f5]" /> Menú
             </h3>
-            <span className="text-xs text-slate-400 font-semibold">
-              {filteredMenu.length} bebida{filteredMenu.length !== 1 ? 's' : ''}
-            </span>
+          </div>
+
+          {/* TABS: Cortesía / Adicionales */}
+          <div className="flex gap-1 mb-3 bg-white/5 p-1 rounded-2xl border border-white/8">
+            <button
+              type="button"
+              onClick={() => setMenuTab('cortesia')}
+              className={`flex-1 rounded-xl py-2 text-xs font-black transition flex items-center justify-center gap-1.5 ${menuTab === 'cortesia'
+                ? 'bg-gradient-to-r from-[#C659A2] to-[#a44190] text-white shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+                }`}
+            >
+              <Coffee className="h-3.5 w-3.5" /> Cortesía
+            </button>
+            <button
+              type="button"
+              onClick={() => setMenuTab('adicionales')}
+              className={`flex-1 rounded-xl py-2 text-xs font-black transition flex items-center justify-center gap-1.5 ${menuTab === 'adicionales'
+                ? 'bg-gradient-to-r from-[#086CA2] to-[#0654a0] text-white shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+                }`}
+            >
+              <Receipt className="h-3.5 w-3.5" /> Adicionales
+            </button>
           </div>
 
           {/* Banner de grupo activo */}
@@ -478,17 +689,18 @@ export default function OrdersPage() {
             <div className="mb-3 flex items-center justify-between gap-2 rounded-xl bg-gradient-to-r from-[#086CA2]/25 to-[#C659A2]/25 border border-[#086CA2]/40 px-3 py-2 text-xs">
               <div className="min-w-0">
                 <p className="font-black text-white truncate">
-                  Agregando a: <span className="text-[#5ec3f5]">{selectedGroup.clientName}</span> ({selectedGroup.peopleCount} pers.)
+                  Agregando a: <span className="text-[#5ec3f5]">{formatStrict24h(selectedGroup.startTime)}</span> ({selectedGroup.peopleCount} pers.)
                 </p>
-                {complimentaryLeft > 0 ? (
+                {menuTab === 'cortesia' && (complimentaryLeft > 0 ? (
                   <p className="text-[11px] text-amber-300 font-bold mt-0.5">
-                    ☕ Tienes {complimentaryLeft} cortesía(s) por asignar
+                    ☕ Tienes {complimentaryLeft} de {maxComplimentary} cortesía(s) por pedir
                   </p>
                 ) : (
-                  <p className="text-[11px] text-emerald-400 font-semibold mt-0.5">
-                    ✓ Todas las cortesías asignadas (puedes agregar adicionales)
+                  <p className="text-[11px] text-emerald-400 font-semibold mt-0.5 flex items-center gap-1">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 inline" />
+                    <span>Todas las cortesías ya fueron pedidas ({maxComplimentary}/{maxComplimentary})</span>
                   </p>
-                )}
+                ))}
               </div>
               <button
                 type="button"
@@ -511,21 +723,71 @@ export default function OrdersPage() {
             </div>
           )}
 
-          {/* Filtros */}
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <div className="flex items-center gap-2 bg-white/5 border border-white/10 rounded-2xl px-3 py-2 flex-1">
+          {/* Buscador — Cortesía */}
+          {menuTab === 'cortesia' && (
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <div className="flex items-center gap-2 bg-white/5 border border-white/10 rounded-2xl px-3 py-2 flex-1">
+                <Search className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                <input
+                  type="text"
+                  placeholder="Buscar bebida de cortesía..."
+                  value={menuSearch}
+                  onChange={(e) => setMenuSearch(e.target.value)}
+                  className="bg-transparent text-xs font-semibold text-slate-200 placeholder-slate-500 focus:outline-none w-full"
+                />
+                {menuSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setMenuSearch('')}
+                    className="shrink-0 rounded-lg p-1 text-slate-500 transition hover:bg-white/5 hover:text-slate-300"
+                    aria-label="Limpiar búsqueda"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {(['ALL', 'BEBIDA_FRIA', 'BEBIDA_CALIENTE'] as const).map((cat) => (
+                  <button
+                    key={cat}
+                    onClick={() => setMenuCategory(cat)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-bold transition ${menuCategory === cat
+                      ? 'bg-[#086CA2] text-white shadow-sm'
+                      : 'bg-white/5 text-slate-400 hover:bg-white/10 hover:text-slate-200'
+                      }`}
+                  >
+                    {cat === 'ALL' ? (
+                      'Todas'
+                    ) : cat === 'BEBIDA_FRIA' ? (
+                      <>
+                        <Snowflake className="h-3.5 w-3.5" /> Frías
+                      </>
+                    ) : (
+                      <>
+                        <Coffee className="h-3.5 w-3.5" /> Calientes
+                      </>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Buscador — Adicionales */}
+          {menuTab === 'adicionales' && (
+            <div className="flex items-center gap-2 bg-white/5 border border-white/10 rounded-2xl px-3 py-2">
               <Search className="h-3.5 w-3.5 shrink-0 text-slate-500" />
               <input
                 type="text"
-                placeholder="Buscar bebida..."
-                value={menuSearch}
-                onChange={(e) => setMenuSearch(e.target.value)}
+                placeholder="Buscar en adicionales..."
+                value={adicionalesSearch}
+                onChange={(e) => setAdicionalesSearch(e.target.value)}
                 className="bg-transparent text-xs font-semibold text-slate-200 placeholder-slate-500 focus:outline-none w-full"
               />
-              {menuSearch && (
+              {adicionalesSearch && (
                 <button
                   type="button"
-                  onClick={() => setMenuSearch('')}
+                  onClick={() => setAdicionalesSearch('')}
                   className="shrink-0 rounded-lg p-1 text-slate-500 transition hover:bg-white/5 hover:text-slate-300"
                   aria-label="Limpiar búsqueda"
                 >
@@ -533,135 +795,252 @@ export default function OrdersPage() {
                 </button>
               )}
             </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              {(['ALL', 'BEBIDA_FRIA', 'BEBIDA_CALIENTE'] as const).map((cat) => (
-                <button
-                  key={cat}
-                  onClick={() => setMenuCategory(cat)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-bold transition ${
-                    menuCategory === cat
-                      ? 'bg-[#086CA2] text-white shadow-sm'
-                      : 'bg-white/5 text-slate-400 hover:bg-white/10 hover:text-slate-200'
-                  }`}
-                >
-                  {cat === 'ALL' ? (
-                    'Todas'
-                  ) : cat === 'BEBIDA_FRIA' ? (
-                    <>
-                      <Snowflake className="h-3.5 w-3.5" /> Frías
-                    </>
-                  ) : (
-                    <>
-                      <Coffee className="h-3.5 w-3.5" /> Calientes
-                    </>
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
+          )}
         </div>
 
         {/* Catálogo de Ítems del Menú */}
         <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5 sm:px-6">
-          {Object.entries(menuGrouped)
-            .sort(([a], [b]) => a.localeCompare(b))
-            .map(([category, subcats]) => (
-              <div key={category}>
-                <h4 className="mb-2.5 flex items-center gap-2 text-sm font-black text-white">
-                  {(() => {
-                    const CategoryIcon = CATEGORY_ICONS[category] ?? GlassWater;
-                    return <CategoryIcon className="h-4 w-4 text-[#5ec3f5]" />;
-                  })()}
-                  <span>{CATEGORY_LABELS[category] || category}</span>
-                </h4>
 
-                {Object.entries(subcats)
-                  .sort(([a], [b]) => (SUBCATEGORY_ORDER[a] ?? 99) - (SUBCATEGORY_ORDER[b] ?? 99))
-                  .map(([subcat, items]) => (
-                    <div key={subcat} className="mb-4">
-                      <p className="mb-2 flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-widest text-slate-400">
-                        {(() => {
-                          const SubIcon = SUBCATEGORY_ICONS[subcat] ?? GlassWater;
-                          return <SubIcon className="h-3.5 w-3.5" />;
-                        })()}
-                        {SUBCATEGORY_LABELS[subcat] || subcat}
-                      </p>
+          {/* ── TAB: CORTESÍA ── */}
+          {menuTab === 'cortesia' && (
+            <>
+              {Object.entries(menuGrouped)
+                .sort(([a], [b]) => a.localeCompare(b))
+                .map(([category, subcats]) => (
+                  <div key={category}>
+                    <h4 className="mb-2.5 flex items-center gap-2 text-sm font-black text-white">
+                      {(() => {
+                        const CategoryIcon = CATEGORY_ICONS[category] ?? GlassWater;
+                        return <CategoryIcon className="h-4 w-4 text-[#5ec3f5]" />;
+                      })()}
+                      <span>{CATEGORY_LABELS[category] || category}</span>
+                    </h4>
 
-                      {/* Cuadrícula: 1 columna en celular, máximo 3 en computadora */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-2">
-                        {items.map((item) => {
-                          const isAdding = addingItemId === item.id;
-                          const countInOrder = currentOrder?.items
-                            .filter((oi) => oi.menuItemId === item.id)
-                            .reduce((s, oi) => s + oi.quantity, 0) ?? 0;
+                    {Object.entries(subcats)
+                      .sort(([a], [b]) => (SUBCATEGORY_ORDER[a] ?? 99) - (SUBCATEGORY_ORDER[b] ?? 99))
+                      .map(([subcat, items]) => (
+                        <div key={subcat} className="mb-4">
+                          <p className="mb-2 flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-widest text-slate-400">
+                            {(() => {
+                              const SubIcon = SUBCATEGORY_ICONS[subcat] ?? GlassWater;
+                              return <SubIcon className="h-3.5 w-3.5" />;
+                            })()}
+                            {SUBCATEGORY_LABELS[subcat] || subcat}
+                          </p>
 
-                          return (
-                            <div
-                              key={item.id}
-                              className="flex flex-col justify-between rounded-2xl border border-white/8 bg-white/4 p-2.5 hover:border-white/15 hover:bg-white/7 transition group shadow-sm"
-                            >
-                              {/* Nombre + descripción + badge */}
-                              <div className="mb-2">
-                                <div className="flex items-start justify-between gap-1">
-                                  <p className="text-xs font-black text-white leading-snug line-clamp-1" title={item.name}>
-                                    {item.name}
-                                  </p>
-                                  {countInOrder > 0 && (
-                                    <span className="shrink-0 text-[10px] font-black px-1.5 py-0.5 rounded-full bg-[#086CA2]/30 text-[#5ec3f5] border border-[#086CA2]/40">
-                                      ×{countInOrder}
-                                    </span>
+                          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-2">
+                            {items.map((item) => {
+                              const isAdding = addingItemId === item.id;
+                              const countInOrder = currentOrder?.items
+                                .filter((oi) => oi.menuItemId === item.id)
+                                .reduce((s, oi) => s + oi.quantity, 0) ?? 0;
+
+                              return (
+                                <div
+                                  key={item.id}
+                                  className="flex flex-col justify-between rounded-2xl border border-white/8 bg-white/4 overflow-hidden hover:border-white/15 hover:bg-white/7 transition group shadow-sm"
+                                >
+                                  {/* Imagen si existe */}
+                                  {item.imageUrl && (
+                                    <div className="relative w-full aspect-[16/9] bg-[#0b1220] overflow-hidden">
+                                      {/* Las URL de imagen vienen de la base de datos: no se pueden
+                                          predeclarar en next.config, por eso se usa <img>. */}
+                                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                                      <img
+                                        src={item.imageUrl}
+                                        alt={item.name}
+                                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                        loading="lazy"
+                                        onError={(e) => {
+                                          (e.target as HTMLElement).style.display = 'none';
+                                        }}
+                                      />
+                                      {countInOrder > 0 && (
+                                        <span className="absolute top-1.5 right-1.5 text-[10px] font-black px-1.5 py-0.5 rounded-full bg-[#C659A2] text-white shadow">
+                                          ×{countInOrder}
+                                        </span>
+                                      )}
+                                    </div>
                                   )}
+
+                                  <div className="p-2.5 flex flex-col flex-1 justify-between gap-2">
+                                    <div>
+                                      <div className="flex items-start justify-between gap-1">
+                                        <p className="text-xs font-black text-white leading-snug line-clamp-1" title={item.name}>
+                                          {item.name}
+                                        </p>
+                                        {!item.imageUrl && countInOrder > 0 && (
+                                          <span className="shrink-0 text-[10px] font-black px-1.5 py-0.5 rounded-full bg-[#C659A2]/30 text-[#e87fd0] border border-[#C659A2]/40">
+                                            ×{countInOrder}
+                                          </span>
+                                        )}
+                                      </div>
+                                      {item.description && (
+                                        <p className="text-[10px] text-slate-400 mt-0.5 leading-snug line-clamp-2" title={item.description}>
+                                          {item.description}
+                                        </p>
+                                      )}
+                                    </div>
+
+                                    {/* Botón de cortesía */}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleAddItem(item, true)}
+                                      disabled={isAdding || (!!selectedGroup && complimentaryLeft === 0)}
+                                      className={`flex w-full items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-bold transition active:scale-95 disabled:cursor-not-allowed ${
+                                        selectedGroup && complimentaryLeft === 0
+                                          ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400 opacity-60'
+                                          : 'border-[#C659A2]/30 bg-[#C659A2]/20 text-[#e87fd0] hover:bg-[#C659A2]/35'
+                                      }`}
+                                      title={
+                                        !selectedGroup
+                                          ? 'Selecciona un grupo primero'
+                                          : complimentaryLeft === 0
+                                            ? 'Todas las cortesías ya fueron pedidas'
+                                            : `Agregar como cortesía (${complimentaryLeft} disponibles)`
+                                      }
+                                    >
+                                      {selectedGroup && complimentaryLeft === 0 ? (
+                                        <>
+                                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                                          <span>Cortesías ya pedidas</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Coffee className="h-3.5 w-3.5" />
+                                          <span>
+                                            Agregar Cortesía{selectedGroup ? ` (${complimentaryLeft})` : ''}
+                                          </span>
+                                        </>
+                                      )}
+                                    </button>
+                                  </div>
                                 </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                ))}
+
+              {filteredMenu.length === 0 && (
+                <div className="text-center py-12 text-xs text-slate-500">
+                  No se encontraron bebidas de cortesía con ese filtro.
+                </div>
+              )}
+            </>
+          )}
+
+          {/* ── TAB: ADICIONALES ── */}
+          {menuTab === 'adicionales' && (
+            <>
+              {Object.entries(adicionalesGrouped)
+                .sort(([a], [b]) => {
+                  const ORDER: Record<string, number> = {
+                    COCTEL_SIN_ALCOHOL: 1, FRAPPE: 2, LICUADO: 3,
+                    BEBIDA_CALIENTE_ADICIONAL: 4, BEBIDA_EMBOTELLADA: 5,
+                    SANDWICH: 6, COMIDA_RAPIDA: 7, SNACK: 8, SNACK_LIQUIDO: 9,
+                  };
+                  return (ORDER[a] ?? 99) - (ORDER[b] ?? 99);
+                })
+                .map(([category, items]) => (
+                  <div key={category}>
+                    <h4 className="mb-3 flex items-center gap-2 text-sm font-black text-white border-b border-white/8 pb-2">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#5ec3f5]" />
+                      {CATEGORY_LABELS[category] || category}
+                      <span className="ml-auto text-[11px] font-semibold text-slate-500">{items.length} ítem{items.length !== 1 ? 's' : ''}</span>
+                    </h4>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-2 xl:grid-cols-3 gap-3 mb-6">
+                      {items.map((item) => {
+                        const isAdding = addingItemId === item.id;
+                        const countInOrder = currentOrder?.items
+                          .filter((oi) => oi.menuItemId === item.id)
+                          .reduce((s, oi) => s + oi.quantity, 0) ?? 0;
+
+                        return (
+                          <div
+                            key={item.id}
+                            className="flex flex-col rounded-2xl border border-white/10 bg-white/4 overflow-hidden hover:border-white/20 hover:bg-white/7 transition shadow-sm group"
+                          >
+                            {/* Imagen del producto */}
+                            <div className="relative w-full aspect-[4/3] bg-[#0b1220] overflow-hidden">
+                              {item.imageUrl ? (
+                                // URL dinámica desde la base de datos; se mantiene <img> a propósito.
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={item.imageUrl}
+                                  alt={item.name}
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                  loading="lazy"
+                                  onError={(e) => {
+                                    (e.target as HTMLImageElement).style.display = 'none';
+                                    (e.target as HTMLImageElement).parentElement!.classList.add('flex', 'items-center', 'justify-center');
+                                  }}
+                                />
+                              ) : (
+                                <div className="flex h-full items-center justify-center text-slate-600">
+                                  <GlassWater className="h-10 w-10 opacity-40" />
+                                </div>
+                              )}
+                              {/* Badge de cantidad en el pedido */}
+                              {countInOrder > 0 && (
+                                <span className="absolute top-2 right-2 text-[11px] font-black px-2 py-0.5 rounded-full bg-[#086CA2] text-white shadow-lg">
+                                  ×{countInOrder}
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Info del producto */}
+                            <div className="flex flex-col flex-1 p-3 gap-2">
+                              <div className="flex-1">
+                                <p className="text-xs font-black text-white leading-snug line-clamp-2" title={item.name}>
+                                  {item.name}
+                                </p>
                                 {item.description && (
-                                  <p className="text-[10px] text-slate-400 mt-0.5 leading-snug line-clamp-2" title={item.description}>
+                                  <p className="text-[10px] text-slate-400 mt-0.5 leading-snug line-clamp-2">
                                     {item.description}
                                   </p>
                                 )}
                               </div>
 
-                              {/* Botones solo con ícono: Café para cortesía, + para adicional */}
-                              <div className="flex gap-1.5 mt-auto pt-1">
-                                <button
-                                  type="button"
-                                  onClick={() => handleAddItem(item, true)}
-                                  disabled={isAdding || (!!selectedGroup && complimentaryLeft === 0)}
-                                  className="flex flex-1 items-center justify-center rounded-xl border border-[#C659A2]/30 bg-[#C659A2]/20 py-2 text-[#e87fd0] transition hover:bg-[#C659A2]/35 active:scale-95 disabled:cursor-not-allowed disabled:opacity-30"
-                                  title={
-                                    !selectedGroup
-                                      ? 'Selecciona un grupo primero'
-                                      : complimentaryLeft === 0
-                                      ? 'Todas las cortesías ya asignadas'
-                                      : 'Agregar como cortesía'
-                                  }
-                                  aria-label="Agregar como cortesía"
-                                >
-                                  <Coffee className="h-4 w-4" />
-                                </button>
+                              {/* Precio + botón agregar */}
+                              <div className="flex items-center justify-between gap-2 mt-auto pt-2 border-t border-white/5">
+                                <span className="text-sm font-black text-[#5ec3f5]">
+                                  Bs. {typeof item.price === 'number' ? item.price.toFixed(2) : (item.price ?? '—')}
+                                </span>
                                 <button
                                   type="button"
                                   onClick={() => handleAddItem(item, false)}
                                   disabled={isAdding}
-                                  className="flex flex-1 items-center justify-center rounded-xl border border-white/10 bg-white/8 py-2 text-slate-300 transition hover:bg-white/15 hover:text-white active:scale-95 disabled:cursor-not-allowed disabled:opacity-30"
-                                  title={!selectedGroup ? 'Selecciona un grupo primero' : 'Agregar como pedido adicional'}
-                                  aria-label="Agregar como pedido adicional"
+                                  className="flex items-center gap-1 rounded-xl bg-gradient-to-r from-[#086CA2] to-[#0a5d9b] px-3 py-1.5 text-xs font-black text-white shadow transition hover:opacity-90 active:scale-95 disabled:cursor-not-allowed disabled:opacity-30"
+                                  title={!selectedGroup ? 'Selecciona un grupo primero' : 'Agregar al pedido'}
                                 >
-                                  <Plus className="h-4 w-4" />
+                                  {isAdding ? (
+                                    <span className="animate-spin">↻</span>
+                                  ) : (
+                                    <Plus className="h-3.5 w-3.5" />
+                                  )}
                                 </button>
                               </div>
                             </div>
-                          );
-                        })}
-                      </div>
+                          </div>
+                        );
+                      })}
                     </div>
-                  ))}
-              </div>
-            ))}
+                  </div>
+                ))}
 
-          {filteredMenu.length === 0 && (
-            <div className="text-center py-12 text-xs text-slate-500">
-              No se encontraron bebidas con ese filtro.
-            </div>
+              {filteredAdicionales.length === 0 && (
+                <div className="text-center py-12 space-y-2">
+                  <GlassWater className="mx-auto h-8 w-8 text-slate-600" />
+                  <p className="text-xs text-slate-400 font-bold">
+                    {adicionalesSearch ? 'Sin resultados para esa búsqueda.' : 'No hay adicionales disponibles.'}
+                  </p>
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -670,19 +1049,18 @@ export default function OrdersPage() {
       {/* PANEL DERECHO: GRUPOS Y PEDIDOS (50% en desktop)       */}
       {/* ====================================================== */}
       <div
-        className={`${
-          mobilePane === 'groups' ? 'flex' : 'hidden'
-        } lg:flex flex-col w-full lg:w-1/2 bg-[#0d1528] min-h-0 overflow-hidden`}
+        className={`${mobilePane === 'groups' ? 'flex' : 'hidden'
+          } lg:flex flex-col w-full lg:w-1/2 bg-[#0d1528] min-h-0 overflow-hidden`}
       >
         {/* Encabezado */}
-        <div className="px-5 pt-5 pb-3 border-b border-slate-700/40">
+        <div className="px-5 pt-1 pb-3 border-b border-slate-700/40">
           <div className="flex items-center justify-between mb-1">
             <h1 className="text-base font-black text-white tracking-tight flex items-center gap-2">
               <Receipt className="h-4 w-4 text-[#5ec3f5]" /> Consumos y Pedidos
             </h1>
             <button
               type="button"
-              onClick={loadData}
+              onClick={() => loadData()}
               className="rounded-lg p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
               title="Actualizar grupos"
               aria-label="Actualizar grupos"
@@ -694,6 +1072,29 @@ export default function OrdersPage() {
             {groups.length} grupo{groups.length !== 1 ? 's' : ''} activo{groups.length !== 1 ? 's' : ''}
           </p>
         </div>
+
+        {/* Alerta flotante cuando el chef preparó pedidos */}
+        {readyAlert && (
+          <div className="mx-4 mt-3 flex items-center justify-between rounded-2xl border border-emerald-500/60 bg-gradient-to-r from-emerald-950/90 to-teal-950/90 p-3 text-xs font-bold text-emerald-200 shadow-[0_0_25px_rgba(16,185,129,0.35)] animate-pulse">
+            <div className="flex items-center gap-2.5">
+              <Bell className="h-5 w-5 text-emerald-400 animate-bounce shrink-0" />
+              <div>
+                <p className="text-xs font-black text-white">¡NUEVO PEDIDO PREPARADO!</p>
+                <p className="text-[11px] text-emerald-300">
+                  El chef terminó un pedido para <span className="font-black underline">{readyAlert}</span>. ¡Listo para entregar!
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setReadyAlert(null)}
+              className="ml-2 rounded-lg p-1 text-emerald-400 hover:bg-white/10"
+              aria-label="Cerrar notificación"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
 
         {/* Búsqueda de grupos */}
         <div className="px-4 pt-3 pb-2">
@@ -712,11 +1113,10 @@ export default function OrdersPage() {
         {/* Feedback Banner */}
         {feedback && (
           <div
-            className={`mx-4 mb-2 flex items-center justify-between px-3 py-2 rounded-2xl text-xs font-bold ${
-              feedback.type === 'success'
-                ? 'bg-emerald-900/60 text-emerald-300 border border-emerald-700/40'
-                : 'bg-rose-900/60 text-rose-300 border border-rose-700/40'
-            }`}
+            className={`mx-4 mb-2 flex items-center justify-between px-3 py-2 rounded-2xl text-xs font-bold ${feedback.type === 'success'
+              ? 'bg-emerald-900/60 text-emerald-300 border border-emerald-700/40'
+              : 'bg-rose-900/60 text-rose-300 border border-rose-700/40'
+              }`}
           >
             <span className="truncate">{feedback.message}</span>
             <button
@@ -745,12 +1145,25 @@ export default function OrdersPage() {
           ) : (
             filteredGroups.map((group) => {
               const isExpanded = selectedGroup?.id === group.id;
-              const hasOrder = !!group.order;
-              const itemCount = group.order?.items.reduce((s, i) => s + i.quantity, 0) ?? 0;
-              const sentToKitchen = group.order?.status === 'EN_PREPARACION' || group.order?.status === 'LISTO';
 
               // ── Caso 1: GRUPO DESPLEGADO CON SU COMANDA / PEDIDO ──
               if (isExpanded) {
+                // Todos los batches enviados (ya con sentAt) del grupo actual
+                const sentBatches = (selectedGroup?.orders || [])
+                  .filter((o) => o.sentAt)
+                  .sort((a, b) => a.batchNumber - b.batchNumber);
+
+                // Batches con ítems LISTO (para el botón de entregar)
+                const readyBatches = sentBatches.filter((o) =>
+                  o.status === 'LISTO' ||
+                  o.items.some((i) => i.status === 'LISTO'),
+                );
+                const hasReadyItems = readyBatches.length > 0;
+
+                // Batches entregados (colapsables)
+                const deliveredBatches = sentBatches.filter((o) => o.status === 'ENTREGADO');
+                const activeBatches = sentBatches.filter((o) => o.status !== 'ENTREGADO');
+
                 return (
                   <div
                     key={group.id}
@@ -760,14 +1173,14 @@ export default function OrdersPage() {
                     <div className="p-3.5 border-b border-slate-700/50 flex items-center justify-between gap-2 bg-white/5">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <h3 className="text-base font-black text-white truncate">{group.clientName}</h3>
-                          <span className="text-xs text-slate-300 font-semibold inline-flex items-center gap-1 bg-white/10 px-2 py-0.5 rounded-full">
+                          <Clock3 className="h-5 w-5 text-[#38bdf8] shrink-0" />
+                          <h3 className="text-2xl font-black text-white tracking-tight">
+                            {formatStrict24h(group.startTime, group.clientName)}
+                          </h3>
+                          <span className="text-xs text-slate-300 font-semibold inline-flex items-center gap-1 bg-white/10 px-2.5 py-0.5 rounded-full">
                             <Users className="h-3 w-3" /> {group.peopleCount} pers.
                           </span>
                         </div>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          Entrada: {formatTime(group.startTime)} · Atiende: @{group.attendedBy.username}
-                        </p>
                       </div>
 
                       <button
@@ -781,7 +1194,22 @@ export default function OrdersPage() {
                       </button>
                     </div>
 
-                    {/* Contenido del Pedido */}
+                    {/* ── Alerta PEDIDO LISTO ── */}
+                    {hasReadyItems && (
+                      <div className="mx-3.5 mt-3.5 flex items-center justify-between rounded-2xl border border-emerald-500/50 bg-emerald-500/15 p-3 text-xs font-bold text-emerald-200 shadow-[0_0_20px_rgba(16,185,129,0.2)] animate-pulse">
+                        <div className="flex items-center gap-2">
+                          <Bell className="h-5 w-5 text-emerald-400 animate-bounce shrink-0" />
+                          <div>
+                            <p className="text-sm font-black text-white">¡PEDIDO LISTO EN COCINA!</p>
+                            <p className="text-[11px] text-emerald-300">
+                              {readyBatches.length} pedido(s) preparado(s). Recoge y entrega a la mesa.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Contenido */}
                     <div className="p-3.5 space-y-3">
                       {/* Badge de cortesías */}
                       {complimentaryLeft > 0 ? (
@@ -789,10 +1217,10 @@ export default function OrdersPage() {
                           <Coffee className="h-4 w-4 text-amber-400 shrink-0" />
                           <div>
                             <p className="text-xs font-black text-amber-300">
-                              {complimentaryLeft} bebida{complimentaryLeft !== 1 ? 's' : ''} de cortesía pendiente{complimentaryLeft !== 1 ? 's' : ''}
+                              {complimentaryLeft} bebida{complimentaryLeft !== 1 ? 's' : ''} de cortesía pendiente{complimentaryLeft !== 1 ? 's' : ''} por pedir
                             </p>
                             <p className="text-[10px] text-amber-500 font-semibold">
-                              {orderStats.complimentary} de {maxComplimentary} asignadas
+                              {totalComplimentaryRequested} de {maxComplimentary} pedidas
                             </p>
                           </div>
                         </div>
@@ -800,87 +1228,184 @@ export default function OrdersPage() {
                         <div className="flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-3 py-1.5">
                           <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
                           <p className="text-xs font-black text-emerald-300">
-                            Todas las cortesías asignadas ({maxComplimentary}/{maxComplimentary})
+                            Todas las cortesías pedidas ({maxComplimentary}/{maxComplimentary})
                           </p>
                         </div>
                       )}
 
-                      {/* Estado del pedido */}
-                      {currentOrder && (
-                        <div className="flex items-center justify-between text-xs">
-                          <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${STATUS_BADGE[currentOrder.status]?.cls || ''}`}>
-                            {STATUS_BADGE[currentOrder.status]?.label || currentOrder.status}
-                          </span>
-                          <span className="text-[11px] text-slate-400 font-semibold">
-                            Comanda por: @{currentOrder.user.username}
-                          </span>
-                        </div>
-                      )}
-
-                      {/* Lista de ítems */}
-                      {orderLoading ? (
-                        <div className="text-center py-6 text-xs text-slate-400">Cargando pedido...</div>
-                      ) : !currentOrder || currentOrder.items.length === 0 ? (
-                        <div className="text-center py-6 space-y-2 rounded-xl bg-white/3 border border-white/5 p-4">
-                          <GlassWater className="mx-auto h-7 w-7 text-slate-500" />
-                          <p className="text-xs text-slate-300 font-bold">El pedido está vacío</p>
-                          <p className="text-[11px] text-slate-400">
-                            Selecciona bebidas en el Menú (a la izquierda) para agregarlas.
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => setMobilePane('menu')}
-                            className="lg:hidden mt-2 inline-flex items-center gap-1 rounded-xl bg-[#086CA2] px-3 py-1.5 text-xs font-black text-white shadow"
+                      {/* ── PEDIDOS ACTIVOS (EN_PREPARACION / LISTO) ── */}
+                      {activeBatches.map((batch) => {
+                        const batchReadyItems = batch.items.filter((i) => i.status === 'LISTO');
+                        const batchCooking = batch.items.filter((i) => i.status === 'EN_PREPARACION');
+                        const isReady = batch.status === 'LISTO' || (batchReadyItems.length > 0 && batchCooking.length === 0);
+                        return (
+                          <div
+                            key={batch.id}
+                            className={`rounded-xl border p-3 space-y-2 ${
+                              isReady
+                                ? 'border-emerald-500/40 bg-emerald-500/8'
+                                : 'border-sky-500/25 bg-sky-500/5'
+                            }`}
                           >
-                            Ir al Menú de Bebidas →
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="space-y-3">
-                          {/* Cortesías */}
-                          {currentOrder.items.filter((i) => i.isComplimentary).length > 0 && (
-                            <div>
-                              <span className="mb-1.5 flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-widest text-[#C659A2]">
-                                <Coffee className="h-3 w-3" /> Bebidas de Cortesía
-                              </span>
-                              {currentOrder.items
-                                .filter((i) => i.isComplimentary)
-                                .map((item) => (
-                                  <OrderItemCard
-                                    key={item.id}
-                                    item={item}
-                                    onEdit={() => handleOpenEdit(item)}
-                                    onRemove={() => handleRemoveItem(item.id)}
-                                  />
-                                ))}
+                            {/* Header del pedido */}
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+                                  isReady
+                                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                    : 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
+                                }`}>
+                                  Pedido #{batch.batchNumber}
+                                </span>
+                                <span className={`text-[10px] font-bold ${
+                                  isReady ? 'text-emerald-300' : 'text-sky-400'
+                                }`}>
+                                  {isReady ? '✓ Preparado' : `En cocina (${batchCooking.length} en prep.)`}
+                                </span>
+                              </div>
+                              {/* Botón entregar este pedido */}
+                              {isReady && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleMarkOrderDelivered(batch.id)}
+                                  className="flex items-center gap-1 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 px-3 py-1.5 text-[11px] font-black text-white shadow transition hover:brightness-110 active:scale-95"
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5" /> Entregar
+                                </button>
+                              )}
                             </div>
-                          )}
 
-                          {/* Adicionales */}
-                          {currentOrder.items.filter((i) => !i.isComplimentary).length > 0 && (
-                            <div>
-                              <p className="mb-1.5 flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-widest text-slate-400">
-                                <ClipboardList className="h-3 w-3" /> Pedidos Adicionales
-                              </p>
-                              {currentOrder.items
-                                .filter((i) => !i.isComplimentary)
-                                .map((item) => (
-                                  <OrderItemCard
-                                    key={item.id}
-                                    item={item}
-                                    onEdit={() => handleOpenEdit(item)}
-                                    onRemove={() => handleRemoveItem(item.id)}
-                                  />
-                                ))}
+                            {/* Ítems del pedido (compactos) */}
+                            <div className="space-y-1">
+                              {batch.items.filter((i) => i.isComplimentary).length > 0 && (
+                                <div>
+                                  <p className="text-[9px] font-extrabold uppercase tracking-widest text-pink-400 mb-1 flex items-center gap-1">
+                                    <Coffee className="h-2.5 w-2.5" /> Cortesías
+                                  </p>
+                                  {batch.items.filter((i) => i.isComplimentary).map((item) => (
+                                    <BatchItemRow key={item.id} item={item} />
+                                  ))}
+                                </div>
+                              )}
+                              {batch.items.filter((i) => !i.isComplimentary).length > 0 && (
+                                <div>
+                                  <p className="text-[9px] font-extrabold uppercase tracking-widest text-sky-400 mb-1 flex items-center gap-1 mt-1.5">
+                                    <ClipboardList className="h-2.5 w-2.5" /> Adicionales
+                                  </p>
+                                  {batch.items.filter((i) => !i.isComplimentary).map((item) => (
+                                    <BatchItemRow key={item.id} item={item} />
+                                  ))}
+                                </div>
+                              )}
                             </div>
-                          )}
-                        </div>
+                          </div>
+                        );
+                      })}
+
+                      {/* ── PEDIDOS ENTREGADOS (colapsados) ── */}
+                      {deliveredBatches.length > 0 && (
+                        <details className="group">
+                          <summary className="cursor-pointer list-none flex items-center gap-2 text-[11px] font-bold text-slate-500 hover:text-slate-300 transition py-1">
+                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                            {deliveredBatches.length} pedido{deliveredBatches.length !== 1 ? 's' : ''} entregado{deliveredBatches.length !== 1 ? 's' : ''}
+                            <span className="ml-auto text-[9px] text-slate-600 group-open:hidden">▼ ver</span>
+                            <span className="ml-auto text-[9px] text-slate-600 hidden group-open:inline">▲ ocultar</span>
+                          </summary>
+                          <div className="mt-1 space-y-1.5 pl-2">
+                            {deliveredBatches.map((batch) => (
+                              <div key={batch.id} className="rounded-lg border border-white/5 bg-white/2 px-3 py-2 opacity-60">
+                                <p className="text-[10px] font-bold text-slate-400">
+                                  Pedido #{batch.batchNumber} — {batch.items.length} ítem(s) · ✓ Entregado
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        </details>
                       )}
+
+                      {/* ── PEDIDO ACTUAL (PENDIENTE / en construcción) ── */}
+                      <div className="pt-1 border-t border-slate-700/30">
+                        <p className="text-[10px] font-extrabold uppercase tracking-widest text-slate-500 mb-2">
+                          Nuevo pedido
+                        </p>
+
+                        {/* Estado del pedido actual */}
+                        {currentOrder && currentOrder.items.length > 0 && (
+                          <div className="flex items-center justify-between text-xs mb-2">
+                            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${STATUS_BADGE[currentOrder.status]?.cls || ''}`}>
+                              {STATUS_BADGE[currentOrder.status]?.label || currentOrder.status}
+                            </span>
+                            <span className="text-[11px] text-slate-400 font-semibold">
+                              Comanda por: @{currentOrder.user.username}
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Lista de ítems */}
+                        {orderLoading ? (
+                          <div className="text-center py-6 text-xs text-slate-400">Cargando pedido...</div>
+                        ) : !currentOrder || currentOrder.items.length === 0 ? (
+                          <div className="text-center py-6 space-y-2 rounded-xl bg-white/3 border border-white/5 p-4">
+                            <GlassWater className="mx-auto h-7 w-7 text-slate-500" />
+                            <p className="text-xs text-slate-300 font-bold">El pedido está vacío</p>
+                            <p className="text-[11px] text-slate-400">
+                              Selecciona bebidas en el Menú para agregarlas.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setMobilePane('menu')}
+                              className="lg:hidden mt-2 inline-flex items-center gap-1 rounded-xl bg-[#086CA2] px-3 py-1.5 text-xs font-black text-white shadow"
+                            >
+                              Ir al Menú de Bebidas →
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="space-y-3">
+                            {/* Cortesías */}
+                            {currentOrder.items.filter((i) => i.isComplimentary).length > 0 && (
+                              <div>
+                                <span className="mb-1.5 flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-widest text-[#C659A2]">
+                                  <Coffee className="h-3 w-3" /> Bebidas de Cortesía
+                                </span>
+                                {currentOrder.items
+                                  .filter((i) => i.isComplimentary)
+                                  .map((item) => (
+                                    <OrderItemCard
+                                      key={item.id}
+                                      item={item}
+                                      onEdit={() => handleOpenEdit(item)}
+                                      onRemove={() => handleRemoveItem(item.id)}
+                                    />
+                                  ))}
+                              </div>
+                            )}
+
+                            {/* Adicionales */}
+                            {currentOrder.items.filter((i) => !i.isComplimentary).length > 0 && (
+                              <div>
+                                <p className="mb-1.5 flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-widest text-slate-400">
+                                  <ClipboardList className="h-3 w-3" /> Pedidos Adicionales
+                                </p>
+                                {currentOrder.items
+                                  .filter((i) => !i.isComplimentary)
+                                  .map((item) => (
+                                    <OrderItemCard
+                                      key={item.id}
+                                      item={item}
+                                      onEdit={() => handleOpenEdit(item)}
+                                      onRemove={() => handleRemoveItem(item.id)}
+                                    />
+                                  ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
 
                       {/* Resumen y botón Enviar a Cocina */}
                       <div className="pt-2 border-t border-slate-700/50 space-y-2">
                         <div className="flex items-center justify-between text-xs text-slate-400">
-                          <span>Total de ítems: <strong className="text-white">{orderStats.total}</strong></span>
+                          <span>Total ítems nuevos: <strong className="text-white">{orderStats.total}</strong></span>
                           <span>Pendientes: <strong className="text-amber-400">{orderStats.pending}</strong></span>
                         </div>
 
@@ -892,24 +1417,18 @@ export default function OrdersPage() {
                           >
                             + Agregar más bebidas
                           </button>
+
                           <button
                             onClick={handleSendToKitchen}
-                            disabled={!currentOrder || currentOrder.items.length === 0 || currentOrder.status === 'EN_PREPARACION' || currentOrder.status === 'LISTO'}
+                            disabled={
+                              !currentOrder ||
+                              currentOrder.items.length === 0 ||
+                              orderStats.pending === 0
+                            }
                             className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#086CA2] via-[#C659A2] to-[#F86A7B] py-2.5 text-xs font-black text-white shadow-lg transition active:scale-95 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
                           >
-                            {currentOrder?.status === 'EN_PREPARACION' ? (
-                              <>
-                                <ChefHat className="h-4 w-4" /> Enviado a Cocina
-                              </>
-                            ) : currentOrder?.status === 'LISTO' ? (
-                              <>
-                                <CheckCircle2 className="h-4 w-4" /> Pedido Listo
-                              </>
-                            ) : (
-                              <>
-                                <Bell className="h-4 w-4" /> Enviar a Cocina
-                              </>
-                            )}
+                            <Bell className="h-4 w-4" />
+                            Enviar a Cocina{orderStats.pending > 0 ? ` (${orderStats.pending} nuevas)` : ''}
                           </button>
                         </div>
                       </div>
@@ -919,57 +1438,95 @@ export default function OrdersPage() {
               }
 
               // ── Caso 2: GRUPO CONTRAÍDO / COLAPSADO (fila estándar) ──
+              const allGroupOrders = group.orders || [];
+              const readyBatch = allGroupOrders.find(
+                (o) => o.status === 'LISTO' || o.items.some((i) => i.status === 'LISTO'),
+              );
+              const isOrderReady = !!readyBatch;
+              const hasCooking = allGroupOrders.some((o) => o.status === 'EN_PREPARACION');
+              const hasDelivered = allGroupOrders.some((o) => o.status === 'ENTREGADO');
+              const totalItemCount = allGroupOrders
+                .flatMap((o) => o.items)
+                .reduce((s, i) => s + i.quantity, 0);
+              const groupTime = formatStrict24h(group.startTime, group.clientName);
+
               return (
                 <div
                   key={group.id}
-                  className="w-full text-left p-3.5 rounded-2xl border border-white/8 bg-white/4 hover:bg-white/7 hover:border-white/15 transition"
+                  onClick={() => handleToggleGroup(group)}
+                  className={`w-full text-left p-3.5 rounded-2xl border transition cursor-pointer ${isOrderReady
+                    ? 'border-emerald-500/80 bg-emerald-500/10 shadow-[0_0_20px_rgba(16,185,129,0.25)] ring-1 ring-emerald-500/40'
+                    : 'border-white/8 bg-white/4 hover:bg-white/7 hover:border-white/15'
+                    }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <p className="text-sm font-black text-white truncate">{group.clientName}</p>
-                        <span className="text-[11px] text-slate-400 font-semibold inline-flex items-center gap-1">
+                        <Clock3 className="h-4 w-4 text-[#38bdf8] shrink-0" />
+                        <p className="text-xl font-black text-white tracking-tight">{groupTime}</p>
+                        <span className="text-[11px] text-slate-400 font-semibold inline-flex items-center gap-1 bg-white/5 px-2 py-0.5 rounded-md">
                           <Users className="h-3 w-3" /> {group.peopleCount}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        Entrada: {formatTime(group.startTime)} · @{group.attendedBy.username}
-                      </p>
                     </div>
 
                     <div className="shrink-0 flex items-center gap-2">
                       <div className="flex flex-col items-end gap-1">
-                        {hasOrder ? (
-                          <>
-                            <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-white/10 text-slate-300">
-                              {itemCount} ítem{itemCount !== 1 ? 's' : ''}
-                            </span>
-                            {sentToKitchen && (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-400">
-                                <ChefHat className="h-3 w-3" /> En cocina
-                              </span>
-                            )}
-                          </>
+                        {isOrderReady ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 animate-pulse">
+                            <Bell className="h-3 w-3 animate-bounce" /> ¡Pedido #{readyBatch?.batchNumber} Listo!
+                          </span>
+                        ) : hasCooking ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-sky-400 bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 rounded-full">
+                            <ChefHat className="h-3 w-3" /> En cocina
+                          </span>
+                        ) : hasDelivered ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-900/30 text-emerald-300 border border-emerald-700/30">
+                            <CheckCircle2 className="h-3 w-3" /> Entregado
+                          </span>
+                        ) : totalItemCount > 0 ? (
+                          <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-white/10 text-slate-300">
+                            {totalItemCount} ítem{totalItemCount !== 1 ? 's' : ''}
+                          </span>
                         ) : (
                           <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30">
                             Sin pedido
                           </span>
                         )}
-                        {group.pendingComplimentary && (
+                        {group.pendingComplimentary ? (
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#C659A2]">
-                            <Coffee className="h-3 w-3" /> Cortesía
+                            <Coffee className="h-3 w-3" /> Falta cortesía
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-400">
+                            <CheckCircle2 className="h-3 w-3" /> Cortesías pedidas
                           </span>
                         )}
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => handleToggleGroup(group)}
-                        className="flex items-center gap-1 rounded-xl bg-white/10 hover:bg-[#086CA2] hover:text-white px-3 py-1.5 text-xs font-bold text-slate-200 transition shadow-sm"
-                      >
-                        <span>Ver Pedido</span>
-                        <ChevronDown className="h-3.5 w-3.5" />
-                      </button>
+                      {isOrderReady && readyBatch ? (
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeliverFromList(e, readyBatch.id, groupTime)}
+                          className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:brightness-110 px-3 py-1.5 text-xs font-black text-white shadow-md transition active:scale-95"
+                          title="Marcar pedido como entregado"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>Entregar</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleGroup(group);
+                          }}
+                          className="flex items-center gap-1 rounded-xl bg-white/10 hover:bg-[#086CA2] hover:text-white px-3 py-1.5 text-xs font-bold text-slate-200 transition shadow-sm"
+                        >
+                          <span>Ver Pedido</span>
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1141,6 +1698,47 @@ function OrderItemCard({
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+function BatchItemRow({ item }: { item: OrderItemData }) {
+  const isReady = item.status === 'LISTO';
+  const isDelivered = item.status === 'ENTREGADO';
+  const badge = STATUS_BADGE[item.status] || STATUS_BADGE['EN_PREPARACION'];
+
+  return (
+    <div
+      className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs transition ${
+        isReady
+          ? 'bg-emerald-500/15 border-emerald-500/35 text-white shadow-sm'
+          : isDelivered
+          ? 'bg-white/2 border-white/5 text-slate-500'
+          : 'bg-white/4 border-white/8 text-slate-200'
+      }`}
+    >
+      <div className="min-w-0 flex-1 flex items-center gap-1.5">
+        <span className={`font-bold truncate ${isReady ? 'text-emerald-200 font-black' : ''}`}>
+          {item.menuItem.name}
+        </span>
+        {item.quantity > 1 && (
+          <span className="text-[10px] font-extrabold text-slate-400">×{item.quantity}</span>
+        )}
+        {item.variant && (
+          <span className="text-[10px] text-pink-300 font-medium truncate">({item.variant})</span>
+        )}
+      </div>
+
+      <div className="shrink-0 flex items-center gap-1">
+        {item.isComplimentary && (
+          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-pink-500/20 text-pink-300">
+            Cortesía
+          </span>
+        )}
+        <span className={`text-[9px] font-black px-1.5 py-0.5 rounded-full ${badge.cls}`}>
+          {isReady ? '✓ Listo' : badge.label}
+        </span>
+      </div>
     </div>
   );
 }

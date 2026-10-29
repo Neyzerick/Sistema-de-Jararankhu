@@ -5,6 +5,8 @@ import {
   Body,
   Query,
   UseGuards,
+  DefaultValuePipe,
+  ParseIntPipe,
 } from '@nestjs/common';
 import { PaymentsService } from './payments.service.js';
 import { CreatePaymentDto } from './dto/create-payment.dto.js';
@@ -36,12 +38,9 @@ export class PaymentsController {
   @Get('history')
   @Roles('ADMINISTRADOR', 'CAJERO')
   getPaymentsHistory(
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
+    @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit?: number,
+    @Query('offset', new DefaultValuePipe(0), ParseIntPipe) offset?: number,
   ) {
-    return this.paymentsService.getPaymentsHistory(
-      limit ? parseInt(limit, 10) : 50,
-      offset ? parseInt(offset, 10) : 0,
-    );
+    return this.paymentsService.getPaymentsHistory(limit, offset);
   }
 }

@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { Banknote, ClipboardList, Coins, Lock, X } from 'lucide-react';
+import { getErrorMessage } from '@/lib/errors';
 
 interface CashCountModalProps {
   shift: {
@@ -20,7 +21,7 @@ interface CashCountModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
-  apiFetch: <T = any>(endpoint: string, options?: RequestInit) => Promise<T>;
+  apiFetch: <T = unknown>(endpoint: string, options?: RequestInit) => Promise<T>;
 }
 
 // Denominaciones oficiales de Bolivia ordenadas de mayor a menor como en la hoja de Jararankhu
@@ -107,8 +108,8 @@ export function CashCountModal({
       });
       onSuccess();
       onClose();
-    } catch (err: any) {
-      setError(err.message || 'Error al cerrar el turno');
+    } catch (err) {
+      setError(getErrorMessage(err, 'Error al cerrar el turno'));
     } finally {
       setIsSubmitting(false);
     }

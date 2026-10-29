@@ -1,31 +1,34 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   ArrowDownRight,
+  ArrowLeft,
   ArrowUpRight,
   Banknote,
   CheckCircle2,
-  ChevronRight,
   ClipboardList,
   Clock3,
-  Coffee,
   Lock,
   Moon,
+  Plus,
   Receipt,
   Sun,
   TrendingDown,
   TrendingUp,
   Unlock,
   User,
-  Users,
   Wallet,
 } from 'lucide-react';
 import { useAuth } from '@/components/auth-provider';
 import { apiFetch } from '@/lib/api';
+import { getErrorMessage } from '@/lib/errors';
 import { MovementModal } from '@/components/cash/movement-modal';
 import { CashCountModal } from '@/components/cash/cash-count-modal';
 import { PaymentModal, PendingStay } from '@/components/cash/payment-modal';
+import { RegisterGroupModal, CheckInForm } from '@/components/stays/register-group-modal';
+import { getPricingForMinutes, getComplimentaryPerks } from '@/lib/stay-pricing';
 
 interface CurrentShiftData {
   id: string;
@@ -72,25 +75,97 @@ interface CurrentShiftData {
 
 export default function CashDashboardPage() {
   const { user } = useAuth();
+  const router = useRouter();
 
   const [shift, setShift] = useState<CurrentShiftData | null>(null);
   const [pendingStays, setPendingStays] = useState<PendingStay[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [currentTime, setCurrentTime] = useState<number>(0);
   const [activeTab, setActiveTab] = useState<'pending' | 'movements' | 'payments'>('pending');
+
+  // Cronómetro local en tiempo real (1 segundo)
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setCurrentTime(Date.now());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const formatStrict24h = (dateInput?: string | Date | null, fallback = '--:--'): string => {
+    if (!dateInput) return fallback;
+    try {
+      const d = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
+      if (isNaN(d.getTime())) return fallback;
+      const hours = d.getHours().toString().padStart(2, '0');
+      const minutes = d.getMinutes().toString().padStart(2, '0');
+      return `${hours}:${minutes}`;
+    } catch {
+      return fallback;
+    }
+  };
+
+  const formatStopwatch = (
+    startTimeStr?: string | null,
+    endTimeStr?: string | null,
+    status?: string | null,
+    totalMinutes?: number | null,
+  ) => {
+    if (!startTimeStr) return '00:00:00';
+    const start = new Date(startTimeStr).getTime();
+    if (isNaN(start)) return '00:00:00';
+
+    let end = currentTime;
+    if (status === 'FINALIZADO' || status === 'FINALIZADA') {
+      if (endTimeStr) {
+        const parsedEnd = new Date(endTimeStr).getTime();
+        if (!isNaN(parsedEnd)) end = parsedEnd;
+      } else if (totalMinutes && totalMinutes > 0) {
+        end = start + totalMinutes * 60000;
+      }
+    }
+
+    const diffSec = Math.max(0, Math.floor((end - start) / 1000));
+    const h = Math.floor(diffSec / 3600);
+    const m = Math.floor((diffSec % 3600) / 60);
+    const s = diffSec % 60;
+    return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+  };
+
+  const getStrict24HourTime = () => {
+    const now = new Date();
+    return `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+  };
 
   // Modales
   const [isMovementModalOpen, setIsMovementModalOpen] = useState(false);
   const [isCashCountModalOpen, setIsCashCountModalOpen] = useState(false);
   const [selectedStayToPay, setSelectedStayToPay] = useState<PendingStay | null>(null);
 
-  // Selección de integrantes específicos por grupo para cobro parcial
-  const [selectedMembersByStay, setSelectedMembersByStay] = useState<Record<string, string[]>>({});
+  // Registro de nuevo grupo directamente desde Caja
+  const [isRegisterGroupOpen, setIsRegisterGroupOpen] = useState(false);
+  const [isRegisteringGroup, setIsRegisteringGroup] = useState(false);
+  const [registerForm, setRegisterForm] = useState<CheckInForm>({
+    clientName: '',
+    startTime: '',
+    peopleCount: 2,
+    requestedHours: 1,
+    notes: '',
+  });
 
+  // Modo Selección Parcial activo por grupo (stayId)
+  const [partialModeByStay, setPartialModeByStay] = useState<Record<string, boolean>>({});
+  const [isFinalizingPartial, setIsFinalizingPartial] = useState(false);
+
+  // Selección de integrantes específicos por grupo para cobro parcial (Caso Dos)
+  const [selectedMembersByStay, setSelectedMembersByStay] = useState<Record<string, string[]>>({});
+  // Selección de consumos específicos por grupo para cobro parcial (Caso Dos)
+  const [selectedOrderItemsByStay, setSelectedOrderItemsByStay] = useState<Record<string, string[]>>({});
+
+  // Toggle de selección de miembro (en modo parcial, cualquier integrante que no haya pagado puede seleccionarse)
   const toggleMemberSelection = (stayId: string, memberId: string) => {
-    // Solo permitir seleccionar miembros con tiempo finalizado y cobro pendiente
     const currentStay = pendingStays.find((s) => s.id === stayId);
     const member = currentStay?.members?.find((m) => m.id === memberId);
-    if (!member || member.status !== 'FINALIZADO' || member.paymentStatus !== 'PENDIENTE') {
+    if (!member || member.paymentStatus === 'PAGADO') {
       return;
     }
 
@@ -104,41 +179,178 @@ export default function CashDashboardPage() {
     });
   };
 
-  const selectAllFinalizedMembers = (stay: PendingStay) => {
-    const finalizedUnpaid = (stay.members || [])
-      .filter((m) => m.status === 'FINALIZADO' && m.paymentStatus === 'PENDIENTE')
+  // Toggle de selección de consumo adicional
+
+  // Seleccionar todos los integrantes no pagados del grupo
+  const selectAllUnpaidMembers = (stay: PendingStay) => {
+    const unpaid = (stay.members || [])
+      .filter((m) => m.paymentStatus !== 'PAGADO')
       .map((m) => m.id);
 
     setSelectedMembersByStay((prev) => {
       const current = prev[stay.id] || [];
       const isAllSelected =
-        finalizedUnpaid.length > 0 &&
-        finalizedUnpaid.every((id) => current.includes(id)) &&
-        current.length >= finalizedUnpaid.length;
+        unpaid.length > 0 &&
+        unpaid.every((id) => current.includes(id)) &&
+        current.length >= unpaid.length;
 
       return {
         ...prev,
-        [stay.id]: isAllSelected ? [] : finalizedUnpaid,
+        [stay.id]: isAllSelected ? [] : unpaid,
       };
     });
   };
 
-  const handlePaySelected = (stay: PendingStay) => {
-    const selectedIds = selectedMembersByStay[stay.id] || [];
-    if (selectedIds.length === 0) return;
-
-    const membersList = (stay.members || []).filter((m) => selectedIds.includes(m.id));
+  // Botón 2: Redirigir directamente al modal de cobro de todo el grupo
+  const handlePayFullGroup = (stay: PendingStay) => {
+    const unpaidMembers = (stay.members || []).filter((m) => m.paymentStatus !== 'PAGADO');
+    const unpaidProducts = (stay.additionalOrders || []).filter((o) => !o.isPaid);
+    const now = new Date();
 
     setSelectedStayToPay({
       id: stay.id,
       stayId: stay.id,
       clientName: stay.clientName,
-      peopleCount: membersList.length,
+      peopleCount: unpaidMembers.length || stay.peopleCount,
       totalMinutes: stay.totalMinutes,
-      stayMemberIds: selectedIds,
-      selectedMembersList: membersList,
+      isFullGroup: true,
+      selectedMembersList: unpaidMembers.map((m) => ({
+        id: m.id,
+        name: m.name,
+        totalMinutes:
+          m.status === 'FINALIZADO' && m.totalMinutes
+            ? m.totalMinutes
+            : Math.max(1, Math.ceil((now.getTime() - new Date(m.startTime).getTime()) / 60000)),
+        status: m.status,
+      })),
       additionalOrders: stay.additionalOrders,
+      selectedOrderItemsList: unpaidProducts,
+      selectedOrderItemIds: unpaidProducts.map((p) => p.id),
     });
+  };
+
+  // Botón 4: Finalizar tiempo de las personas seleccionadas y abrir modal para cobrar
+  const handleFinalizeAndPayPartial = async (stay: PendingStay) => {
+    const selectedMemberIds = selectedMembersByStay[stay.id] || [];
+    if (selectedMemberIds.length === 0) return;
+
+    try {
+      setIsFinalizingPartial(true);
+      setErrorMsg(null);
+
+      // Si alguno de los integrantes seleccionados sigue ACTIVO, finalizar su tiempo en backend
+      const membersToCheckout = (stay.members || []).filter(
+        (m) => selectedMemberIds.includes(m.id) && m.status === 'ACTIVO',
+      );
+
+      if (membersToCheckout.length > 0) {
+        await Promise.all(
+          membersToCheckout.map((m) =>
+            apiFetch(`/stays/${stay.id}/members/${m.id}/checkout`, { method: 'POST' }),
+          ),
+        );
+      }
+
+      // Preparar productos y miembros para el modal de cobro
+      const selectedItemIds = selectedOrderItemsByStay[stay.id] || [];
+      const productsList = (stay.additionalOrders || []).filter((o) => selectedItemIds.includes(o.id));
+      const now = new Date();
+      const membersList = (stay.members || []).filter((m) => selectedMemberIds.includes(m.id));
+
+      setSelectedStayToPay({
+        id: stay.id,
+        stayId: stay.id,
+        clientName: stay.clientName,
+        peopleCount: membersList.length,
+        totalMinutes: stay.totalMinutes,
+        stayMemberIds: selectedMemberIds,
+        selectedMembersList: membersList.map((m) => {
+          const minutes =
+            m.status === 'FINALIZADO' && m.totalMinutes
+              ? m.totalMinutes
+              : Math.max(1, Math.ceil((now.getTime() - new Date(m.startTime).getTime()) / 60000));
+          return {
+            id: m.id,
+            name: m.name,
+            totalMinutes: minutes,
+            status: 'FINALIZADO',
+          };
+        }),
+        additionalOrders: stay.additionalOrders,
+        selectedOrderItemsList: productsList,
+        selectedOrderItemIds: selectedItemIds,
+        isFullGroup: false,
+      });
+
+      // Salir del modo de selección parcial para este grupo
+      setPartialModeByStay((prev) => ({ ...prev, [stay.id]: false }));
+    } catch (err) {
+      setErrorMsg(getErrorMessage(err, 'Error al finalizar tiempo de las personas seleccionadas'));
+    } finally {
+      setIsFinalizingPartial(false);
+    }
+  };
+
+  // Renombrar miembro individual
+  const handleRenameMember = async (stayId: string, memberId: string, currentName: string) => {
+    const newName = prompt('Editar nombre del integrante:', currentName);
+    if (!newName || newName.trim() === '' || newName.trim() === currentName) return;
+    try {
+      await apiFetch(`/stays/${stayId}/members/${memberId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ name: newName.trim() }),
+      });
+      await loadData();
+    } catch (err) {
+      setErrorMsg(getErrorMessage(err, 'Error al renombrar integrante'));
+    }
+  };
+
+  // Registro de Grupo desde Caja (Hora 24h estricta automática y redirección al pedido)
+  const handleCreateGroupFromCash = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setIsRegisteringGroup(true);
+      const now = new Date();
+      const current24h = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+      const clientName = registerForm.clientName?.trim() || registerForm.startTime?.trim() || current24h;
+
+      // Si no se especificó hora manual, usar now.toISOString() para que el cronómetro arranque desde 0s de forma 100% independiente
+      const startTimePayload = registerForm.startTime?.trim()
+        ? registerForm.startTime.trim()
+        : now.toISOString();
+
+      const createdStay = await apiFetch<{ id: string }>('/stays', {
+        method: 'POST',
+        body: JSON.stringify({
+          clientName: clientName,
+          startTime: startTimePayload,
+          peopleCount: Number(registerForm.peopleCount),
+          requestedHours: 1,
+          notes: registerForm.notes?.trim() || undefined,
+        }),
+      });
+
+      setIsRegisterGroupOpen(false);
+      setRegisterForm({
+        clientName: '',
+        startTime: '',
+        peopleCount: 2,
+        requestedHours: 1,
+        notes: '',
+      });
+
+      // Redirigir directamente al pedido del grupo
+      if (createdStay?.id) {
+        router.push(`/dashboard/orders?stayId=${createdStay.id}`);
+      } else {
+        router.push('/dashboard/orders');
+      }
+    } catch (err) {
+      setErrorMsg(getErrorMessage(err, 'Error al registrar grupo'));
+    } finally {
+      setIsRegisteringGroup(false);
+    }
   };
 
   // Formulario apertura de turno
@@ -158,8 +370,8 @@ export default function CashDashboardPage() {
       ]);
       setShift(shiftData);
       setPendingStays(pendingData || []);
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Error al cargar los datos de caja');
+    } catch (err) {
+      setErrorMsg(getErrorMessage(err, 'Error al cargar los datos de caja'));
     } finally {
       setIsLoading(false);
     }
@@ -188,8 +400,8 @@ export default function CashDashboardPage() {
         }),
       });
       await loadData();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Error al iniciar el turno');
+    } catch (err) {
+      setErrorMsg(getErrorMessage(err, 'Error al iniciar el turno'));
     } finally {
       setIsOpening(false);
     }
@@ -245,7 +457,23 @@ export default function CashDashboardPage() {
         </div>
 
         {shift && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => {
+                const nowTime = getStrict24HourTime();
+                setRegisterForm({
+                  clientName: nowTime,
+                  startTime: nowTime,
+                  peopleCount: 2,
+                  requestedHours: 1,
+                  notes: '',
+                });
+                setIsRegisterGroupOpen(true);
+              }}
+              className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#0387C0] to-[#7c5cff] px-3.5 py-2 text-xs font-black text-white shadow-md transition hover:brightness-110 active:scale-95"
+            >
+              <Plus className="h-4 w-4" /> Registrar Grupo
+            </button>
             <button
               onClick={() => setIsMovementModalOpen(true)}
               className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#111a2e]/80 px-3.5 py-2 text-xs font-bold text-slate-300 transition hover:bg-white/5"
@@ -305,11 +533,10 @@ export default function CashDashboardPage() {
                         key={t}
                         type="button"
                         onClick={() => setOpenShiftType(t)}
-                        className={`flex flex-col items-center gap-2 rounded-xl border py-3.5 transition ${
-                          isActive
-                            ? 'border-[#7c5cff] bg-[#7c5cff]/15 text-[#a78bfa]'
-                            : 'border-white/8 bg-[#0b1220]/60 text-slate-400 hover:border-white/15 hover:bg-white/5'
-                        }`}
+                        className={`flex flex-col items-center gap-2 rounded-xl border py-3.5 transition ${isActive
+                          ? 'border-[#7c5cff] bg-[#7c5cff]/15 text-[#a78bfa]'
+                          : 'border-white/8 bg-[#0b1220]/60 text-slate-400 hover:border-white/15 hover:bg-white/5'
+                          }`}
                       >
                         {t === 'MANANA' ? (
                           <Sun className={`h-6 w-6 ${isActive ? 'text-[#fbbf24]' : ''}`} />
@@ -406,10 +633,7 @@ export default function CashDashboardPage() {
               <p className="text-[11px] text-slate-400">
                 Apertura:{' '}
                 <strong className="text-slate-300">
-                  {new Date(shift.openedAt).toLocaleTimeString('es-BO', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
+                  {formatStrict24h(shift.openedAt)}
                 </strong>{' '}
                 · Responsable:{' '}
                 <strong className="text-slate-300">@{shift.openedBy?.username || user?.username}</strong>
@@ -508,7 +732,7 @@ export default function CashDashboardPage() {
           <div className="flex gap-1.5 overflow-x-auto rounded-2xl border border-white/8 bg-[#111a2e]/90 p-1.5">
             {(
               [
-                { id: 'pending', icon: Clock3, label: 'Cuentas por Cobrar', count: pendingStays.length },
+                { id: 'pending', icon: Clock3, label: 'Estadías en Curso y Cobros', count: pendingStays.length },
                 { id: 'movements', icon: ArrowDownRight, label: 'Gastos y Caja Chica', count: shift.movements.length },
                 { id: 'payments', icon: Receipt, label: 'Cobros Realizados', count: shift.payments.length },
               ] as const
@@ -517,21 +741,19 @@ export default function CashDashboardPage() {
                 key={id}
                 type="button"
                 onClick={() => setActiveTab(id)}
-                className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-black transition ${
-                  activeTab === id
-                    ? 'bg-gradient-to-r from-[#7c5cff] to-[#C659A2] text-white shadow-md'
-                    : 'text-slate-400 hover:bg-white/5 hover:text-slate-200'
-                }`}
+                className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-black transition ${activeTab === id
+                  ? 'bg-gradient-to-r from-[#7c5cff] to-[#C659A2] text-white shadow-md'
+                  : 'text-slate-400 hover:bg-white/5 hover:text-slate-200'
+                  }`}
               >
                 <Icon className="h-3.5 w-3.5" />
                 {label}
                 {count > 0 && (
                   <span
-                    className={`ml-0.5 rounded-full px-1.5 py-px text-[10px] font-black ${
-                      activeTab === id
-                        ? 'bg-white/25 text-white'
-                        : 'bg-[#C659A2]/20 text-[#e879c7]'
-                    }`}
+                    className={`ml-0.5 rounded-full px-1.5 py-px text-[10px] font-black ${activeTab === id
+                      ? 'bg-white/25 text-white'
+                      : 'bg-[#C659A2]/20 text-[#e879c7]'
+                      }`}
                   >
                     {count}
                   </span>
@@ -567,67 +789,68 @@ export default function CashDashboardPage() {
                     const paidCount = stay.paidMembersCount || 0;
                     const hasMembers = stay.members && stay.members.length > 0;
                     const selectedForStay = selectedMembersByStay[stay.id] || [];
+                    const isPartialMode = Boolean(partialModeByStay[stay.id]);
+                    const unpaidMembersCount = (stay.members || []).filter((m) => m.paymentStatus !== 'PAGADO').length;
 
                     return (
                       <div
                         key={stay.id}
-                        className={`jar-enter flex flex-col justify-between overflow-hidden rounded-[1.6rem] border bg-[#111a2e]/90 shadow-[0_20px_50px_rgba(0,0,0,.35)] transition ${
-                          selectedForStay.length > 0
+                        className={`jar-enter flex flex-col justify-between overflow-hidden rounded-[1.6rem] border bg-[#111a2e]/90 shadow-[0_20px_50px_rgba(0,0,0,.35)] transition ${isPartialMode
+                          ? 'border-[#7c5cff]/70 shadow-[0_20px_50px_rgba(124,92,255,.2)] ring-1 ring-[#7c5cff]/30'
+                          : selectedForStay.length > 0
                             ? 'border-[#C659A2]/60 shadow-[0_20px_50px_rgba(198,89,162,.2)]'
-                            : finalizedCount > 0
-                            ? 'border-[#7c5cff]/40 shadow-[0_20px_50px_rgba(124,92,255,.15)]'
                             : 'border-white/8'
-                        }`}
+                          }`}
                       >
-                        {/* Cabecera del Grupo */}
+                        {/* Cabecera del Grupo: Identificación principal por hora 24h */}
                         <div className="border-b border-white/8 bg-[#0b1220]/60 px-5 py-4">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <div className="flex items-center gap-2">
-                                <Users className="h-4 w-4 text-[#7c5cff] shrink-0" />
-                                <h4 className="truncate text-base font-black text-white">
-                                  {stay.clientName}
-                                </h4>
+                                <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-gradient-to-br from-[#7c5cff]/30 to-[#C659A2]/30 text-[#d8b4fe] border border-white/10 shrink-0">
+                                  <Clock3 className="h-4 w-4 text-[#7dd3fc]" />
+                                </span>
+                                <div>
+                                  <div className="flex items-center gap-2">
+                                    <h5 className="truncate text-3xl font-black text-white">
+                                      {formatStrict24h(stay.startTime, stay.clientName)}
+                                    </h5>
+                                  </div>
+                                </div>
                               </div>
 
-                              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
-                                <span>
-                                  Entrada: <strong className="text-slate-300">
-                                    {stay.startTime
-                                      ? new Date(stay.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                                      : '--:--'}
-                                  </strong>
+                              <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[30px] text-slate-400">
+                                <span className="inline-flex items-center gap-1 font-mono font-bold text-[#7dd3fc] bg-[#0b1220] px-2 py-0.5 rounded-md border border-white/5">
+                                  ⏱ {formatStopwatch(stay.startTime, stay.endTime, stay.status, stay.totalMinutes)}
                                 </span>
-                                <span>·</span>
-                                <span>⏱ <strong>{stay.totalMinutes || 0} min</strong> en total</span>
                               </div>
                             </div>
 
-                            <span className="shrink-0 rounded-full border border-white/10 bg-[#0b1220] px-2.5 py-0.5 text-[10px] font-bold text-slate-400">
+                            <span className="shrink-0 rounded-full border border-white/10 bg-[#0b1220] px-2.5 py-0.5 text-[12px] font-bold text-slate-300">
                               {stay.peopleCount} pers.
                             </span>
                           </div>
 
                           {/* Badges de estado del grupo */}
                           <div className="mt-2.5 flex flex-wrap gap-1.5">
-                            {finalizedCount > 0 && (
-                              <span className="rounded-full border border-[#34d399]/30 bg-[#34d399]/10 px-2 py-0.5 text-[10px] font-black uppercase text-[#6ee7b7]">
-                                ⚡ {finalizedCount} listo{finalizedCount > 1 ? 's' : ''} p/ cobrar
-                              </span>
-                            )}
                             {activeCount > 0 && (
                               <span className="rounded-full border border-[#818cf8]/30 bg-[#7c5cff]/15 px-2 py-0.5 text-[10px] font-bold text-[#a78bfa]">
-                                {activeCount} en sala
+                                🟢 {activeCount} en sala
                               </span>
                             )}
-                            {stay.status === 'FINALIZADA' && (
+                            {finalizedCount > 0 && (
+                              <span className="rounded-full border border-[#34d399]/30 bg-[#34d399]/10 px-2 py-0.5 text-[10px] font-black uppercase text-[#6ee7b7]">
+                                ⚡ {finalizedCount} tiempo detenido
+                              </span>
+                            )}
+                            {paidCount > 0 && (
                               <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-bold text-slate-400">
-                                Estadía Finalizada
+                                ✓ {paidCount} ya pagado{paidCount > 1 ? 's' : ''}
                               </span>
                             )}
                             {selectedForStay.length > 0 && (
                               <span className="rounded-full border border-[#C659A2]/40 bg-[#C659A2]/20 px-2 py-0.5 text-[10px] font-black text-[#f472b6]">
-                                ✓ {selectedForStay.length} marcados
+                                👤 {selectedForStay.length} marcados p/ salida parcial
                               </span>
                             )}
                           </div>
@@ -635,173 +858,137 @@ export default function CashDashboardPage() {
 
                         {/* Cuerpo de la Tarjeta */}
                         <div className="p-5 space-y-4">
-                          {/* Consumos adicionales del menú si existen */}
-                          {stay.additionalOrders && stay.additionalOrders.length > 0 && (
-                            <div className="rounded-xl border border-white/8 bg-[#0b1220]/60 p-3 space-y-1.5">
-                              <span className="text-[10px] font-black uppercase text-[#fcd34d] flex items-center gap-1">
-                                <Coffee className="h-3 w-3" /> Consumos Adicionales del Grupo:
-                              </span>
-                              <div className="divide-y divide-white/5 text-[11px]">
-                                {stay.additionalOrders.map((ord) => (
-                                  <div key={ord.id} className="py-1 flex justify-between text-slate-300">
-                                    <span>{ord.quantity}x {ord.name}</span>
-                                    <span className="text-[10px] text-slate-500 italic">Adicional</span>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Integrantes del Grupo con Checkbox de Selección */}
+                          {/* Integrantes del Grupo */}
                           {hasMembers ? (
                             <div className="space-y-2 rounded-2xl border border-white/8 bg-[#0b1220]/70 p-3.5">
                               <div className="flex items-center justify-between">
                                 <span className="text-[11px] font-black uppercase tracking-wider text-slate-300">
                                   Integrantes ({stay.members?.length}):
                                 </span>
-                                {finalizedCount > 0 && (
+                                {isPartialMode && (
                                   <button
                                     type="button"
-                                    onClick={() => selectAllFinalizedMembers(stay)}
+                                    onClick={() => selectAllUnpaidMembers(stay)}
                                     className="text-[10px] font-bold text-[#7dd3fc] hover:underline transition"
                                   >
-                                    {selectedForStay.length > 0 && selectedForStay.length === finalizedCount
+                                    {selectedForStay.length > 0
                                       ? 'Deseleccionar'
-                                      : `Seleccionar listos (${finalizedCount})`}
+                                      : 'Seleccionar todos'}
                                   </button>
                                 )}
                               </div>
 
-                              <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                                 {stay.members?.map((member) => {
-                                  const isFinalizedUnpaid =
-                                    member.status === 'FINALIZADO' && member.paymentStatus === 'PENDIENTE';
                                   const isPaid = member.paymentStatus === 'PAGADO';
                                   const isSelected = selectedForStay.includes(member.id);
-                                  const hasActiveMembers = activeCount > 0;
+                                  const nowMs = Date.now();
+                                  const memberMinutes =
+                                    member.status === 'FINALIZADO' && member.totalMinutes
+                                      ? member.totalMinutes
+                                      : Math.max(1, Math.ceil((nowMs - new Date(member.startTime).getTime()) / 60000));
+                                  const memberPrice = getPricingForMinutes(memberMinutes);
+                                  const memberPerks = getComplimentaryPerks(memberMinutes);
 
                                   return (
                                     <div
                                       key={member.id}
                                       onClick={() => {
-                                        if (isFinalizedUnpaid) toggleMemberSelection(stay.id, member.id);
+                                        if (!isPaid && isPartialMode) {
+                                          toggleMemberSelection(stay.id, member.id);
+                                        }
                                       }}
-                                      className={`flex items-center justify-between gap-2.5 rounded-xl border p-2.5 text-xs transition select-none ${
-                                        isSelected
-                                          ? 'border-[#7c5cff] bg-[#7c5cff]/20 text-white ring-1 ring-[#7c5cff]/50 cursor-pointer'
-                                          : isFinalizedUnpaid
-                                          ? 'border-[#34d399]/30 bg-[#34d399]/5 text-white hover:bg-[#34d399]/10 cursor-pointer'
-                                          : isPaid
-                                          ? 'border-white/5 bg-white/2 text-slate-500 cursor-default'
-                                          : 'border-white/5 bg-[#111a2e]/60 text-slate-400 cursor-not-allowed opacity-80'
-                                      }`}
+                                      className={`flex items-center justify-between gap-2.5 rounded-xl border p-2.5 text-xs transition select-none ${isPaid
+                                        ? 'border-[#34d399]/40 bg-[#34d399]/10 text-white cursor-default'
+                                        : isPartialMode
+                                          ? isSelected
+                                            ? 'border-[#7c5cff] bg-[#7c5cff]/20 text-white ring-2 ring-[#7c5cff] shadow-[0_0_15px_rgba(124,92,255,0.25)] cursor-pointer'
+                                            : 'border-white/10 bg-[#111a2e]/60 text-slate-300 hover:border-[#7c5cff]/50 hover:bg-[#7c5cff]/5 cursor-pointer'
+                                          : 'border-white/10 bg-[#111a2e]/60 text-slate-300'
+                                        }`}
                                     >
-                                      {/* Checkbox de selección (solo para finalizados pendientes) */}
-                                      <div
-                                        className="shrink-0 flex items-center"
-                                        onClick={(e) => e.stopPropagation()}
-                                      >
-                                        {isFinalizedUnpaid ? (
-                                          <input
-                                            type="checkbox"
-                                            checked={isSelected}
-                                            onChange={() => toggleMemberSelection(stay.id, member.id)}
-                                            className="h-4 w-4 rounded border-white/20 bg-[#0b1220] text-[#7c5cff] accent-[#7c5cff] cursor-pointer"
-                                            title="Seleccionar para cobrar"
-                                          />
-                                        ) : isPaid ? (
-                                          <span className="flex h-4 w-4 items-center justify-center rounded bg-[#34d399]/20 text-[10px] font-black text-[#34d399]">
-                                            ✓
-                                          </span>
-                                        ) : (
-                                          <span
-                                            className="flex h-4 w-4 items-center justify-center rounded border border-white/10 bg-white/5 text-[10px] text-slate-500 cursor-not-allowed"
-                                            title="En sala: No se puede cobrar hasta finalizar su tiempo en Estadías"
-                                          >
-                                            -
-                                          </span>
-                                        )}
-                                      </div>
+                                      {/* Indicador / Checkbox: solo si está pagado o en modo selección parcial */}
+                                      {(isPaid || isPartialMode) && (
+                                        <div
+                                          className="shrink-0 flex items-center"
+                                          onClick={(e) => {
+                                            if (isPartialMode && !isPaid) {
+                                              e.stopPropagation();
+                                              toggleMemberSelection(stay.id, member.id);
+                                            }
+                                          }}
+                                        >
+                                          {isPaid ? (
+                                            <span
+                                              className="flex h-4 w-4 items-center justify-center rounded bg-[#34d399]/20 text-[10px] font-black text-[#34d399]"
+                                              title="Integrante ya pagado"
+                                            >
+                                              ✓
+                                            </span>
+                                          ) : (
+                                            <input
+                                              type="checkbox"
+                                              checked={isSelected}
+                                              onChange={() => toggleMemberSelection(stay.id, member.id)}
+                                              className="h-4 w-4 rounded border-white/20 bg-[#0b1220] text-[#7c5cff] accent-[#7c5cff] cursor-pointer"
+                                              title="Seleccionar para cobro de salida parcial"
+                                            />
+                                          )}
+                                        </div>
+                                      )}
 
                                       {/* Info integrante */}
                                       <div className="min-w-0 flex-1">
                                         <div className="flex items-center gap-1.5">
-                                          <User className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                                          <span className="truncate font-bold text-white">
-                                            {member.name}
-                                          </span>
-                                          <span
-                                            className={`rounded-full px-1.5 py-px text-[9px] font-black uppercase ${
-                                              isFinalizedUnpaid
-                                                ? 'bg-[#34d399]/20 text-[#6ee7b7] border border-[#34d399]/30'
-                                                : isPaid
-                                                ? 'bg-blue-500/20 text-blue-300 border border-blue-500/30'
-                                                : 'bg-amber-500/15 text-amber-300 border border-amber-500/25'
-                                            }`}
+                                          <User
+                                            className={`h-3.5 w-3.5 shrink-0 ${isPaid ? 'text-[#34d399]' : 'text-slate-400'
+                                              }`}
+                                          />
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              handleRenameMember(stay.id, member.id, member.name);
+                                            }}
+                                            className="truncate font-bold text-white hover:underline text-left cursor-pointer"
+                                            title="Click para cambiar nombre"
                                           >
-                                            {isFinalizedUnpaid
-                                              ? 'Listo p/ Cobrar'
-                                              : isPaid
-                                              ? 'Pagado'
-                                              : 'En sala (activo)'}
-                                          </span>
-                                        </div>
-
-                                        <div className="mt-1 text-[11px] text-slate-400 flex items-center gap-1">
-                                          <Clock3 className="h-3 w-3 text-slate-500" />
-                                          {isFinalizedUnpaid ? (
-                                            <span>
-                                              Permanencia: <strong className="text-slate-200">{member.totalMinutes || 1} min</strong>
-                                            </span>
-                                          ) : isPaid ? (
-                                            <span className="text-[#6ee7b7]">
-                                              Saldado en caja
-                                            </span>
-                                          ) : (
-                                            <span className="text-amber-400/80">
-                                              Tiempo corriendo ({member.elapsedMinutes || 0} min)
+                                            {member.name}
+                                          </button>
+                                          {/* El único badge de estado que se muestra es "✓ Pagado" */}
+                                          {isPaid && (
+                                            <span className="rounded-full px-2 py-0.5 text-[9px] font-black uppercase bg-[#34d399]/20 text-[#6ee7b7] border border-[#34d399]/40">
+                                              ✓ Pagado
                                             </span>
                                           )}
                                         </div>
-                                      </div>
 
-                                      {/* Acción rápida individual */}
-                                      <div
-                                        className="shrink-0"
-                                        onClick={(e) => e.stopPropagation()}
-                                      >
-                                        {isFinalizedUnpaid ? (
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setSelectedStayToPay({
-                                                id: stay.id,
-                                                stayId: stay.id,
-                                                clientName: stay.clientName,
-                                                peopleCount: 1,
-                                                totalMinutes: member.totalMinutes,
-                                                stayMemberId: member.id,
-                                                memberName: member.name,
-                                                additionalOrders: stay.additionalOrders,
-                                              });
-                                            }}
-                                            className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#C659A2] to-[#7c5cff] px-2.5 py-1.5 text-[11px] font-black text-white shadow-sm transition hover:opacity-90"
-                                            title="Cobrar la salida individual de esta persona"
-                                          >
-                                            <Banknote className="h-3.5 w-3.5" /> Cobrar
-                                          </button>
-                                        ) : isPaid ? (
-                                          <span className="text-[10px] font-bold text-[#6ee7b7] bg-[#34d399]/10 px-2 py-1 rounded">
-                                            ✓ Pagado
-                                          </span>
-                                        ) : (
-                                          <span
-                                            className="text-[10px] font-bold text-amber-400/80 bg-amber-400/10 border border-amber-400/20 px-2 py-1 rounded cursor-not-allowed"
-                                            title="Finaliza su tiempo primero en Estadías para cobrar"
-                                          >
-                                            En sala
-                                          </span>
-                                        )}
+                                        <div className="mt-1 text-[11px] text-slate-400 flex flex-wrap items-center gap-1.5 font-mono">
+                                          {isPaid ? (
+                                            <span className="text-[#6ee7b7] font-semibold">
+                                              Saldado ({member.totalMinutes || 1} min) · Bs {getPricingForMinutes(member.totalMinutes || 1)}
+                                            </span>
+                                          ) : member.status === 'FINALIZADO' ? (
+                                            <span className="text-[#6ee7b7] font-bold">
+                                              ⏱ Detenido: {formatStopwatch(member.startTime, member.endTime, member.status, member.totalMinutes)} · Bs {memberPrice}
+                                            </span>
+                                          ) : (
+                                            <span className="text-[#a78bfa] font-bold">
+                                              ⏱ {formatStopwatch(member.startTime, member.endTime, member.status)} · Bs {memberPrice}
+                                            </span>
+                                          )}
+
+                                          {/* Badges de cortesías ganadas por tarifa Bs 15 / Bs 24 */}
+                                          {memberPerks.map((p, idx) => (
+                                            <span
+                                              key={idx}
+                                              className="rounded px-1.5 py-0.5 text-[9px] font-bold bg-[#FDD263]/15 text-[#fcd34d] border border-[#FDD263]/30 font-sans"
+                                              title={p}
+                                            >
+                                              {p.includes('24') ? '🎁 Cortesía Bs 24 (Snack o Bebida)' : '🎁 Cortesía Bs 15 (Snack o Bebida)'}
+                                            </span>
+                                          ))}
+                                        </div>
                                       </div>
                                     </div>
                                   );
@@ -809,7 +996,7 @@ export default function CashDashboardPage() {
                               </div>
                             </div>
                           ) : (
-                            /* Caso legacy sin miembros individuales */
+                            /* Caso legacy */
                             <div className="rounded-xl border border-white/8 bg-[#0b1220]/60 p-3 space-y-2">
                               <div className="flex justify-between items-center text-xs">
                                 <span className="text-slate-400">Permanencia Grupo:</span>
@@ -820,88 +1007,82 @@ export default function CashDashboardPage() {
                             </div>
                           )}
 
-                          {/* Botón dinámico de cobro */}
-                          {selectedForStay.length > 0 ? (
-                            <div className="space-y-2 pt-1">
-                              <button
-                                type="button"
-                                onClick={() => handlePaySelected(stay)}
-                                className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#C659A2] to-[#7c5cff] py-2.5 text-xs font-black text-white shadow-lg shadow-[#7c5cff]/20 transition hover:brightness-110 active:scale-[0.99]"
-                              >
-                                <Banknote className="h-4 w-4" /> Cobrar Seleccionados ({selectedForStay.length})
-                              </button>
-                              <div className="flex gap-2">
+                          {/* ── BOTONES DE ACCIÓN (MODO NORMAL vs MODO SELECCIÓN PARCIAL) ── */}
+                          <div className="pt-2 border-t border-white/8">
+                            {isPartialMode ? (
+                              /* MODO SELECCIÓN PARCIAL ACTIVO */
+                              <div className="space-y-2">
+                                <div className="flex items-center justify-between text-[11px] text-[#c4b5fd] px-1 font-bold">
+                                  <span>Personas seleccionadas:</span>
+                                  <span className="rounded-full bg-[#7c5cff]/20 px-2 py-0.5 text-[10px] text-[#ddd6fe]">
+                                    {selectedForStay.length} Seleccionada(s)
+                                  </span>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-2">
+                                  {/* Botón 3 (Izquierda): Atrás */}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setPartialModeByStay((prev) => ({ ...prev, [stay.id]: false }));
+                                      setSelectedMembersByStay((prev) => ({ ...prev, [stay.id]: [] }));
+                                    }}
+                                    className="flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-[#0b1220] py-2.5 px-3 text-xs font-bold text-slate-300 transition hover:bg-white/5 active:scale-[0.99]"
+                                  >
+                                    <ArrowLeft className="h-4 w-4" />
+                                    Atrás
+                                  </button>
+
+                                  {/* Botón 4 (Derecha): Finalizar Tiempo y Cobrar */}
+                                  <button
+                                    type="button"
+                                    disabled={selectedForStay.length === 0 || isFinalizingPartial}
+                                    onClick={() => handleFinalizeAndPayPartial(stay)}
+                                    className="flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#C659A2] via-[#7c5cff] to-[#34d399] py-2.5 px-3 text-xs font-black text-white shadow-lg shadow-[#7c5cff]/20 transition hover:brightness-110 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed"
+                                  >
+                                    {isFinalizingPartial ? (
+                                      <>
+                                        <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                                        Finalizando...
+                                      </>
+                                    ) : (
+                                      <>
+                                        Cobrar ({selectedForStay.length})
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              /* MODO NORMAL: DOS BOTONES */
+                              <div className="grid grid-cols-2 gap-2">
+                                {/* Botón 1 (Izquierda): Finalizar Tiempo y Cobrar Parcialmente */}
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    setSelectedMembersByStay((prev) => ({ ...prev, [stay.id]: [] }))
-                                  }
-                                  className="w-1/2 rounded-xl border border-white/10 bg-[#0b1220] py-1.5 text-[11px] font-bold text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
-                                >
-                                  Desmarcar
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={activeCount > 0}
+                                  disabled={unpaidMembersCount === 0}
                                   onClick={() => {
-                                    if (activeCount > 0) return;
-                                    setSelectedStayToPay({
-                                      id: stay.id,
-                                      stayId: stay.id,
-                                      clientName: stay.clientName,
-                                      peopleCount: stay.peopleCount,
-                                      totalMinutes: stay.totalMinutes,
-                                      additionalOrders: stay.additionalOrders,
-                                    });
+                                    setPartialModeByStay((prev) => ({ ...prev, [stay.id]: true }));
+                                    setSelectedMembersByStay((prev) => ({ ...prev, [stay.id]: [] }));
                                   }}
-                                  className={`w-1/2 rounded-xl border py-1.5 text-[11px] font-bold transition flex items-center justify-center gap-1 ${
-                                    activeCount > 0
-                                      ? 'border-white/5 bg-[#0b1220]/40 text-slate-600 cursor-not-allowed opacity-60'
-                                      : 'border-white/10 bg-[#0b1220] text-slate-400 hover:bg-white/5 hover:text-white'
-                                  }`}
-                                  title={
-                                    activeCount > 0
-                                      ? `Hay ${activeCount} persona(s) activa(s) en sala`
-                                      : 'Cobrar todo el grupo'
-                                  }
+                                  className="flex items-center justify-center text-center gap-1.5 rounded-xl border border-[#C659A2]/40 bg-gradient-to-r from-[#C659A2]/15 via-[#7c5cff]/15 to-[#0387C0]/15 py-2.5 px-2 text-[11px] sm:text-xs font-black text-white shadow-sm transition hover:from-[#C659A2]/25 hover:to-[#0387C0]/25 hover:border-[#C659A2] active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed"
                                 >
-                                  {activeCount > 0 && <Lock className="h-3 w-3 text-amber-500/70" />}
-                                  Cobrar Todo
+
+                                  <span>Cobrar Parcialmente</span>
+                                </button>
+
+                                {/* Botón 2 (Derecha): Finalizar Tiempo y Cobrar Todo */}
+                                <button
+                                  type="button"
+                                  disabled={unpaidMembersCount === 0}
+                                  onClick={() => handlePayFullGroup(stay)}
+                                  className="flex items-center justify-center text-center gap-1.5 rounded-xl bg-gradient-to-r from-[#0387C0] via-[#7c5cff] to-[#34d399] py-2.5 px-2 text-[11px] sm:text-xs font-black text-white shadow-md transition hover:brightness-110 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed"
+                                >
+                                  <Banknote className="h-3.5 w-3.5 text-[#34d399] shrink-0" />
+                                  <span>Cobrar Todo</span>
                                 </button>
                               </div>
-                            </div>
-                          ) : activeCount > 0 ? (
-                            <div className="space-y-1.5">
-                              <button
-                                type="button"
-                                disabled
-                                className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/5 bg-[#0b1220]/50 py-2.5 text-xs font-bold text-slate-500 cursor-not-allowed opacity-75"
-                                title="No se puede cobrar todo el grupo porque aún hay integrantes activos en sala. Finaliza su tiempo en Estadías."
-                              >
-                                <Lock className="h-3.5 w-3.5 text-amber-500/80" /> Cobrar Todo el Grupo (Bloqueado)
-                              </button>
-                              <p className="text-[10.5px] text-center text-amber-400/90 font-medium">
-                                ⚠️ Hay {activeCount} persona{activeCount > 1 ? 's' : ''} activa{activeCount > 1 ? 's' : ''} en sala. Finaliza su tiempo en Estadías para cobrar todo.
-                              </p>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedStayToPay({
-                                  id: stay.id,
-                                  stayId: stay.id,
-                                  clientName: stay.clientName,
-                                  peopleCount: stay.peopleCount,
-                                  totalMinutes: stay.totalMinutes,
-                                  additionalOrders: stay.additionalOrders,
-                                });
-                              }}
-                              className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-[#0b1220] py-2.5 text-xs font-bold text-slate-300 transition hover:bg-white/5 hover:text-white"
-                            >
-                              <Banknote className="h-3.5 w-3.5 text-[#7dd3fc]" /> Cobrar Todo el Grupo
-                            </button>
-                          )}
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
@@ -943,27 +1124,22 @@ export default function CashDashboardPage() {
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <span
-                              className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase ${
-                                m.type === 'EGRESO'
-                                  ? 'border-[#fb7185]/30 bg-[#fb7185]/10 text-[#fda4af]'
-                                  : 'border-[#34d399]/30 bg-[#34d399]/10 text-[#6ee7b7]'
-                              }`}
+                              className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase ${m.type === 'EGRESO'
+                                ? 'border-[#fb7185]/30 bg-[#fb7185]/10 text-[#fda4af]'
+                                : 'border-[#34d399]/30 bg-[#34d399]/10 text-[#6ee7b7]'
+                                }`}
                             >
                               {m.type}
                             </span>
                             <span className="text-[11px] text-slate-500">
-                              {new Date(m.createdAt).toLocaleTimeString('es-BO', {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
+                              {formatStrict24h(m.createdAt)}
                             </span>
                           </div>
                           <p className="mt-1.5 text-xs font-bold text-slate-200">{m.reason}</p>
                         </div>
                         <span
-                          className={`shrink-0 text-sm font-black ${
-                            m.type === 'EGRESO' ? 'text-[#fb7185]' : 'text-[#34d399]'
-                          }`}
+                          className={`shrink-0 text-sm font-black ${m.type === 'EGRESO' ? 'text-[#fb7185]' : 'text-[#34d399]'
+                            }`}
                         >
                           {m.type === 'EGRESO' ? '-' : '+'} Bs {Number(m.amount).toFixed(2)}
                         </span>
@@ -987,18 +1163,14 @@ export default function CashDashboardPage() {
                         {shift.movements.map((m) => (
                           <tr key={m.id} className="transition hover:bg-white/3">
                             <td className="px-5 py-3 text-slate-500">
-                              {new Date(m.createdAt).toLocaleTimeString('es-BO', {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
+                              {formatStrict24h(m.createdAt)}
                             </td>
                             <td className="px-5 py-3">
                               <span
-                                className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase ${
-                                  m.type === 'EGRESO'
-                                    ? 'border-[#fb7185]/30 bg-[#fb7185]/10 text-[#fda4af]'
-                                    : 'border-[#34d399]/30 bg-[#34d399]/10 text-[#6ee7b7]'
-                                }`}
+                                className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase ${m.type === 'EGRESO'
+                                  ? 'border-[#fb7185]/30 bg-[#fb7185]/10 text-[#fda4af]'
+                                  : 'border-[#34d399]/30 bg-[#34d399]/10 text-[#6ee7b7]'
+                                  }`}
                               >
                                 {m.type}
                               </span>
@@ -1051,10 +1223,7 @@ export default function CashDashboardPage() {
                             {p.stay?.clientName || 'Cliente'}
                           </span>
                           <span className="mt-0.5 block text-[11px] text-slate-500">
-                            {new Date(p.createdAt).toLocaleTimeString('es-BO', {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
+                            {formatStrict24h(p.createdAt)}
                             {p.stay?.table ? ` · Mesa ${p.stay.table.number}` : ''}
                           </span>
                         </div>
@@ -1063,11 +1232,10 @@ export default function CashDashboardPage() {
                             Bs {Number(p.amount).toFixed(2)}
                           </span>
                           <span
-                            className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
-                              p.method === 'QR'
-                                ? 'border border-[#818cf8]/30 bg-[#7c5cff]/15 text-[#a78bfa]'
-                                : 'border border-[#34d399]/30 bg-[#34d399]/10 text-[#6ee7b7]'
-                            }`}
+                            className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${p.method === 'QR'
+                              ? 'border border-[#818cf8]/30 bg-[#7c5cff]/15 text-[#a78bfa]'
+                              : 'border border-[#34d399]/30 bg-[#34d399]/10 text-[#6ee7b7]'
+                              }`}
                           >
                             {p.method}
                           </span>
@@ -1091,10 +1259,7 @@ export default function CashDashboardPage() {
                         {shift.payments.map((p) => (
                           <tr key={p.id} className="transition hover:bg-white/3">
                             <td className="px-5 py-3 text-slate-500">
-                              {new Date(p.createdAt).toLocaleTimeString('es-BO', {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
+                              {formatStrict24h(p.createdAt)}
                             </td>
                             <td className="px-5 py-3">
                               <span className="block font-bold text-white">
@@ -1108,11 +1273,10 @@ export default function CashDashboardPage() {
                             </td>
                             <td className="px-5 py-3 text-center">
                               <span
-                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
-                                  p.method === 'QR'
-                                    ? 'border border-[#818cf8]/30 bg-[#7c5cff]/15 text-[#a78bfa]'
-                                    : 'border border-[#34d399]/30 bg-[#34d399]/10 text-[#6ee7b7]'
-                                }`}
+                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${p.method === 'QR'
+                                  ? 'border border-[#818cf8]/30 bg-[#7c5cff]/15 text-[#a78bfa]'
+                                  : 'border border-[#34d399]/30 bg-[#34d399]/10 text-[#6ee7b7]'
+                                  }`}
                               >
                                 {p.method}
                               </span>
@@ -1164,9 +1328,31 @@ export default function CashDashboardPage() {
               ...prev,
               [currentStayId]: [],
             }));
+            setSelectedOrderItemsByStay((prev) => ({
+              ...prev,
+              [currentStayId]: [],
+            }));
+            setPartialModeByStay((prev) => ({
+              ...prev,
+              [currentStayId]: false,
+            }));
+            setSelectedStayToPay(null);
             loadData();
           }}
           apiFetch={apiFetch}
+        />
+      )}
+
+      {/* Modal para registrar nuevo grupo directamente desde Caja */}
+      {isRegisterGroupOpen && (
+        <RegisterGroupModal
+          open={isRegisterGroupOpen}
+          form={registerForm}
+          username={user?.username}
+          submitting={isRegisteringGroup}
+          onChange={setRegisterForm}
+          onClose={() => setIsRegisterGroupOpen(false)}
+          onSubmit={handleCreateGroupFromCash}
         />
       )}
     </div>

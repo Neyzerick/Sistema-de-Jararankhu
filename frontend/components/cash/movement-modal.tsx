@@ -2,13 +2,14 @@
 
 import React, { useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, Banknote, QrCode, X } from 'lucide-react';
+import { getErrorMessage } from '@/lib/errors';
 
 interface MovementModalProps {
   shiftId: string;
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
-  apiFetch: <T = any>(endpoint: string, options?: RequestInit) => Promise<T>;
+  apiFetch: <T = unknown>(endpoint: string, options?: RequestInit) => Promise<T>;
 }
 
 export function MovementModal({
@@ -55,8 +56,8 @@ export function MovementModal({
       });
       onSuccess();
       onClose();
-    } catch (err: any) {
-      setError(err.message || 'Error al registrar el movimiento');
+    } catch (err) {
+      setError(getErrorMessage(err, 'Error al registrar el movimiento'));
     } finally {
       setIsSubmitting(false);
     }

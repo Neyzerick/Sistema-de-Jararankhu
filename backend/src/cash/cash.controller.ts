@@ -6,6 +6,9 @@ import {
   Param,
   Query,
   UseGuards,
+  DefaultValuePipe,
+  ParseIntPipe,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { CashService } from './cash.service.js';
 import { OpenShiftDto } from './dto/open-shift.dto.js';
@@ -39,7 +42,7 @@ export class CashController {
   @Post(':id/close')
   @Roles('ADMINISTRADOR', 'CAJERO')
   closeShift(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CloseShiftDto,
     @CurrentUser('sub') currentUserId: string,
   ) {
@@ -49,7 +52,7 @@ export class CashController {
   @Post(':id/movements')
   @Roles('ADMINISTRADOR', 'CAJERO')
   createMovement(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CreateMovementDto,
     @CurrentUser('sub') currentUserId: string,
   ) {
@@ -58,19 +61,16 @@ export class CashController {
 
   @Get(':id/movements')
   @Roles('ADMINISTRADOR', 'CAJERO')
-  getShiftMovements(@Param('id') id: string) {
+  getShiftMovements(@Param('id', ParseUUIDPipe) id: string) {
     return this.cashService.getShiftMovements(id);
   }
 
   @Get('history')
   @Roles('ADMINISTRADOR', 'CAJERO')
   getShiftsHistory(
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
+    @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit?: number,
+    @Query('offset', new DefaultValuePipe(0), ParseIntPipe) offset?: number,
   ) {
-    return this.cashService.getShiftsHistory(
-      limit ? parseInt(limit, 10) : 20,
-      offset ? parseInt(offset, 10) : 0,
-    );
+    return this.cashService.getShiftsHistory(limit, offset);
   }
 }

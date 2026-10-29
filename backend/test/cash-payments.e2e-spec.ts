@@ -3,6 +3,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { E2E_ADMIN_PASSWORD, prepareAdminForE2E } from './helpers/e2e-admin.js';
 
 describe('Cash & Payments Module (e2e)', () => {
   let app: INestApplication;
@@ -10,6 +11,7 @@ describe('Cash & Payments Module (e2e)', () => {
   let activeShiftId: string;
   let stayId: string;
   let stayAmount: number;
+  let restoreAdmin: (() => Promise<void>) | undefined;
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -25,16 +27,18 @@ describe('Cash & Payments Module (e2e)', () => {
     );
     await app.init();
 
+    // Limpiar turnos previos y estadías activas
+    const prisma = app.get(PrismaService);
+    restoreAdmin = await prepareAdminForE2E(app);
+
     // Login as admin
     const loginRes = await request(app.getHttpServer())
       .post('/auth/login')
-      .send({ username: 'admin', password: 'admin123' })
+      .send({ username: 'admin', password: E2E_ADMIN_PASSWORD })
       .expect(201);
 
     adminToken = loginRes.body.access_token;
 
-    // Limpiar turnos previos y estadías activas
-    const prisma = app.get(PrismaService);
     await prisma.cashShift.updateMany({
       where: { status: 'ABIERTO' },
       data: { status: 'CERRADO', closedAt: new Date() },
@@ -46,6 +50,7 @@ describe('Cash & Payments Module (e2e)', () => {
   });
 
   afterAll(async () => {
+    if (restoreAdmin) await restoreAdmin();
     await app.close();
   });
 
@@ -205,7 +210,7 @@ describe('Cash & Payments Module (e2e)', () => {
         })
         .expect(400);
 
-      expect(JSON.stringify(res.body.message)).toContain('no puede ser menor al monto');
+      expect(JSON.stringify(res.body.message)).toContain('no puede ser menor a la porción en efectivo');
     });
 
     it('debe procesar el pago en efectivo y calcular el cambio correctamente', async () => {

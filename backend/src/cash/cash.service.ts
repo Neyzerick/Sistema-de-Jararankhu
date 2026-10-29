@@ -69,7 +69,10 @@ export class CashService {
 
     for (const payment of shift.payments) {
       const amount = Number(payment.amount);
-      if (payment.method === 'EFECTIVO') {
+      if (payment.method === 'MIXTO') {
+        totalCashSales += Number(payment.amountCash || 0);
+        totalQrSales += Number(payment.amountQr || 0);
+      } else if (payment.method === 'EFECTIVO') {
         totalCashSales += amount;
       } else if (payment.method === 'QR' || payment.method === 'TRANSFERENCIA') {
         totalQrSales += amount;
@@ -196,6 +199,22 @@ export class CashService {
       throw new BadRequestException('El turno de caja ya se encuentra cerrado');
     }
 
+    // Validar el desglose de billetes/monedas (cantidades enteras no negativas)
+    if (dto.cashCountDetails) {
+      for (const [denomination, count] of Object.entries(dto.cashCountDetails)) {
+        if (
+          typeof count !== 'number' ||
+          !Number.isFinite(count) ||
+          !Number.isInteger(count) ||
+          count < 0
+        ) {
+          throw new BadRequestException(
+            `El desglose de efectivo contiene un valor inválido para la denominación ${denomination}`,
+          );
+        }
+      }
+    }
+
     const initialCash = Number(shift.initialCash);
 
     let totalCashSales = 0;
@@ -204,7 +223,10 @@ export class CashService {
 
     for (const payment of shift.payments) {
       const amount = Number(payment.amount);
-      if (payment.method === 'EFECTIVO') {
+      if (payment.method === 'MIXTO') {
+        totalCashSales += Number(payment.amountCash || 0);
+        totalQrSales += Number(payment.amountQr || 0);
+      } else if (payment.method === 'EFECTIVO') {
         totalCashSales += amount;
       } else if (payment.method === 'QR' || payment.method === 'TRANSFERENCIA') {
         totalQrSales += amount;
@@ -364,10 +386,13 @@ export class CashService {
   }
 
   async getShiftsHistory(limit = 20, offset = 0) {
+    const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.trunc(limit), 1), 100) : 20;
+    const safeOffset = Number.isFinite(offset) ? Math.max(Math.trunc(offset), 0) : 0;
+
     const [shifts, total] = await Promise.all([
       this.prisma.cashShift.findMany({
-        take: limit,
-        skip: offset,
+        take: safeLimit,
+        skip: safeOffset,
         orderBy: { openedAt: 'desc' },
         include: {
           openedBy: {
@@ -397,8 +422,8 @@ export class CashService {
 
     return {
       total,
-      limit,
-      offset,
+      limit: safeLimit,
+      offset: safeOffset,
       shifts: shifts.map((s) => ({
         ...s,
         initialCash: Number(s.initialCash),

@@ -48,6 +48,7 @@ enum PaymentMethod {
   TARJETA
   TRANSFERENCIA
   TARJETA_PREPAGO
+  MIXTO
 }
 
 enum PaymentStatus {
@@ -88,9 +89,12 @@ enum OrderItemStatus {
 model User {
   id                  String       @id @default(uuid())
   username            String       @unique
-  email               String       @unique
+  firstName           String       @default("") @map("first_name")
+  lastName            String       @default("") @map("last_name")
+  email               String?      @unique
   passwordHash        String?      @map("password_hash")
-  accessStatus        AccessStatus @default(PENDING_ACTIVATION) @map("access_status")
+  accessStatus        AccessStatus @default(ACTIVE) @map("access_status")
+  mustChangePassword  Boolean      @default(true) @map("must_change_password")
   failedLoginAttempts Int          @default(0) @map("failed_login_attempts")
   lockedUntil         DateTime?    @map("locked_until")
   createdAt           DateTime     @default(now()) @map("created_at")
@@ -163,7 +167,7 @@ model UserRole {
 
 model Stay {
   id             String            @id @default(uuid())
-  clientName     String            @map("client_name")
+  clientName     String            @default("") @map("client_name")
   peopleCount    Int               @default(1) @map("people_count")
   requestedHours Int               @default(1) @map("requested_hours")
   userId         String            @map("user_id")
@@ -180,7 +184,7 @@ model Stay {
 
   user     User         @relation(fields: [userId], references: [id], onDelete: Restrict)
   payments Payment[]
-  order    Order?
+  orders   Order[]
   members  StayMember[]
 
   @@map("estadias")
@@ -262,6 +266,8 @@ model Payment {
   userId         String        @map("user_id")
   method         PaymentMethod
   amount         Decimal       @db.Decimal(10, 2)
+  amountCash     Decimal?      @map("amount_cash") @db.Decimal(10, 2)
+  amountQr       Decimal?      @map("amount_qr") @db.Decimal(10, 2)
   amountReceived Decimal?      @map("amount_received") @db.Decimal(10, 2)
   change         Decimal?      @db.Decimal(10, 2)
   status         PaymentStatus @default(COMPLETADO)
@@ -300,6 +306,8 @@ model MenuItem {
   description     String?
   category        String   // BEBIDA_FRIA, BEBIDA_CALIENTE
   subcategory     String?  // COCTEL, SODA, FRAPPE, INFUSION, CAFE, TE
+  price           Decimal? @db.Decimal(10, 2)
+  imageUrl        String?  @map("image_url")
   isComplimentary Boolean  @default(true) @map("is_complimentary")
   isAvailable     Boolean  @default(true) @map("is_available")
   displayOrder    Int      @default(0) @map("display_order")
@@ -312,13 +320,15 @@ model MenuItem {
 }
 
 model Order {
-  id        String      @id @default(uuid())
-  stayId    String      @unique @map("stay_id")
-  userId    String      @map("user_id")
-  status    OrderStatus @default(PENDIENTE)
-  notes     String?
-  createdAt DateTime    @default(now()) @map("created_at")
-  updatedAt DateTime    @updatedAt @map("updated_at")
+  id          String      @id @default(uuid())
+  stayId      String      @map("stay_id")
+  userId      String      @map("user_id")
+  batchNumber Int         @default(1) @map("batch_number")
+  status      OrderStatus @default(PENDIENTE)
+  notes       String?
+  sentAt      DateTime?   @map("sent_at")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
 
   stay  Stay        @relation(fields: [stayId], references: [id], onDelete: Cascade)
   user  User        @relation(fields: [userId], references: [id], onDelete: Restrict)
@@ -336,6 +346,8 @@ model OrderItem {
   notes           String?
   isComplimentary Boolean         @default(false) @map("is_complimentary")
   status          OrderItemStatus @default(PENDIENTE)
+  isPaid          Boolean         @default(false) @map("is_paid")
+  paidAt          DateTime?       @map("paid_at")
   createdAt       DateTime        @default(now()) @map("created_at")
   updatedAt       DateTime        @updatedAt @map("updated_at")
 

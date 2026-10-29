@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import React, { Suspense, useState, useMemo } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
+import { getErrorMessage } from '@/lib/errors';
 import { evaluatePasswordStrength } from '@/lib/password-validator';
 import { PasswordStrengthMeter } from '@/components/password-strength-meter';
 import logo1 from '../../public/img/logo-jararankhu-transparente.png';
@@ -97,8 +98,8 @@ function ActivateAccountContent() {
         body: JSON.stringify({ token, password }),
       });
       setSuccess(true);
-    } catch (err: any) {
-      setError(err.message || 'Error al activar la cuenta.');
+    } catch (err) {
+      setError(getErrorMessage(err, 'Error al activar la cuenta.'));
     } finally {
       setIsSubmitting(false);
     }

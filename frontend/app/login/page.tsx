@@ -4,7 +4,7 @@ import Image from 'next/image';
 import React, { useState } from 'react';
 import { useAuth } from '@/components/auth-provider';
 import logo1 from '../../public/img/logo-jararankhu-transparente.png';
-import logo2 from '../../public/img/logo-letras-negras.png';
+import { KeyRound, X } from 'lucide-react';
 
 function UserIcon() {
   return <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="h-5 w-5"><circle cx="12" cy="8" r="3.25" stroke="currentColor" strokeWidth="1.8" /><path d="M4.5 20c.8-3.6 3.3-5.5 7.5-5.5s6.7 1.9 7.5 5.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>;
@@ -33,6 +33,7 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showForgotModal, setShowForgotModal] = useState(false);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -87,16 +88,34 @@ export default function LoginPage() {
             <form onSubmit={handleSubmit} className="space-y-5">
               <div>
                 <label htmlFor="username" className="mb-2 block text-sm font-semibold text-slate-300">Usuario</label>
-                <div className="flex items-center rounded-xl border border-white/10 bg-[#0b1220] text-slate-400 transition focus-within:border-[#7c5cff] focus-within:ring-2 focus-within:ring-[#7c5cff]/25"><span className="px-4"><UserIcon /></span><input id="username" type="text" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" autoFocus required placeholder="Ingresa tu usuario" className="min-w-0 flex-1 bg-transparent py-3 pr-4 text-sm text-white outline-none placeholder:text-slate-500" /></div>
+                <div className="flex items-center rounded-xl border border-white/10 bg-[#0b1220] text-slate-400 transition focus-within:border-[#7c5cff] focus-within:ring-2 focus-within:ring-[#7c5cff]/25">
+                  <span className="px-4">
+                    <UserIcon />
+                  </span>
+
+                  <input id="username" type="text" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" autoFocus required placeholder="Ingresa tu usuario" className="min-w-0 flex-1 bg-transparent py-3 pr-4 text-sm text-white outline-none placeholder:text-slate-500" />
+                </div>
               </div>
               <div>
                 <div className="mb-2 flex items-center justify-between">
                   <label htmlFor="password" className="block text-sm font-semibold text-slate-300">Contraseña</label>
-                  <a href="/forgot-password" className="text-xs font-semibold text-[#f0abfc] hover:text-[#7dd3fc] hover:underline">
+                  <button
+                    type="button"
+                    onClick={() => setShowForgotModal(true)}
+                    className="text-xs font-semibold text-[#f0abfc] hover:text-[#7dd3fc] hover:underline"
+                  >
                     ¿Olvidaste tu contraseña?
-                  </a>
+                  </button>
                 </div>
-                <div className="flex items-center rounded-xl border border-white/10 bg-[#0b1220] text-slate-400 transition focus-within:border-[#7c5cff] focus-within:ring-2 focus-within:ring-[#7c5cff]/25"><span className="px-4"><LockIcon /></span><input id="password" type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required placeholder="Ingresa tu contraseña" className="min-w-0 flex-1 bg-transparent py-3 text-sm text-white outline-none placeholder:text-slate-500" /><button type="button" onClick={() => setShowPassword(!showPassword)} className="px-4 py-3 text-slate-400 transition hover:text-[#7dd3fc]" aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}><EyeIcon hidden={showPassword} /></button></div>
+                <div className="flex items-center rounded-xl border border-white/10 bg-[#0b1220] text-slate-400 transition focus-within:border-[#7c5cff] focus-within:ring-2 focus-within:ring-[#7c5cff]/25">
+                  <span className="px-4">
+                    <LockIcon />
+                  </span>
+
+                  <input id="password" type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required placeholder="Ingresa tu contraseña" className="min-w-0 flex-1 bg-transparent py-3 text-sm text-white outline-none placeholder:text-slate-500" />
+                  <button type="button" onClick={() => setShowPassword(!showPassword)} className="px-4 py-3 text-slate-400 transition hover:text-[#7dd3fc]" aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}><EyeIcon hidden={showPassword} />
+                  </button>
+                </div>
               </div>
               <div className="mt-8 flex items-center gap-3"><span className="h-px flex-1 bg-white/10" /><span className="h-2 w-2 rounded-full bg-[#EBB744]" /><span className="h-px flex-1 bg-white/10" /></div>
               <button type="submit" disabled={isSubmitting} className="group flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#C659A2] via-[#F86A7B] to-[#7c5cff] px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-[#C659A2]/25 transition hover:brightness-110 focus:outline-none focus:ring-4 focus:ring-[#7c5cff]/40 disabled:cursor-not-allowed disabled:opacity-60">{isSubmitting ? <><span className="h-4 w-4 animate-spin rounded-full border-2 border-white/45 border-t-white" />Iniciando sesión...</> : <>Ingresar al sistema <ArrowRightIcon /></>}</button>
@@ -104,6 +123,46 @@ export default function LoginPage() {
           </div>
         </div>
       </section>
+
+      {/* Modal Ayuda Recuperación de Contraseña */}
+      {showForgotModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-5 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-3xl border border-white/10 bg-[#121a2e] p-6 text-slate-100 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#7c5cff] to-[#C659A2] text-white">
+                  <KeyRound className="h-5 w-5" />
+                </span>
+                <h3 className="font-extrabold text-base text-white">¿Olvidaste tu contraseña?</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowForgotModal(false)}
+                className="text-slate-400 hover:text-white"
+                aria-label="Cerrar"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="text-xs leading-relaxed text-slate-300">
+              Pana, no te preocupes: para restablecer tu contraseña, <strong>solicítalo directamente al Administrador del sistema</strong>.
+            </p>
+            <div className="rounded-xl border border-white/10 bg-[#0b1220] p-3 text-xs space-y-1.5 text-slate-400">
+              <p className="font-semibold text-slate-200">El proceso es muy rápido:</p>
+              <p>1. El administrador generará una contraseña temporal en su panel.</p>
+              <p>2. Te entregará esa clave temporal.</p>
+              <p>3. Al iniciar sesión, el sistema te pedirá cambiarla inmediatamente por la tuya.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowForgotModal(false)}
+              className="w-full rounded-xl bg-gradient-to-r from-[#C659A2] to-[#7c5cff] py-2.5 text-xs font-bold text-white hover:brightness-110"
+            >
+              Entendido
+            </button>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

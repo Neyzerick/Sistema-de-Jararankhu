@@ -1,25 +1,29 @@
 /**
- * Utilidad de tarifas y cálculo de estadias en Jararankhu Anticafé
- * Basada en el tarifario fijo oficial y regla de tolerancia de 10 min (+1 Bs / 10 min por cliente)
+ * Utilidad de tarifas y cálculo de estadías en Jararankhu Anticafé
+ * Basada en el tarifario escalonado oficial por tiempo de permanencia por persona
+ *
+ * Precio   Rango de permanencia (t = tiempo transcurrido desde el ingreso)
+ * Bs 6     00:00:00 <= t < 01:06:00  (< 66 min / 3960s)
+ * Bs 7     01:06:00 <= t < 01:16:00  (< 76 min / 4560s)
+ * Bs 8     01:16:00 <= t < 01:26:00  (< 86 min / 5160s)
+ * Bs 9     01:26:00 <= t < 01:36:00  (< 96 min / 5760s)
+ * Bs 10    01:36:00 <= t < 01:46:00  (< 106 min / 6360s)
+ * Bs 11    01:46:00 <= t < 02:06:00  (< 126 min / 7560s)
+ * Bs 12    02:06:00 <= t < 02:16:00  (< 136 min / 8160s)
+ * Bs 13    02:16:00 <= t < 02:26:00  (< 146 min / 8760s)
+ * Bs 14    02:26:00 <= t < 02:36:00  (< 156 min / 9360s)
+ * Bs 15    02:36:00 <= t < 03:06:00  (< 186 min / 11160s) -> Cortesía extra: Snack o bebida
+ * Bs 16    03:06:00 <= t < 03:16:00  (< 196 min / 11760s)
+ * Bs 17    03:16:00 <= t < 03:26:00  (< 206 min / 12360s)
+ * Bs 18    03:26:00 <= t < 04:06:00  (< 246 min / 14760s)
+ * Bs 21    04:06:00 <= t < 05:06:00  (< 306 min / 18360s)
+ * Bs 24    05:06:00 <= t < 06:06:00  (< 366 min / 21960s) -> Cortesía extra: Snack o bebida
+ * Bs 26    06:06:00 <= t < 07:06:00  (< 426 min / 25560s)
+ * Bs 28    07:06:00 <= t < 08:06:00  (< 486 min / 29160s)
+ * Bs 30    t >= 08:06:00             (>= 486 min / 29160s) Todo el día
  */
 
-export const FIXED_TIERS: Record<number, number> = {
-  1: 6.00,
-  2: 11.00,
-  3: 15.00,
-  4: 18.00,
-  5: 21.00,
-  6: 24.00,
-  7: 26.00,
-  8: 28.00,
-  12: 30.00, // Todo el día
-};
-
-export const ALL_DAY_HOURS = 12;
-export const ALL_DAY_RATE = 30.00;
-export const TOLERANCE_MINUTES = 10;
-export const EXTRA_RATE_PER_INTERVAL = 1.00; // 1 Bs por cada 10 min de exceso por persona
-export const EXTRA_INTERVAL_MINUTES = 10;
+export const ALL_DAY_RATE = 30.0;
 
 export interface StayPricingBreakdown {
   elapsedMinutes: number;
@@ -34,115 +38,78 @@ export interface StayPricingBreakdown {
   costPerPerson: number;
   totalCost: number;
   complimentaryDrinksCount: number;
+  complimentaryPerks: string[];
+}
+
+/**
+ * Calcula el precio exacto según los segundos transcurridos
+ */
+export function getPricingForSeconds(totalSeconds: number): number {
+  const s = Math.max(0, totalSeconds);
+  if (s < 3960) return 6; // < 01:06:00
+  if (s < 4560) return 7; // < 01:16:00
+  if (s < 5160) return 8; // < 01:26:00
+  if (s < 5760) return 9; // < 01:36:00
+  if (s < 6360) return 10; // < 01:46:00
+  if (s < 7560) return 11; // < 02:06:00
+  if (s < 8160) return 12; // < 02:16:00
+  if (s < 8760) return 13; // < 02:26:00
+  if (s < 9360) return 14; // < 02:36:00
+  if (s < 11160) return 15; // < 03:06:00
+  if (s < 11760) return 16; // < 03:16:00
+  if (s < 12360) return 17; // < 03:26:00
+  if (s < 14760) return 18; // < 04:06:00
+  if (s < 18360) return 21; // < 05:06:00
+  if (s < 21960) return 24; // < 06:06:00
+  if (s < 25560) return 26; // < 07:06:00
+  if (s < 29160) return 28; // < 08:06:00
+  return 30; // >= 08:06:00 (Todo el día)
+}
+
+/**
+ * Retorna el precio exacto por persona según los minutos de permanencia
+ */
+export function getPricingForMinutes(minutes: number): number {
+  return getPricingForSeconds(minutes * 60);
+}
+
+/**
+ * Retorna las notificaciones de cortesías por permanencia alcanzadas
+ */
+export function getComplimentaryPerksForSeconds(totalSeconds: number): string[] {
+  const perks: string[] = [];
+  if (totalSeconds >= 9360) {
+    perks.push('🎁 Cortesía extra: Entregar 1 snack o bebida (Tarifa Bs 15)');
+  }
+  if (totalSeconds >= 18360) {
+    perks.push('🎁 Cortesía extra adicional: Entregar 2do snack o bebida (Tarifa Bs 24)');
+  }
+  return perks;
+}
+
+/**
+ * Retorna las cortesías ganadas según los minutos de permanencia
+ */
+export function getComplimentaryPerks(minutes: number): string[] {
+  return getComplimentaryPerksForSeconds(minutes * 60);
 }
 
 /**
  * Calcula la tarifa por persona en modo cronómetro abierto según los minutos reales transcurridos
  */
 export function calculatePersonPricing(elapsedMinutes: number) {
-  const minutes = Math.max(0, elapsedMinutes);
-
-  // 1ra hora (0 a 60 min, con 10 min de tolerancia hasta 70 min)
-  if (minutes <= 60 + TOLERANCE_MINUTES) {
-    return {
-      elapsedMinutes: minutes,
-      effectiveHours: 1,
-      inTolerance: minutes > 60 && minutes <= 70,
-      cost: 6.00,
-      isAllDay: false,
-    };
-  }
-
-  // 2da hora (hasta 120 + 10 = 130 min)
-  if (minutes <= 120 + TOLERANCE_MINUTES) {
-    return {
-      elapsedMinutes: minutes,
-      effectiveHours: 2,
-      inTolerance: minutes > 120 && minutes <= 130,
-      cost: 11.00,
-      isAllDay: false,
-    };
-  }
-
-  // 3ra hora (hasta 180 + 10 = 190 min)
-  if (minutes <= 180 + TOLERANCE_MINUTES) {
-    return {
-      elapsedMinutes: minutes,
-      effectiveHours: 3,
-      inTolerance: minutes > 180 && minutes <= 190,
-      cost: 15.00,
-      isAllDay: false,
-    };
-  }
-
-  // 4ta hora (hasta 240 + 10 = 250 min)
-  if (minutes <= 240 + TOLERANCE_MINUTES) {
-    return {
-      elapsedMinutes: minutes,
-      effectiveHours: 4,
-      inTolerance: minutes > 240 && minutes <= 250,
-      cost: 18.00,
-      isAllDay: false,
-    };
-  }
-
-  // 5ta hora (hasta 300 + 10 = 310 min)
-  if (minutes <= 300 + TOLERANCE_MINUTES) {
-    return {
-      elapsedMinutes: minutes,
-      effectiveHours: 5,
-      inTolerance: minutes > 300 && minutes <= 310,
-      cost: 21.00,
-      isAllDay: false,
-    };
-  }
-
-  // 6ta hora (hasta 360 + 10 = 370 min)
-  if (minutes <= 360 + TOLERANCE_MINUTES) {
-    return {
-      elapsedMinutes: minutes,
-      effectiveHours: 6,
-      inTolerance: minutes > 360 && minutes <= 370,
-      cost: 24.00,
-      isAllDay: false,
-    };
-  }
-
-  // 7ma hora (hasta 420 + 10 = 430 min)
-  if (minutes <= 420 + TOLERANCE_MINUTES) {
-    return {
-      elapsedMinutes: minutes,
-      effectiveHours: 7,
-      inTolerance: minutes > 420 && minutes <= 430,
-      cost: 26.00,
-      isAllDay: false,
-    };
-  }
-
-  // 8va hora (hasta 480 + 10 = 490 min)
-  if (minutes <= 480 + TOLERANCE_MINUTES) {
-    return {
-      elapsedMinutes: minutes,
-      effectiveHours: 8,
-      inTolerance: minutes > 480 && minutes <= 490,
-      cost: 28.00,
-      isAllDay: false,
-    };
-  }
-
-  // 9 horas en adelante -> Tarifa plana todo el día
+  const cost = getPricingForMinutes(elapsedMinutes);
+  const perks = getComplimentaryPerks(elapsedMinutes);
   return {
-    elapsedMinutes: minutes,
-    effectiveHours: 12,
-    inTolerance: false,
-    cost: ALL_DAY_RATE, // 30.00
-    isAllDay: true,
+    elapsedMinutes,
+    cost,
+    perks,
+    isAllDay: cost >= ALL_DAY_RATE,
   };
 }
 
 /**
- * Calcula el costo total de una estadía según el número de personas, horas solicitadas
- * y tiempo transcurrido, aplicando la tolerancia de 10 min y recargos por exceso.
+ * Calcula el costo total de una estadía según el número de personas y tiempo transcurrido
  */
 export function calculateStayPricing(
   elapsedMinutes: number,
@@ -150,73 +117,24 @@ export function calculateStayPricing(
   requestedHours = 1,
 ): StayPricingBreakdown {
   const count = Math.max(1, peopleCount);
-  const isAllDay = requestedHours >= 12 || requestedHours >= 9;
-  const requestedMinutes = isAllDay ? 720 : requestedHours * 60;
-
-  // Tarifa base por persona según paquete de horas
-  let baseRatePerPerson = 6.00;
-  if (isAllDay) {
-    baseRatePerPerson = ALL_DAY_RATE;
-  } else if (FIXED_TIERS[requestedHours]) {
-    baseRatePerPerson = FIXED_TIERS[requestedHours];
-  } else if (requestedHours >= 8) {
-    baseRatePerPerson = 28.00;
-  } else {
-    baseRatePerPerson = Math.max(6.00, requestedHours * 6.00);
-  }
-
-  // Si eligió todo el día, tarifa plana
-  if (isAllDay) {
-    return {
-      elapsedMinutes,
-      requestedHours,
-      requestedMinutes,
-      isAllDay: true,
-      baseRatePerPerson,
-      extraMinutes: 0,
-      inTolerance: false,
-      isExpired: false,
-      extraRatePerPerson: 0,
-      costPerPerson: baseRatePerPerson,
-      totalCost: baseRatePerPerson * count,
-      complimentaryDrinksCount: count,
-    };
-  }
-
-  const extraMinutes = Math.max(0, elapsedMinutes - requestedMinutes);
-  let extraRatePerPerson = 0;
-  let inTolerance = false;
-  let isExpired = false;
-
-  if (extraMinutes > 0) {
-    if (extraMinutes < TOLERANCE_MINUTES) {
-      // Dentro de los 10 minutos de tolerancia: no hay recargo económico
-      inTolerance = true;
-      extraRatePerPerson = 0;
-    } else {
-      // 10 minutos o más: +1 Bs por cada 10 minutos de exceso por cliente
-      isExpired = true;
-      const intervals = Math.floor(extraMinutes / EXTRA_INTERVAL_MINUTES);
-      extraRatePerPerson = intervals * EXTRA_RATE_PER_INTERVAL;
-    }
-  }
-
-  // Costo por persona con tope opcional de tarifa diaria (30 Bs)
-  const costPerPerson = Math.min(ALL_DAY_RATE, baseRatePerPerson + extraRatePerPerson);
+  const costPerPerson = getPricingForMinutes(elapsedMinutes);
   const totalCost = Math.round(costPerPerson * count * 100) / 100;
+  const isAllDay = costPerPerson >= ALL_DAY_RATE;
+  const complimentaryPerks = getComplimentaryPerks(elapsedMinutes);
 
   return {
     elapsedMinutes,
     requestedHours,
-    requestedMinutes,
-    isAllDay: false,
-    baseRatePerPerson,
-    extraMinutes,
-    inTolerance,
-    isExpired,
-    extraRatePerPerson,
+    requestedMinutes: requestedHours * 60,
+    isAllDay,
+    baseRatePerPerson: costPerPerson,
+    extraMinutes: 0,
+    inTolerance: false,
+    isExpired: false,
+    extraRatePerPerson: 0,
     costPerPerson,
     totalCost,
     complimentaryDrinksCount: count,
+    complimentaryPerks,
   };
 }

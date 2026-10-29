@@ -1,8 +1,11 @@
 export interface User {
   id: string;
   username: string;
-  email: string;
+  firstName: string;
+  lastName: string;
+  email?: string | null;
   accessStatus: 'PENDING_ACTIVATION' | 'ACTIVE' | 'INACTIVE';
+  mustChangePassword: boolean;
   roles: string[];
 }
 
@@ -13,8 +16,9 @@ export interface LoginResponse {
 
 // Las cookies HttpOnly gestionan la sesión automáticamente a través del proxy BFF.
 // Se conservan estas funciones como no-op seguras para retrocompatibilidad.
-export function saveToken(_token: string) {
+export function saveToken(token: string) {
   // No-op: el token ahora se almacena en cookie HttpOnly gestionada por el servidor
+  void token;
 }
 
 export function getToken(): string | null {

@@ -32,6 +32,12 @@ export const AUTH_CONSTANTS = {
   MAX_FAILED_LOGIN_ATTEMPTS: 3,
 
   /**
+   * Maximum length accepted for a password. Prevents oversized payloads and
+   * bcrypt truncation surprises (bcrypt only considers the first 72 bytes).
+   */
+  MAX_PASSWORD_LENGTH: 128,
+
+  /**
    * Duration of the temporary account lock in minutes after exceeding failed attempts.
    */
   ACCOUNT_LOCK_DURATION_MINUTES: 15,

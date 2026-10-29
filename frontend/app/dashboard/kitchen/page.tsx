@@ -1,0 +1,842 @@
+'use client';
+
+import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import {
+  CheckCircle2,
+  ChefHat,
+  ChevronDown,
+  ChevronUp,
+  Clock3,
+  Coffee,
+  Package,
+  RefreshCw,
+  Sparkles,
+  Users,
+  Volume2,
+  VolumeX,
+  CheckSquare,
+  Square,
+  Utensils,
+} from 'lucide-react';
+import { apiFetch } from '@/lib/api';
+import { getErrorMessage } from '@/lib/errors';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TIPOS
+// ─────────────────────────────────────────────────────────────────────────────
+
+interface MenuItemData {
+  id: number;
+  name: string;
+  category: string;
+  subcategory?: string;
+  isComplimentary: boolean;
+}
+
+interface OrderItemData {
+  id: string;
+  orderId: string;
+  menuItemId: number;
+  quantity: number;
+  variant?: string;
+  notes?: string;
+  isComplimentary: boolean; // fuente de verdad: cortesía vs adicional
+  status: 'PENDIENTE' | 'EN_PREPARACION' | 'LISTO' | 'ENTREGADO' | 'CANCELADO';
+  menuItem: MenuItemData;
+}
+
+interface KitchenOrder {
+  id: string;
+  stayId: string;
+  batchNumber: number;
+  sentAt: string; // ISO datetime — base del temporizador de este envío
+  status: 'PENDIENTE' | 'EN_PREPARACION' | 'LISTO' | 'ENTREGADO' | 'CANCELADO';
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+  stay: {
+    id: string;
+    clientName: string;
+    peopleCount: number;
+    requestedHours: number;
+    startTime: string;
+    status: string;
+    notes?: string;
+    user?: { id: string; username: string };
+  };
+  user: { id: string; username: string };
+  items: OrderItemData[];
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// HELPERS
+// ─────────────────────────────────────────────────────────────────────────────
+
+function formatElapsed(sentAt: string, now: number): string {
+  const diff = Math.max(0, now - new Date(sentAt).getTime());
+  const totalSecs = Math.floor(diff / 1000);
+  const h = Math.floor(totalSecs / 3600);
+  const m = Math.floor((totalSecs % 3600) / 60);
+  const s = totalSecs % 60;
+  if (h > 0) {
+    return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+  }
+  return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+}
+
+function formatTime(dateStr: string): string {
+  try {
+    const d = new Date(dateStr);
+    return `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`;
+  } catch {
+    return '--:--';
+  }
+}
+
+function getElapsedColor(sentAt: string, now: number): string {
+  const mins = (now - new Date(sentAt).getTime()) / 60000;
+  if (mins < 5) return 'text-emerald-400';
+  if (mins < 10) return 'text-yellow-400';
+  if (mins < 15) return 'text-orange-400';
+  return 'text-rose-400';
+}
+
+const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
+  EN_PREPARACION: { label: 'En preparación', cls: 'bg-sky-500/15 text-sky-300 border border-sky-500/30' },
+  LISTO: { label: 'Listo ✓', cls: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35' },
+  ENTREGADO: { label: 'Entregado', cls: 'bg-white/8 text-slate-400 border border-white/10' },
+  CANCELADO: { label: 'Cancelado', cls: 'bg-rose-500/15 text-rose-400 border border-rose-500/30' },
+  PENDIENTE: { label: 'Pendiente', cls: 'bg-yellow-500/15 text-yellow-300 border border-yellow-500/30' },
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// COMPONENTE PRINCIPAL
+// ─────────────────────────────────────────────────────────────────────────────
+
+export default function KitchenDashboardPage() {
+  const [orders, setOrders] = useState<KitchenOrder[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [currentTime, setCurrentTime] = useState<number>(0);
+
+  // Set de IDs de ítems seleccionados (global, las UUIDs son únicas)
+  const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set());
+
+  // IDs de órdenes que están siendo procesadas (confirmar)
+  const [confirmingOrderId, setConfirmingOrderId] = useState<string | null>(null);
+
+  // Filtro por estado
+  const [filterTab, setFilterTab] = useState<'ALL' | 'EN_PREPARACION' | 'LISTO'>('ALL');
+
+  // Grupos colapsados (por defecto todos expandidos para ver los pedidos que llegan)
+  const [collapsedGroupIds, setCollapsedGroupIds] = useState<Set<string>>(new Set());
+
+  const toggleGroupCollapse = (stayId: string) => {
+    setCollapsedGroupIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(stayId)) next.delete(stayId);
+      else next.add(stayId);
+      return next;
+    });
+  };
+
+  const expandAllGroups = () => setCollapsedGroupIds(new Set());
+  const collapseAllGroups = () => {
+    const allIds = new Set(filteredOrders.map((o) => o.stayId));
+    setCollapsedGroupIds(allIds);
+  };
+
+  const prevOrderCountRef = useRef(0);
+
+  // Temporizador en vivo (cada segundo)
+  useEffect(() => {
+    const t = setInterval(() => setCurrentTime(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  // ─── CARGA DE DATOS ────────────────────────────────────────────────────────
+
+  const loadOrders = useCallback(async (silent = false) => {
+    try {
+      if (!silent) setIsRefreshing(true);
+      const data = await apiFetch<KitchenOrder[]>('/orders/kitchen');
+      setOrders(data);
+
+      // Notificación de sonido si llegaron nuevos pedidos
+      if (silent && data.length > prevOrderCountRef.current && soundEnabled) {
+        try {
+          const audio = new Audio('/sounds/notification.mp3');
+          audio.volume = 0.6;
+          audio.play().catch(() => {});
+        } catch {}
+      }
+      prevOrderCountRef.current = data.length;
+    } catch (err) {
+      if (!silent) setFeedback({ type: 'error', message: getErrorMessage(err, 'Error al cargar pedidos') });
+    } finally {
+      setIsLoading(false);
+      setIsRefreshing(false);
+    }
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    loadOrders(false);
+  }, [loadOrders]);
+
+  // Auto-refresh cada 10 segundos
+  useEffect(() => {
+    const interval = setInterval(() => loadOrders(true), 10000);
+    return () => clearInterval(interval);
+  }, [loadOrders]);
+
+  // Limpiar feedback
+  useEffect(() => {
+    if (feedback) {
+      const t = setTimeout(() => setFeedback(null), 3500);
+      return () => clearTimeout(t);
+    }
+  }, [feedback]);
+
+  // ─── SELECCIÓN ─────────────────────────────────────────────────────────────
+
+  const toggleItem = (itemId: string) => {
+    setSelectedItemIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(itemId)) next.delete(itemId);
+      else next.add(itemId);
+      return next;
+    });
+  };
+
+  const selectAllOfType = (order: KitchenOrder, type: 'cortesia' | 'adicional') => {
+    const targets = order.items.filter((i) => {
+      const match = type === 'cortesia' ? i.isComplimentary : !i.isComplimentary;
+      return match && i.status !== 'LISTO' && i.status !== 'ENTREGADO' && i.status !== 'CANCELADO';
+    });
+    setSelectedItemIds((prev) => {
+      const next = new Set(prev);
+      targets.forEach((i) => next.add(i.id));
+      return next;
+    });
+  };
+
+  const deselectAll = (order: KitchenOrder) => {
+    setSelectedItemIds((prev) => {
+      const next = new Set(prev);
+      order.items.forEach((i) => next.delete(i.id));
+      return next;
+    });
+  };
+
+  // IDs seleccionados que pertenecen a una orden específica
+  const getOrderSelectedIds = (order: KitchenOrder): string[] =>
+    order.items.filter((i) => selectedItemIds.has(i.id)).map((i) => i.id);
+
+  // ─── CONFIRMAR PREPARADOS ──────────────────────────────────────────────────
+
+  const handleConfirmBatchReady = async (order: KitchenOrder) => {
+    const ids = getOrderSelectedIds(order);
+    if (ids.length === 0) return;
+
+    setConfirmingOrderId(order.id);
+    try {
+      await apiFetch(`/orders/${order.id}/items/batch-ready`, {
+        method: 'PATCH',
+        body: JSON.stringify({ itemIds: ids }),
+      });
+      // Limpiar selección de esta orden
+      setSelectedItemIds((prev) => {
+        const next = new Set(prev);
+        ids.forEach((id) => next.delete(id));
+        return next;
+      });
+      setFeedback({ type: 'success', message: `✓ ${ids.length} ítem(s) marcado(s) como preparado(s)` });
+      await loadOrders(true);
+    } catch (err) {
+      setFeedback({ type: 'error', message: getErrorMessage(err, 'Error al confirmar preparados') });
+    } finally {
+      setConfirmingOrderId(null);
+    }
+  };
+
+  // ─── MARCAR TODO LISTO (atajo del chef) ───────────────────────────────────
+
+  const handleMarkAllReady = async (orderId: string) => {
+    setConfirmingOrderId(orderId);
+    try {
+      await apiFetch(`/orders/${orderId}/ready`, { method: 'POST' });
+      setFeedback({ type: 'success', message: '✓ Pedido completo marcado como LISTO' });
+      await loadOrders(true);
+    } catch (err) {
+      setFeedback({ type: 'error', message: getErrorMessage(err, 'Error al marcar pedido listo') });
+    } finally {
+      setConfirmingOrderId(null);
+    }
+  };
+
+  // ─── FILTRADO Y AGRUPAR POR ESTADÍA ────────────────────────────────────────
+
+  const filteredOrders = useMemo(() => {
+    return orders.filter((o) => {
+      const hasPendingItems = o.items.some((i) => i.status === 'EN_PREPARACION' || i.status === 'PENDIENTE');
+      const isBatchReady = o.status === 'LISTO' || !hasPendingItems;
+      if (filterTab === 'EN_PREPARACION') return hasPendingItems;
+      if (filterTab === 'LISTO') return isBatchReady;
+      return true;
+    });
+  }, [orders, filterTab]);
+
+  const stats = useMemo(() => {
+    const inPrep = orders.filter((o) => o.items.some((i) => i.status === 'EN_PREPARACION' || i.status === 'PENDIENTE')).length;
+    const ready = orders.filter((o) => o.status === 'LISTO' || !o.items.some((i) => i.status === 'EN_PREPARACION' || i.status === 'PENDIENTE')).length;
+    return { inPrep, ready, total: orders.length };
+  }, [orders]);
+
+  const groupedByStay = useMemo(() => {
+    return filteredOrders.reduce<Record<string, KitchenOrder[]>>((acc, order) => {
+      const key = order.stayId;
+      if (!acc[key]) acc[key] = [];
+      acc[key].push(order);
+      return acc;
+    }, {});
+  }, [filteredOrders]);
+
+  // ─── LOADING ───────────────────────────────────────────────────────────────
+
+  if (isLoading) {
+    return (
+      <div className="flex h-full items-center justify-center">
+        <div className="flex flex-col items-center gap-3">
+          <ChefHat className="h-10 w-10 animate-pulse text-[#C659A2]" />
+          <p className="text-sm text-slate-400">Cargando cocina…</p>
+        </div>
+      </div>
+    );
+  }
+
+  // ─── RENDER ────────────────────────────────────────────────────────────────
+
+  return (
+    <div className="flex h-full flex-col gap-4 overflow-y-auto p-4 sm:p-6">
+
+      {/* ── HEADER ── */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#C659A2] to-[#7c5cff]">
+            <ChefHat className="h-5 w-5 text-white" />
+          </div>
+          <div>
+            <h1 className="text-lg font-black text-white">Cocina</h1>
+            <p className="text-xs text-slate-400">
+              {orders.length === 0
+                ? 'Sin pedidos pendientes'
+                : `${orders.length} pedido(s) activo(s)`}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {/* Toggle sonido */}
+          <button
+            type="button"
+            onClick={() => setSoundEnabled((v) => !v)}
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-400 transition hover:bg-white/10 hover:text-white"
+            title={soundEnabled ? 'Silenciar notificaciones' : 'Activar notificaciones'}
+          >
+            {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+          </button>
+
+          {/* Refrescar */}
+          <button
+            type="button"
+            onClick={() => loadOrders(false)}
+            disabled={isRefreshing}
+            className="flex h-9 items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 text-xs font-semibold text-slate-300 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+            Actualizar
+          </button>
+        </div>
+      </div>
+
+      {/* ── TABS DE FILTRO RÁPIDO Y CONTROL DE GRUPOS ── */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/8 pb-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setFilterTab('ALL')}
+            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+              filterTab === 'ALL'
+                ? 'bg-gradient-to-r from-[#C659A2] to-[#7c5cff] text-white shadow'
+                : 'bg-white/5 text-slate-400 hover:bg-white/10 hover:text-slate-200'
+            }`}
+          >
+            <span>Todos en Cocina</span>
+            <span className="rounded-full bg-black/25 px-1.5 py-0.2 text-[10px] font-black">
+              {stats.total}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setFilterTab('EN_PREPARACION')}
+            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+              filterTab === 'EN_PREPARACION'
+                ? 'bg-sky-600 text-white shadow'
+                : 'bg-white/5 text-slate-400 hover:bg-white/10 hover:text-slate-200'
+            }`}
+          >
+            <Utensils className="h-3 w-3" />
+            <span>Por Preparar</span>
+            <span className="rounded-full bg-black/25 px-1.5 py-0.2 text-[10px] font-black">
+              {stats.inPrep}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setFilterTab('LISTO')}
+            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+              filterTab === 'LISTO'
+                ? 'bg-emerald-600 text-white shadow'
+                : 'bg-white/5 text-slate-400 hover:bg-white/10 hover:text-slate-200'
+            }`}
+          >
+            <CheckCircle2 className="h-3 w-3" />
+            <span>Listos / Por Recoger</span>
+            <span className="rounded-full bg-black/25 px-1.5 py-0.2 text-[10px] font-black">
+              {stats.ready}
+            </span>
+          </button>
+        </div>
+
+        {/* Controles de expansión de grupos */}
+        {Object.keys(groupedByStay).length > 0 && (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={expandAllGroups}
+              className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-slate-400 hover:bg-white/8 hover:text-white transition"
+            >
+              <ChevronDown className="h-3.5 w-3.5" />
+              <span>Desplegar todos</span>
+            </button>
+            <span className="text-slate-700">|</span>
+            <button
+              type="button"
+              onClick={collapseAllGroups}
+              className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-slate-400 hover:bg-white/8 hover:text-white transition"
+            >
+              <ChevronUp className="h-3.5 w-3.5" />
+              <span>Plegar todos</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* ── FEEDBACK ── */}
+      {feedback && (
+        <div
+          className={`rounded-xl border px-4 py-3 text-sm font-medium ${
+            feedback.type === 'success'
+              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+              : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+          }`}
+        >
+          {feedback.message}
+        </div>
+      )}
+
+      {/* ── EMPTY STATE ── */}
+      {orders.length === 0 && (
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 py-20">
+          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white/5 border border-white/8">
+            <Sparkles className="h-8 w-8 text-slate-500" />
+          </div>
+          <div className="text-center">
+            <p className="font-bold text-white">¡Todo al día!</p>
+            <p className="mt-1 text-sm text-slate-500">No hay pedidos pendientes en cocina.</p>
+          </div>
+        </div>
+      )}
+
+      {/* ── GRID DE GRUPOS (3 COLUMNAS) ── */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start">
+        {(Object.entries(groupedByStay) as [string, KitchenOrder[]][]).map(([stayId, stayOrders]) => {
+          const stay = stayOrders[0].stay;
+          const isCollapsed = collapsedGroupIds.has(stayId);
+          const isGroupAllReady = stayOrders.every(
+            (o) =>
+              o.status === 'LISTO' ||
+              o.items.every((i) => ['LISTO', 'ENTREGADO', 'CANCELADO'].includes(i.status)),
+          );
+          const totalItemsInGroup = stayOrders
+            .flatMap((o) => o.items)
+            .reduce((sum, i) => sum + i.quantity, 0);
+
+          return (
+            <div
+              key={stayId}
+              className={`flex flex-col rounded-3xl border shadow-lg overflow-hidden transition-all duration-200 ${
+                isGroupAllReady
+                  ? 'border-emerald-500/30 bg-[#0c1824]'
+                  : 'border-white/10 bg-[#0d1628]'
+              }`}
+            >
+              {/* Encabezado del grupo (Clic para desplegar / contraer) */}
+              <div
+                onClick={() => toggleGroupCollapse(stayId)}
+                className="flex items-center justify-between gap-2 p-3 bg-white/[0.04] border-b border-white/8 cursor-pointer select-none hover:bg-white/[0.08] transition"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
+                      isGroupAllReady
+                        ? 'bg-emerald-500/20 text-emerald-400'
+                        : 'bg-[#C659A2]/20 text-[#C659A2]'
+                    }`}
+                  >
+                    <Users className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-black text-sm text-white truncate">
+                        {stay.clientName || 'Grupo sin nombre'}
+                      </span>
+                      <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
+                        {stay.peopleCount} {stay.peopleCount === 1 ? 'persona' : 'personas'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      Ingreso {formatTime(stay.startTime)} ·{' '}
+                      <span className="font-bold text-slate-300">
+                        {stayOrders.length} {stayOrders.length === 1 ? 'pedido' : 'pedidos'}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {isGroupAllReady ? (
+                    <span className="rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 px-2 py-0.5 text-[9px] font-black uppercase">
+                      ✓ Todo listo
+                    </span>
+                  ) : (
+                    <span className="rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/35 px-2 py-0.5 text-[9px] font-black uppercase">
+                      En cocina
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/5 text-slate-400 hover:text-white hover:bg-white/10 transition"
+                    title={isCollapsed ? 'Desplegar pedidos' : 'Contraer pedidos'}
+                  >
+                    {isCollapsed ? (
+                      <ChevronDown className="h-4 w-4" />
+                    ) : (
+                      <ChevronUp className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Pedidos desplegables de esta estadía */}
+              {!isCollapsed ? (
+                <div className="flex flex-col gap-3 p-3">
+                  {stayOrders
+                    .sort((a, b) => a.batchNumber - b.batchNumber)
+                    .map((order) => {
+                      const cortesias = order.items.filter((i) => i.isComplimentary);
+                      const adicionales = order.items.filter((i) => !i.isComplimentary);
+                      const orderSelectedIds = getOrderSelectedIds(order);
+                      const isConfirming = confirmingOrderId === order.id;
+                      const elapsedColor = getElapsedColor(order.sentAt, currentTime);
+                      const pendingCortesias = cortesias.filter(
+                        (i) => !['LISTO', 'ENTREGADO', 'CANCELADO'].includes(i.status),
+                      );
+                      const pendingAdicionales = adicionales.filter(
+                        (i) => !['LISTO', 'ENTREGADO', 'CANCELADO'].includes(i.status),
+                      );
+                      const readyItemCount = order.items.filter((i) => i.status === 'LISTO').length;
+                      const totalBatchItems = order.items.length;
+                      const isBatchAllReady =
+                        order.status === 'LISTO' ||
+                        (pendingCortesias.length === 0 && pendingAdicionales.length === 0);
+
+                      return (
+                        <div
+                          key={order.id}
+                          className={`rounded-2xl border overflow-hidden transition ${
+                            isBatchAllReady
+                              ? 'border-emerald-500/40 bg-[#12222a] shadow-[0_0_20px_rgba(16,185,129,0.12)]'
+                              : 'border-white/8 bg-[#121a2e]'
+                          }`}
+                        >
+                          {/* Banner de estado completado */}
+                          {isBatchAllReady ? (
+                            <div className="flex items-center justify-between gap-2 bg-emerald-500/15 border-b border-emerald-500/30 px-3.5 py-2 text-xs font-bold text-emerald-300">
+                              <div className="flex items-center gap-1.5">
+                                <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
+                                <span className="text-[11px]">✓ ¡Pedido preparado!</span>
+                              </div>
+                              <span className="text-[9px] font-black uppercase tracking-wider bg-emerald-500/20 px-2 py-0.5 rounded-full border border-emerald-500/35">
+                                Listo
+                              </span>
+                            </div>
+                          ) : readyItemCount > 0 ? (
+                            <div className="flex items-center justify-between bg-sky-500/10 border-b border-sky-500/20 px-3.5 py-1.5 text-[11px] font-bold text-sky-300">
+                              <span>{readyItemCount}/{totalBatchItems} preparados</span>
+                              <span className="text-[10px] text-slate-400">({totalBatchItems - readyItemCount} por preparar)</span>
+                            </div>
+                          ) : null}
+
+                          {/* ─ Cabecera del pedido ─ */}
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/8 bg-white/3 px-3.5 py-2.5">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <div className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#C659A2]/20 to-[#7c5cff]/20 border border-[#C659A2]/25 px-2 py-0.5">
+                                <Package className="h-3 w-3 text-[#C659A2]" />
+                                <span className="text-xs font-black text-white">Pedido #{order.batchNumber}</span>
+                              </div>
+
+                              {/* Temporizador */}
+                              <div className="flex items-center gap-1">
+                                <Clock3 className={`h-3.5 w-3.5 ${elapsedColor}`} />
+                                <span className={`font-mono text-xs font-bold ${elapsedColor}`}>
+                                  {formatElapsed(order.sentAt, currentTime)}
+                                </span>
+                              </div>
+
+                              <span className="text-[11px] text-slate-500">
+                                @<span className="text-slate-300">{order.user.username}</span>
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-1.5">
+                              <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${STATUS_BADGE[order.status]?.cls ?? ''}`}>
+                                {STATUS_BADGE[order.status]?.label ?? order.status}
+                              </span>
+                              {/* Marcar TODO listo (atajo) */}
+                              <button
+                                type="button"
+                                onClick={() => handleMarkAllReady(order.id)}
+                                disabled={isConfirming}
+                                className="flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-40"
+                              >
+                                <CheckCircle2 className="h-3 w-3" /> Todo listo
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* ─ Ítems ─ */}
+                          <div className="divide-y divide-white/5 px-3.5 py-2">
+                            {/* CORTESÍAS */}
+                            {cortesias.length > 0 && (
+                              <div className="pb-2.5 pt-1">
+                                <div className="mb-1.5 flex items-center justify-between">
+                                  <div className="flex items-center gap-1.5">
+                                    <Coffee className="h-3.5 w-3.5 text-pink-400" />
+                                    <span className="text-[10px] font-black tracking-wide text-pink-400 uppercase">
+                                      Cortesías
+                                    </span>
+                                    <span className="rounded-full bg-pink-500/15 px-1.5 py-0.5 text-[9px] font-bold text-pink-400">
+                                      {cortesias.length}
+                                    </span>
+                                  </div>
+                                  {pendingCortesias.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => selectAllOfType(order, 'cortesia')}
+                                      className="flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-semibold text-pink-400 hover:bg-pink-500/10 transition"
+                                    >
+                                      <CheckSquare className="h-3 w-3" /> Sel. cortesías
+                                    </button>
+                                  )}
+                                </div>
+
+                                {cortesias.map((item) => {
+                                  const isDone = ['LISTO', 'ENTREGADO', 'CANCELADO'].includes(item.status);
+                                  const isSelected = selectedItemIds.has(item.id);
+                                  return (
+                                    <ItemRow
+                                      key={item.id}
+                                      item={item}
+                                      isDone={isDone}
+                                      isSelected={isSelected}
+                                      onToggle={() => !isDone && toggleItem(item.id)}
+                                      colorClass="pink"
+                                    />
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {/* ADICIONALES */}
+                            {adicionales.length > 0 && (
+                              <div className="pb-2.5 pt-1">
+                                <div className="mb-1.5 flex items-center justify-between">
+                                  <div className="flex items-center gap-1.5">
+                                    <Utensils className="h-3.5 w-3.5 text-sky-400" />
+                                    <span className="text-[10px] font-black tracking-wide text-sky-400 uppercase">
+                                      Adicionales
+                                    </span>
+                                    <span className="rounded-full bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-bold text-sky-400">
+                                      {adicionales.length}
+                                    </span>
+                                  </div>
+                                  {pendingAdicionales.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => selectAllOfType(order, 'adicional')}
+                                      className="flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-semibold text-sky-400 hover:bg-sky-500/10 transition"
+                                    >
+                                      <CheckSquare className="h-3 w-3" /> Sel. adicionales
+                                    </button>
+                                  )}
+                                </div>
+
+                                {adicionales.map((item) => {
+                                  const isDone = ['LISTO', 'ENTREGADO', 'CANCELADO'].includes(item.status);
+                                  const isSelected = selectedItemIds.has(item.id);
+                                  return (
+                                    <ItemRow
+                                      key={item.id}
+                                      item={item}
+                                      isDone={isDone}
+                                      isSelected={isSelected}
+                                      onToggle={() => !isDone && toggleItem(item.id)}
+                                      colorClass="sky"
+                                    />
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* ─ Barra de acciones ─ */}
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/8 bg-white/2 px-3.5 py-2.5">
+                            {orderSelectedIds.length > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => deselectAll(order)}
+                                className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-400 hover:bg-white/8 hover:text-slate-200 transition"
+                              >
+                                <Square className="h-3 w-3" /> Deseleccionar
+                              </button>
+                            ) : (
+                              <span className="text-[10px] text-slate-600 italic">
+                                Selecciona para confirmar
+                              </span>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => handleConfirmBatchReady(order)}
+                              disabled={orderSelectedIds.length === 0 || isConfirming}
+                              className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#C659A2] to-[#7c5cff] px-3 py-1.5 text-xs font-black text-white shadow-md shadow-[#C659A2]/20 transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-30"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              {isConfirming
+                                ? 'Confirmando…'
+                                : `Confirmar ${orderSelectedIds.length > 0 ? orderSelectedIds.length : ''} listo${orderSelectedIds.length !== 1 ? 's' : ''}`}
+                            </button>
+                          </div>
+
+                          {/* Notas del pedido */}
+                          {order.notes && (
+                            <div className="border-t border-white/5 bg-yellow-500/5 px-3.5 py-1.5">
+                              <p className="text-[11px] text-yellow-300">
+                                <span className="font-bold">Nota:</span> {order.notes}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                </div>
+              ) : (
+                <div
+                  onClick={() => toggleGroupCollapse(stayId)}
+                  className="p-3 text-center text-xs text-slate-400 hover:text-slate-200 cursor-pointer bg-white/[0.02] border-t border-white/5 transition"
+                >
+                  <span className="text-[11px] font-semibold">
+                    ▼ Ver {stayOrders.length} {stayOrders.length === 1 ? 'pedido' : 'pedidos'} ({totalItemsInGroup} productos)
+                  </span>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// COMPONENTE: Fila de ítem
+// ─────────────────────────────────────────────────────────────────────────────
+
+interface ItemRowProps {
+  item: OrderItemData;
+  isDone: boolean;
+  isSelected: boolean;
+  onToggle: () => void;
+  colorClass: 'pink' | 'sky';
+}
+
+function ItemRow({ item, isDone, isSelected, onToggle, colorClass }: ItemRowProps) {
+  const baseCheck = colorClass === 'pink'
+    ? 'text-pink-400 border-pink-500/50'
+    : 'text-sky-400 border-sky-500/50';
+  const selectedBg = colorClass === 'pink'
+    ? 'bg-pink-500/10 border-pink-500/25'
+    : 'bg-sky-500/10 border-sky-500/25';
+
+  return (
+    <div
+      className={`flex items-start gap-3 rounded-xl border px-3 py-2.5 mb-1.5 cursor-pointer transition ${
+        isDone
+          ? 'border-transparent bg-transparent opacity-40 cursor-default'
+          : isSelected
+          ? `border ${selectedBg}`
+          : 'border-transparent bg-white/3 hover:bg-white/6'
+      }`}
+      onClick={onToggle}
+    >
+      {/* Checkbox */}
+      <div className="mt-0.5 flex-shrink-0">
+        {isDone ? (
+          <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+        ) : isSelected ? (
+          <CheckSquare className={`h-4 w-4 ${baseCheck}`} />
+        ) : (
+          <Square className="h-4 w-4 text-slate-600" />
+        )}
+      </div>
+
+      {/* Info del ítem */}
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className={`font-bold text-sm ${isDone ? 'line-through text-slate-500' : 'text-white'}`}>
+            {item.menuItem.name}
+          </span>
+          {item.quantity > 1 && (
+            <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-black text-slate-300">
+              ×{item.quantity}
+            </span>
+          )}
+          <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold ${STATUS_BADGE[item.status]?.cls ?? ''}`}>
+            {STATUS_BADGE[item.status]?.label ?? item.status}
+          </span>
+        </div>
+        {item.variant && (
+          <p className="text-[11px] text-slate-400 mt-0.5">Variante: {item.variant}</p>
+        )}
+        {item.notes && (
+          <p className="text-[11px] text-yellow-400/80 mt-0.5">📝 {item.notes}</p>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -6,15 +6,20 @@ import { ActivateAccountDto } from './dto/activate-account.dto.js';
 import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import { ResetPasswordDto } from './dto/reset-password.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
+import { EvaluatePasswordDto } from './dto/evaluate-password.dto.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { CurrentUser } from './decorators/current-user.decorator.js';
+
+// Límite de intentos de inicio de sesión por minuto y por IP.
+// En pruebas e2e se eleva para no interferir con los flujos funcionales.
+const LOGIN_THROTTLE_LIMIT = process.env.NODE_ENV === 'test' ? 1000 : 5;
 
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Post('login')
-  @Throttle({ default: { limit: 5, ttl: 60000 } }) // Máx 5 intentos de inicio de sesión por minuto por IP
+  @Throttle({ default: { limit: LOGIN_THROTTLE_LIMIT, ttl: 60000 } })
   async login(@Body() loginDto: LoginDto) {
     return this.authService.login(loginDto);
   }
@@ -59,7 +64,8 @@ export class AuthController {
   }
 
   @Post('evaluate-password')
-  async evaluatePassword(@Body('password') password: string) {
-    return this.authService.evaluatePassword(password);
+  @Throttle({ default: { limit: 30, ttl: 60000 } }) // Evita abuso del evaluador de contraseñas
+  async evaluatePassword(@Body() dto: EvaluatePasswordDto) {
+    return this.authService.evaluatePassword(dto.password);
   }
 }

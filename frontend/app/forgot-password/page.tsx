@@ -5,6 +5,7 @@ import Link from 'next/link';
 import React, { useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
+import { getErrorMessage } from '@/lib/errors';
 import logo1 from '../../public/img/logo-jararankhu-transparente.png';
 import logo2 from '../../public/img/logo-letras-negras.png';
 
@@ -66,8 +67,8 @@ export default function ForgotPasswordPage() {
         res.message ||
           'Si existe una cuenta asociada a este correo, recibirás instrucciones para restablecer tu contraseña.'
       );
-    } catch (err: any) {
-      setError(err.message || 'Ocurrió un error al procesar tu solicitud.');
+    } catch (err) {
+      setError(getErrorMessage(err, 'Ocurrió un error al procesar tu solicitud.'));
     } finally {
       setIsSubmitting(false);
     }

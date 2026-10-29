@@ -9,7 +9,6 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
-import { MailService } from '../mail/mail.service.js';
 import { AUTH_CONSTANTS } from './auth.constants.js';
 import { LoginDto } from './dto/login.dto.js';
 import { ActivateAccountDto } from './dto/activate-account.dto.js';
@@ -24,7 +23,6 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly auditService: AuditService,
-    private readonly mailService: MailService,
   ) {}
 
   evaluatePassword(password: string) {
@@ -32,13 +30,13 @@ export class AuthService {
   }
 
   async login(loginDto: LoginDto) {
-    const usernameOrEmail = loginDto.username.trim();
+    const usernameOrEmail = loginDto.username.trim().toLowerCase();
 
     const user = await this.prisma.user.findFirst({
       where: {
         OR: [
           { username: usernameOrEmail },
-          { email: usernameOrEmail.toLowerCase() },
+          { email: usernameOrEmail },
         ],
       },
       include: {
@@ -54,7 +52,7 @@ export class AuthService {
 
     if (user.accessStatus === 'PENDING_ACTIVATION') {
       throw new UnauthorizedException(
-        'Tu cuenta está pendiente de activación. Revisa tu correo electrónico para establecer tu contraseña.',
+        'Tu cuenta está pendiente de activación. Contacta al administrador del sistema para obtener tu contraseña temporal.',
       );
     }
 
@@ -170,13 +168,15 @@ export class AuthService {
       user: {
         id: user.id,
         username: user.username,
+        firstName: user.firstName ?? '',
+        lastName: user.lastName ?? '',
         email: user.email,
         accessStatus: user.accessStatus,
+        mustChangePassword: user.mustChangePassword ?? false,
         roles,
       },
     };
   }
-
 
   async logout(userId: string) {
     await this.auditService.log({
@@ -205,8 +205,11 @@ export class AuthService {
     return {
       id: user.id,
       username: user.username,
+      firstName: user.firstName ?? '',
+      lastName: user.lastName ?? '',
       email: user.email,
       accessStatus: user.accessStatus,
+      mustChangePassword: user.mustChangePassword ?? false,
       roles: user.userRoles.map((ur) => ur.role.name),
     };
   }
@@ -237,7 +240,7 @@ export class AuthService {
     const pwdEval = evaluatePasswordStrength(dto.password);
     if (!pwdEval.isValid) {
       throw new BadRequestException(
-        `La contraseña seleccionada es demasiado débil (Nivel: ${pwdEval.level}). ${pwdEval.feedback.join('. ')}. Debe ser al menos nivel intermedio (mínimo 8 caracteres combinando al menos 2 tipos de caracteres).`,
+        `La contraseña seleccionada es demasiado débil (Nivel: ${pwdEval.level}). ${pwdEval.feedback.join('. ')}. Debe ser al menos nivel intermedio.`,
       );
     }
 
@@ -246,7 +249,6 @@ export class AuthService {
       AUTH_CONSTANTS.BCRYPT_SALT_ROUNDS,
     );
 
-    // Operación atómica para prevenir condiciones de carrera (race conditions)
     await this.prisma.$transaction(async (tx) => {
       const updateResult = await tx.activationToken.updateMany({
         where: {
@@ -268,6 +270,7 @@ export class AuthService {
         data: {
           passwordHash: hashedPassword,
           accessStatus: 'ACTIVE',
+          mustChangePassword: false,
         },
       });
     });
@@ -279,7 +282,6 @@ export class AuthService {
       userId: user.id,
       details: {
         username: user.username,
-        email: user.email,
       },
     });
 
@@ -289,59 +291,11 @@ export class AuthService {
     };
   }
 
-  async forgotPassword(dto: ForgotPasswordDto) {
-    const email = dto.email.toLowerCase().trim();
-    const genericResponse = {
+  async forgotPassword(_dto: ForgotPasswordDto) {
+    return {
       message:
-        'Si existe una cuenta asociada a este correo, recibirás instrucciones para restablecer tu contraseña.',
+        'Para restablecer tu contraseña, solicita una clave temporal directamente al Administrador del sistema.',
     };
-
-    const user = await this.prisma.user.findUnique({
-      where: { email },
-    });
-
-    // Prevención de enumeración de usuarios y mitigación de timing attacks
-    if (!user || user.accessStatus === 'INACTIVE') {
-      crypto.createHash('sha256').update(crypto.randomBytes(32)).digest('hex');
-      await new Promise((resolve) => setTimeout(resolve, 25));
-      return genericResponse;
-    }
-
-    const rawToken = crypto.randomBytes(32).toString('hex');
-    const tokenHash = crypto
-      .createHash('sha256')
-      .update(rawToken)
-      .digest('hex');
-    const expiresAt = new Date(
-      Date.now() +
-        AUTH_CONSTANTS.PASSWORD_RESET_TOKEN_EXPIRATION_HOURS * 60 * 60 * 1000,
-    );
-
-    // Invalidar tokens previos de recuperación para este usuario
-    await this.prisma.passwordResetToken.updateMany({
-      where: { userId: user.id, usedAt: null },
-      data: { usedAt: new Date() },
-    });
-
-    await this.prisma.passwordResetToken.create({
-      data: {
-        userId: user.id,
-        tokenHash,
-        expiresAt,
-      },
-    });
-
-    await this.mailService.sendPasswordResetEmail(user.email, user.username, rawToken);
-
-    await this.auditService.log({
-      action: 'PASSWORD_RESET_REQUESTED',
-      entity: 'User',
-      entityId: user.id,
-      userId: user.id,
-      details: { email: user.email },
-    });
-
-    return genericResponse;
   }
 
   async resetPassword(dto: ResetPasswordDto) {
@@ -361,7 +315,7 @@ export class AuthService {
 
     if (!tokenRecord) {
       throw new BadRequestException(
-        'El enlace de recuperación es inválido o ha expirado. Por favor, solicita uno nuevo.',
+        'El enlace de recuperación es inválido o ha expirado. Solicita una nueva clave temporal al Administrador.',
       );
     }
 
@@ -370,7 +324,7 @@ export class AuthService {
     const pwdEval = evaluatePasswordStrength(dto.password);
     if (!pwdEval.isValid) {
       throw new BadRequestException(
-        `La nueva contraseña es demasiado débil (Nivel: ${pwdEval.level}). ${pwdEval.feedback.join('. ')}. Debe ser al menos nivel intermedio (mínimo 8 caracteres combinando al menos 2 tipos de caracteres).`,
+        `La nueva contraseña es demasiado débil (Nivel: ${pwdEval.level}). ${pwdEval.feedback.join('. ')}. Debe ser al menos nivel intermedio.`,
       );
     }
 
@@ -379,7 +333,6 @@ export class AuthService {
       AUTH_CONSTANTS.BCRYPT_SALT_ROUNDS,
     );
 
-    // Operación atómica para prevenir condiciones de carrera (race conditions)
     await this.prisma.$transaction(async (tx) => {
       const updateResult = await tx.passwordResetToken.updateMany({
         where: {
@@ -401,6 +354,7 @@ export class AuthService {
         data: {
           passwordHash: hashedPassword,
           accessStatus: 'ACTIVE',
+          mustChangePassword: false,
         },
       });
     });
@@ -431,18 +385,35 @@ export class AuthService {
       throw new BadRequestException('El usuario aún no ha configurado una contraseña');
     }
 
-    const isCurrentValid = await bcrypt.compare(
-      dto.currentPassword,
-      user.passwordHash,
-    );
-
-    if (!isCurrentValid) {
-      throw new BadRequestException('La contraseña actual es incorrecta');
+    // Si NO tiene la bandera mustChangePassword (es decir, cambio voluntario en dashboard),
+    // es obligatorio verificar su contraseña actual.
+    // Si mustChangePassword es true (ya inició sesión con la temporal), no es necesario volver a pedirla.
+    if (!user.mustChangePassword) {
+      if (!dto.currentPassword) {
+        throw new BadRequestException('La contraseña actual es obligatoria');
+      }
+      const isCurrentValid = await bcrypt.compare(
+        dto.currentPassword,
+        user.passwordHash,
+      );
+      if (!isCurrentValid) {
+        throw new BadRequestException('La contraseña actual es incorrecta');
+      }
+    } else if (dto.currentPassword) {
+      const isCurrentValid = await bcrypt.compare(
+        dto.currentPassword,
+        user.passwordHash,
+      );
+      if (!isCurrentValid) {
+        throw new BadRequestException('La contraseña temporal es incorrecta');
+      }
     }
 
-    if (dto.currentPassword === dto.newPassword) {
+    // Verificar que la nueva contraseña sea distinta a la actual/temporal
+    const isSamePassword = await bcrypt.compare(dto.newPassword, user.passwordHash);
+    if (isSamePassword) {
       throw new BadRequestException(
-        'La nueva contraseña debe ser diferente a la actual',
+        'La nueva contraseña debe ser diferente a la contraseña temporal actual',
       );
     }
 
@@ -460,7 +431,10 @@ export class AuthService {
 
     await this.prisma.user.update({
       where: { id: userId },
-      data: { passwordHash: newPasswordHash },
+      data: {
+        passwordHash: newPasswordHash,
+        mustChangePassword: false,
+      },
     });
 
     await this.auditService.log({

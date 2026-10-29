@@ -3,6 +3,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { E2E_ADMIN_PASSWORD, prepareAdminForE2E } from './helpers/e2e-admin.js';
 
 describe('Auth & Users Module (e2e)', () => {
   let app: INestApplication;
@@ -12,6 +13,7 @@ describe('Auth & Users Module (e2e)', () => {
   let createdUserId: string;
   let testEmail: string;
   let testUsername: string;
+  let restoreAdmin: (() => Promise<void>) | undefined;
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -28,14 +30,12 @@ describe('Auth & Users Module (e2e)', () => {
     await app.init();
     prisma = app.get(PrismaService);
 
-    // Asegurar que admin esté desbloqueado y con 0 intentos fallidos
-    await prisma.user.update({
-      where: { username: 'admin' },
-      data: { failedLoginAttempts: 0, lockedUntil: null, accessStatus: 'ACTIVE' },
-    });
+    // Desbloquear admin y usar una contraseña conocida solo durante la prueba.
+    restoreAdmin = await prepareAdminForE2E(app);
   });
 
   afterAll(async () => {
+    if (restoreAdmin) await restoreAdmin();
     await app.close();
   });
 
@@ -50,7 +50,7 @@ describe('Auth & Users Module (e2e)', () => {
     it('debe autenticar al admin y retornar access_token con roles y accessStatus', async () => {
       const res = await request(app.getHttpServer())
         .post('/auth/login')
-        .send({ username: 'admin', password: 'admin123' })
+        .send({ username: 'admin', password: E2E_ADMIN_PASSWORD })
         .expect(201);
 
       expect(res.body).toHaveProperty('access_token');
@@ -85,16 +85,19 @@ describe('Auth & Users Module (e2e)', () => {
     });
   });
 
-  describe('Flujo de Creación y Activación de Usuarios', () => {
+  describe('Flujo de Creación y Primer Acceso de Usuarios', () => {
     const timestamp = Date.now();
     testUsername = `mesero_${timestamp}`;
     testEmail = `mesero_${timestamp}@jararankhu.local`;
+    let tempPassword = '';
 
-    it('el administrador debe crear un usuario sin establecer contraseña', async () => {
+    it('el administrador debe crear un usuario con contraseña temporal', async () => {
       const res = await request(app.getHttpServer())
         .post('/users')
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
+          firstName: 'Mesero',
+          lastName: 'Prueba',
           username: testUsername,
           email: testEmail,
           roles: ['MESERO', 'CAJERO'],
@@ -105,69 +108,48 @@ describe('Auth & Users Module (e2e)', () => {
       expect(res.body.email).toBe(testEmail);
       expect(res.body.roles).toContain('MESERO');
       expect(res.body.roles).toContain('CAJERO');
-      expect(res.body.accessStatus).toBe('PENDING_ACTIVATION');
+      expect(res.body.accessStatus).toBe('ACTIVE');
+      expect(res.body.mustChangePassword).toBe(true);
+      expect(typeof res.body.temporaryPassword).toBe('string');
+      expect(res.body.temporaryPassword.length).toBeGreaterThanOrEqual(8);
       expect(res.body.passwordHash).toBeUndefined();
 
+      tempPassword = res.body.temporaryPassword;
       createdUserId = res.body.id;
     });
 
     it('debe rechazar el login de una cuenta en estado PENDING_ACTIVATION', async () => {
+      // El estado puede fijarse por administración/legado; el login debe rechazarlo.
+      await prisma.user.update({
+        where: { id: createdUserId },
+        data: { accessStatus: 'PENDING_ACTIVATION' },
+      });
+
       const res = await request(app.getHttpServer())
         .post('/auth/login')
-        .send({ username: testUsername, password: 'anypassword' })
+        .send({ username: testUsername, password: tempPassword })
         .expect(401);
 
       expect(res.body.message).toContain('pendiente de activación');
+
+      await prisma.user.update({
+        where: { id: createdUserId },
+        data: { accessStatus: 'ACTIVE' },
+      });
     });
 
-    it('el usuario debe activar su cuenta estableciendo su propia contraseña', async () => {
-      // Obtenemos el token de activación generado en la base de datos
-      const tokenRecord = await prisma.activationToken.findFirst({
-        where: { userId: createdUserId, usedAt: null },
-      });
-      expect(tokenRecord).toBeDefined();
-
-      // En el flujo real, el usuario recibe el enlace con el rawToken.
-      // Para simular la activación en el test, actualizamos con un token conocido
-      const crypto = await import('crypto');
-      const testRawToken = 'test-activation-token-' + timestamp;
-      const testTokenHash = crypto
-        .createHash('sha256')
-        .update(testRawToken)
-        .digest('hex');
-
-      await prisma.activationToken.update({
-        where: { id: tokenRecord!.id },
-        data: { tokenHash: testTokenHash },
-      });
-
-      const res = await request(app.getHttpServer())
-        .post('/auth/activate')
-        .send({
-          token: testRawToken,
-          password: 'mi_nueva_clave_123',
-        })
-        .expect(201);
-
-      expect(res.body.message).toContain('activada exitosamente');
-
-      // Verificar en BD que el estado cambió a ACTIVE
-      const userInDb = await prisma.user.findUnique({ where: { id: createdUserId } });
-      expect(userInDb?.accessStatus).toBe('ACTIVE');
-      expect(userInDb?.passwordHash).toBeDefined();
-    });
-
-    it('el usuario recién activado debe poder iniciar sesión con su contraseña', async () => {
+    it('el usuario debe poder iniciar sesión con la contraseña temporal', async () => {
       const res = await request(app.getHttpServer())
         .post('/auth/login')
         .send({
           username: testUsername,
-          password: 'mi_nueva_clave_123',
+          password: tempPassword,
         })
         .expect(201);
 
       expect(res.body).toHaveProperty('access_token');
       expect(res.body.user.accessStatus).toBe('ACTIVE');
+      expect(res.body.user.mustChangePassword).toBe(true);
     });
 
     it('el usuario autenticado debe poder cambiar su propia contraseña', async () => {
@@ -175,7 +157,7 @@ describe('Auth & Users Module (e2e)', () => {
         .post('/auth/login')
         .send({
           username: testUsername,
-          password: 'mi_nueva_clave_123',
+          password: tempPassword,
         });
       const userToken = loginRes.body.access_token;
 
@@ -194,7 +176,7 @@ describe('Auth & Users Module (e2e)', () => {
         .post('/auth/change-password')
         .set('Authorization', `Bearer ${userToken}`)
         .send({
-          currentPassword: 'mi_nueva_clave_123',
+          currentPassword: tempPassword,
           newPassword: 'otra_clave_segura_456',
         })
         .expect(201);
@@ -254,7 +236,8 @@ describe('Auth & Users Module (e2e)', () => {
         .set('Authorization', `Bearer ${adminToken}`)
         .expect(201);
 
-      expect(res.body.message).toContain('instrucciones de restablecimiento');
+      expect(res.body.message).toContain('Contraseña restablecida');
+      expect(typeof res.body.temporaryPassword).toBe('string');
     });
 
     it('recuperación de contraseña debe prevenir la enumeración de emails', async () => {
@@ -286,15 +269,17 @@ describe('Auth & Users Module (e2e)', () => {
   describe('Protección contra Fuerza Bruta y Bloqueo de Cuenta', () => {
     const lockUsername = `lock_user_${Date.now()}`;
     const lockEmail = `${lockUsername}@jararankhu.local`;
-    const lockPassword = 'passwordSeguro123!';
+    let lockPassword = '';
     let lockUserId: string;
 
     beforeAll(async () => {
-      // Crear y activar un usuario dedicado para probar el bloqueo
+      // Crear un usuario dedicado para probar el bloqueo
       const createRes = await request(app.getHttpServer())
         .post('/users')
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
+          firstName: 'Lock',
+          lastName: 'Prueba',
           username: lockUsername,
           email: lockEmail,
           roles: ['MESERO'],
@@ -302,24 +287,7 @@ describe('Auth & Users Module (e2e)', () => {
         .expect(201);
 
       lockUserId = createRes.body.id;
-
-      const tokenRecord = await prisma.activationToken.findFirst({
-        where: { userId: lockUserId, usedAt: null },
-      });
-
-      const crypto = await import('crypto');
-      const rawToken = `token-${Date.now()}`;
-      const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-
-      await prisma.activationToken.update({
-        where: { id: tokenRecord!.id },
-        data: { tokenHash },
-      });
-
-      await request(app.getHttpServer())
-        .post('/auth/activate')
-        .send({ token: rawToken, password: lockPassword })
-        .expect(201);
+      lockPassword = createRes.body.temporaryPassword;
     });
 
     it('debe incrementar intentos fallidos y bloquear la cuenta al alcanzar el límite (3 intentos)', async () => {
@@ -436,36 +404,31 @@ describe('Auth & Users Module (e2e)', () => {
       expect(resSecuencia.body.level).toBe('intermedio');
     });
 
-    it('debe rechazar contraseñas débiles en la activación de cuenta', async () => {
-      // Crear un usuario para activar
+    it('debe rechazar contraseñas débiles al cambiar la contraseña', async () => {
+      // Crear un usuario con contraseña temporal
       const uName = `pwd_weak_${Date.now()}`;
       const createRes = await request(app.getHttpServer())
         .post('/users')
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
+          firstName: 'Clave',
+          lastName: 'Debil',
           username: uName,
           email: `${uName}@test.local`,
           roles: ['CAJERO'],
         })
         .expect(201);
 
-      const tokenRecord = await prisma.activationToken.findFirst({
-        where: { userId: createRes.body.id, usedAt: null },
-      });
+      const loginRes = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ username: uName, password: createRes.body.temporaryPassword })
+        .expect(201);
 
-      const crypto = await import('crypto');
-      const rawToken = `token-weak-${Date.now()}`;
-      const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-
-      await prisma.activationToken.update({
-        where: { id: tokenRecord!.id },
-        data: { tokenHash },
-      });
-
-      // Intentar activar con contraseña débil (solo números)
+      // Intentar cambiar a una contraseña débil (solo números)
       const badRes = await request(app.getHttpServer())
-        .post('/auth/activate')
-        .send({ token: rawToken, password: '123456789' })
+        .post('/auth/change-password')
+        .set('Authorization', `Bearer ${loginRes.body.access_token}`)
+        .send({ newPassword: '123456789' })
         .expect(400);
 
       expect(badRes.body.message).toContain('demasiado débil');
@@ -479,6 +442,8 @@ describe('Auth & Users Module (e2e)', () => {
         .post('/users')
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
+          firstName: 'Eliminar',
+          lastName: 'Usuario',
           username: uName,
           email: `${uName}@test.local`,
           roles: ['MESERO'],
@@ -513,12 +478,13 @@ describe('Auth & Users Module (e2e)', () => {
       // Creamos un usuario que abrirá un turno de caja
       const cashierName = `cashier_del_${Date.now()}`;
       const cashierEmail = `${cashierName}@test.local`;
-      const cashierPass = 'ClaveSegura2026!';
 
       const createRes = await request(app.getHttpServer())
         .post('/users')
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
+          firstName: 'Cajero',
+          lastName: 'Historial',
           username: cashierName,
           email: cashierEmail,
           roles: ['CAJERO'],
@@ -526,24 +492,7 @@ describe('Auth & Users Module (e2e)', () => {
         .expect(201);
 
       const cashierId = createRes.body.id;
-
-      // Activamos al cajero
-      const crypto = await import('crypto');
-      const rawToken = `token-cashier-${Date.now()}`;
-      const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-
-      const tokenRecord = await prisma.activationToken.findFirst({
-        where: { userId: cashierId },
-      });
-      await prisma.activationToken.update({
-        where: { id: tokenRecord!.id },
-        data: { tokenHash },
-      });
-
-      await request(app.getHttpServer())
-        .post('/auth/activate')
-        .send({ token: rawToken, password: cashierPass })
-        .expect(201);
+      const cashierPass = createRes.body.temporaryPassword;
 
       // Login del cajero
       const loginRes = await request(app.getHttpServer())

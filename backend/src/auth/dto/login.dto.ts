@@ -1,11 +1,13 @@
-import { IsString, IsNotEmpty } from 'class-validator';
+import { IsString, IsNotEmpty, MaxLength } from 'class-validator';
 
 export class LoginDto {
   @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'El usuario o correo es obligatorio' })
+  @MaxLength(254, { message: 'El usuario o correo no puede exceder 254 caracteres' })
   username: string;
 
   @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'La contraseña es obligatoria' })
+  @MaxLength(128, { message: 'La contraseña no puede exceder 128 caracteres' })
   password: string;
 }

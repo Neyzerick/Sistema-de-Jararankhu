@@ -5,11 +5,9 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import {
-  Bell,
   ChefHat,
   ChevronDown,
   ClipboardList,
-  Clock3,
   Home,
   LogOut,
   Menu,
@@ -59,9 +57,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const isDarkShell =
     pathname === '/dashboard' ||
     pathname.startsWith('/dashboard/users') ||
-    pathname.startsWith('/dashboard/stays') ||
     pathname.startsWith('/dashboard/orders') ||
-    pathname.startsWith('/dashboard/cash');
+    pathname.startsWith('/dashboard/cash') || pathname.startsWith('/dashboard/kitchen');
   const isOrdersPage = pathname.startsWith('/dashboard/orders');
 
   if (isLoading) {
@@ -86,9 +83,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       show: hasRole('ADMINISTRADOR'),
     },
     {
-      label: 'Estadías y Tiempo',
-      href: '/dashboard/stays',
-      icon: <Clock3 className="h-4 w-4" />,
+      label: 'Estadías y Caja',
+      href: '/dashboard/cash',
+      icon: <Wallet className="h-4 w-4" />,
       show: hasRole('ADMINISTRADOR') || hasRole('CAJERO') || hasRole('MESERO'),
     },
     {
@@ -97,20 +94,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       icon: <ShoppingBag className="h-4 w-4" />,
       show: hasRole('ADMINISTRADOR') || hasRole('MESERO') || hasRole('COCINERO'),
     },
-    {
-      label: 'Pagos y Caja',
-      href: '/dashboard/cash',
-      icon: <Wallet className="h-4 w-4" />,
-      show: hasRole('ADMINISTRADOR') || hasRole('CAJERO'),
-    },
     { label: 'Gastos', icon: <ClipboardList className="h-4 w-4" />, show: hasRole('ADMINISTRADOR'), soon: true },
     { label: 'Inventario', icon: <Package className="h-4 w-4" />, show: hasRole('ADMINISTRADOR'), soon: true },
     { label: 'Reportes', icon: <BarChart3 className="h-4 w-4" />, show: hasRole('ADMINISTRADOR'), soon: true },
     {
       label: 'Cocina',
+      href: '/dashboard/kitchen',
       icon: <ChefHat className="h-4 w-4" />,
-      show: hasRole('ADMINISTRADOR') || hasRole('COCINERO'),
-      soon: true,
+      show: hasRole('ADMINISTRADOR') || hasRole('COCINERO') || hasRole('MESERO'),
     },
   ];
 

@@ -6,7 +6,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { CreateStayDto } from './dto/create-stay.dto.js';
-import { calculateStayPricing, calculatePersonPricing } from './utils/stay-pricing.js';
+import { calculateStayPricing, getPricingForMinutes } from './utils/stay-pricing.js';
 
 const STAY_USER_SELECT = {
   select: { id: true, username: true, email: true },
@@ -56,13 +56,21 @@ export class StaysService {
       });
 
       const activeMembersCount = members.filter((m) => m.status === 'ACTIVO').length;
+      const requestedHours = s.requestedHours || 1;
+      const pricing = calculateStayPricing(
+        Math.max(elapsedMinutes, requestedHours * 60),
+        s.peopleCount,
+        requestedHours,
+      );
 
       return {
         ...s,
-        requestedHours: s.requestedHours || 1,
+        requestedHours,
         timeCost: s.timeCost ? Number(s.timeCost) : null,
         paidAmount: Number(s.paidAmount || 0),
         elapsedMinutes,
+        estimatedCost: pricing.totalCost,
+        pricing,
         activeMembersCount: members.length > 0 ? activeMembersCount : s.peopleCount,
         members,
       };
@@ -72,6 +80,9 @@ export class StaysService {
   // ─── HISTORIAL ────────────────────────────────────────────────────────────
 
   async getHistory(date?: string, limit = 100, offset = 0) {
+    const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.trunc(limit), 1), 100) : 100;
+    const safeOffset = Number.isFinite(offset) ? Math.max(Math.trunc(offset), 0) : 0;
+
     const whereClause: any = {
       status: { in: ['FINALIZADA', 'CANCELADA'] },
     };
@@ -106,16 +117,16 @@ export class StaysService {
           },
         },
         orderBy: { createdAt: 'desc' },
-        take: limit,
-        skip: offset,
+        take: safeLimit,
+        skip: safeOffset,
       }),
       this.prisma.stay.count({ where: whereClause }),
     ]);
 
     return {
       total,
-      limit,
-      offset,
+      limit: safeLimit,
+      offset: safeOffset,
       items: stays.map((s) => ({
         ...s,
         requestedHours: s.requestedHours || 1,
@@ -180,6 +191,30 @@ export class StaysService {
     const requestedHours = createStayDto.requestedHours || 1;
     const count = Math.max(1, createStayDto.peopleCount);
 
+    let startDateTime = new Date();
+    if (createStayDto.startTime) {
+      if (/^\d{2}:\d{2}$/.test(createStayDto.startTime)) {
+        const [h, m] = createStayDto.startTime.split(':').map(Number);
+        const now = new Date();
+        // Si la hora y minuto coinciden con el momento actual, usar la fecha y hora exacta actual (con sus segundos independientes)
+        if (h === now.getHours() && m === now.getMinutes()) {
+          startDateTime = now;
+        } else {
+          startDateTime = new Date();
+          startDateTime.setHours(h, m, 0, 0);
+        }
+      } else {
+        const parsed = new Date(createStayDto.startTime);
+        if (!isNaN(parsed.getTime())) startDateTime = parsed;
+      }
+    }
+
+    const hours = startDateTime.getHours().toString().padStart(2, '0');
+    const minutes = startDateTime.getMinutes().toString().padStart(2, '0');
+    const time24h = `${hours}:${minutes}`;
+
+    const clientName = createStayDto.clientName?.trim() || time24h;
+
     // Preparar miembros
     const membersData = [];
     for (let i = 0; i < count; i++) {
@@ -190,7 +225,7 @@ export class StaysService {
 
       membersData.push({
         name,
-        startTime: new Date(),
+        startTime: startDateTime,
         status: 'ACTIVO' as const,
         paymentStatus: 'PENDIENTE' as const,
       });
@@ -198,11 +233,11 @@ export class StaysService {
 
     const stay = await this.prisma.stay.create({
       data: {
-        clientName: createStayDto.clientName,
+        clientName,
         peopleCount: count,
         requestedHours,
         userId: currentUserId,
-        startTime: new Date(),
+        startTime: startDateTime,
         notes: createStayDto.notes,
         members: {
           create: membersData,
@@ -233,12 +268,16 @@ export class StaysService {
       elapsedMinutes: 0,
     }));
 
+    const pricing = calculateStayPricing(requestedHours * 60, count, requestedHours);
+
     return {
       ...stay,
       requestedHours,
       timeCost: null,
       paidAmount: 0,
       elapsedMinutes: 0,
+      estimatedCost: pricing.totalCost,
+      pricing,
       members,
     };
   }
@@ -318,7 +357,7 @@ export class StaysService {
 
   // ─── AGREGAR MIEMBRO (DESHABILITADO POR REGLA DE NEGOCIO) ─────────────────
 
-  async addMember(stayId: string, name: string | undefined, currentUserId: string) {
+  async addMember(_stayId: string, _name: string | undefined, _currentUserId: string) {
     throw new BadRequestException(
       'No está permitido agregar personas a un grupo en curso. Registre un nuevo grupo para personas adicionales.',
     );
@@ -333,9 +372,22 @@ export class StaysService {
 
     if (!member) throw new NotFoundException('Miembro no encontrado');
 
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      throw new BadRequestException('El nombre del integrante no puede estar vacío');
+    }
+
     const updated = await this.prisma.stayMember.update({
       where: { id: memberId },
-      data: { name: name.trim() },
+      data: { name: trimmedName },
+    });
+
+    await this.auditService.log({
+      action: 'STAY_MEMBER_RENAMED',
+      entity: 'StayMember',
+      entityId: memberId,
+      userId: currentUserId,
+      details: { stayId, previousName: member.name, newName: trimmedName },
     });
 
     return updated;
@@ -371,13 +423,21 @@ export class StaysService {
           data: {
             endTime,
             totalMinutes: mMinutes,
+            timeCost: getPricingForMinutes(mMinutes),
             status: 'FINALIZADO',
             paymentStatus: 'PENDIENTE',
           },
         });
       } else {
-        if ((m.totalMinutes || 0) > maxMinutes) maxMinutes = m.totalMinutes || 1;
-        return Promise.resolve(m);
+        const mMinutes = Math.max(1, m.totalMinutes || 1);
+        if (mMinutes > maxMinutes) maxMinutes = mMinutes;
+        return this.prisma.stayMember.update({
+          where: { id: m.id },
+          data: {
+            totalMinutes: mMinutes,
+            timeCost: m.timeCost ?? getPricingForMinutes(mMinutes),
+          },
+        });
       }
     });
 
@@ -388,11 +448,14 @@ export class StaysService {
       Math.ceil((endTime.getTime() - new Date(stay.startTime).getTime()) / 60000),
     );
 
+    const pricing = calculateStayPricing(stayMinutes, stay.peopleCount, stay.requestedHours || 1);
+
     const closedStay = await this.prisma.stay.update({
       where: { id: stayId },
       data: {
         endTime,
         totalMinutes: stayMinutes,
+        timeCost: pricing.totalCost,
         status: 'FINALIZADA',
       },
       include: {
@@ -415,8 +478,15 @@ export class StaysService {
 
     return {
       ...closedStay,
-      timeCost: closedStay.timeCost ? Number(closedStay.timeCost) : null,
+      timeCost: closedStay.timeCost ? Number(closedStay.timeCost) : pricing.totalCost,
       paidAmount: Number(closedStay.paidAmount || 0),
+      estimatedCost: pricing.totalCost,
+      pricing,
+      members: closedStay.members.map((m) => ({
+        ...m,
+        timeCost: m.timeCost ? Number(m.timeCost) : pricing.costPerPerson,
+        paidAmount: Number(m.paidAmount || 0),
+      })),
     };
   }
 
@@ -430,8 +500,16 @@ export class StaysService {
       throw new BadRequestException('Solo se puede extender el tiempo de estadías activas');
     }
 
+    const safeAdditionalHours = Number.isFinite(additionalHours)
+      ? Math.min(Math.max(Math.trunc(additionalHours), 1), 12)
+      : 1;
+
     const currentHours = stay.requestedHours || 1;
-    const newRequestedHours = Math.min(12, currentHours + Math.max(1, additionalHours));
+    if (currentHours >= 12) {
+      throw new BadRequestException('La estadía ya alcanzó el máximo de 12 horas permitidas');
+    }
+
+    const newRequestedHours = Math.min(12, currentHours + safeAdditionalHours);
 
     const updated = await this.prisma.stay.update({
       where: { id: stayId },
@@ -448,7 +526,7 @@ export class StaysService {
         clientName: stay.clientName,
         previousHours: currentHours,
         newRequestedHours,
-        additionalHours,
+        additionalHours: safeAdditionalHours,
       },
     });
 
@@ -456,7 +534,10 @@ export class StaysService {
       0,
       Math.floor((Date.now() - new Date(stay.startTime).getTime()) / 60000),
     );
-    const pricing = calculateStayPricing(elapsedMinutes, stay.peopleCount, newRequestedHours);
+    // La estimación considera el tiempo solicitado: si el grupo reservó 2 h,
+    // el costo estimado se calcula sobre 120 min aunque acabe de ingresar.
+    const pricingMinutes = Math.max(elapsedMinutes, newRequestedHours * 60);
+    const pricing = calculateStayPricing(pricingMinutes, stay.peopleCount, newRequestedHours);
 
     return {
       ...updated,
@@ -470,7 +551,7 @@ export class StaysService {
 
   // ─── CANCELAR ESTADÍA ─────────────────────────────────────────────────────
 
-  async cancelStay(stayId: string, reason = 'Cancelado por personal', currentUserId: string) {
+  async cancelStay(stayId: string, reason: string | undefined, currentUserId: string) {
     const stay = await this.prisma.stay.findUnique({ where: { id: stayId } });
 
     if (!stay) throw new NotFoundException('Estadía no encontrada');
@@ -478,12 +559,16 @@ export class StaysService {
       throw new BadRequestException('Solo se pueden cancelar estadías activas');
     }
 
+    const cancellationReason = reason?.trim() || 'Cancelado por personal';
+
     const cancelledStay = await this.prisma.stay.update({
       where: { id: stayId },
       data: {
         status: 'CANCELADA',
         endTime: new Date(),
-        notes: stay.notes ? `${stay.notes} | Cancelación: ${reason}` : `Cancelación: ${reason}`,
+        notes: stay.notes
+          ? `${stay.notes} | Cancelación: ${cancellationReason}`
+          : `Cancelación: ${cancellationReason}`,
       },
       include: { user: STAY_USER_SELECT },
     });
@@ -493,7 +578,7 @@ export class StaysService {
       entity: 'Stay',
       entityId: stayId,
       userId: currentUserId,
-      details: { clientName: stay.clientName, reason },
+      details: { clientName: stay.clientName, reason: cancellationReason },
     });
 
     return {

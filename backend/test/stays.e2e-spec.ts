@@ -3,11 +3,13 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { E2E_ADMIN_PASSWORD, prepareAdminForE2E } from './helpers/e2e-admin.js';
 
 describe('Stays Module (e2e)', () => {
   let app: INestApplication;
   let adminToken: string;
   let createdStayId: string;
+  let restoreAdmin: (() => Promise<void>) | undefined;
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -23,10 +25,13 @@ describe('Stays Module (e2e)', () => {
     );
     await app.init();
 
+    // Desbloquear admin y usar una contraseña conocida solo durante la prueba.
+    restoreAdmin = await prepareAdminForE2E(app);
+
     // Login as admin
     const loginRes = await request(app.getHttpServer())
       .post('/auth/login')
-      .send({ username: 'admin', password: 'admin123' })
+      .send({ username: 'admin', password: E2E_ADMIN_PASSWORD })
       .expect(201);
 
     adminToken = loginRes.body.access_token;
@@ -40,6 +45,7 @@ describe('Stays Module (e2e)', () => {
   });
 
   afterAll(async () => {
+    if (restoreAdmin) await restoreAdmin();
     await app.close();
   });
 
