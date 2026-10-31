@@ -158,3 +158,30 @@ npm run build
 - [ ] **Sprint 3 — Pagos y Caja**: Turnos de caja, cobros, formas de pago y balance.
 - [ ] **Sprint 4 — Gastos**: Registro de egresos y compras del negocio.
 - [ ] **Sprint 5 — Reportes e Integración MVP**: Reportes de ocupación, ventas y recaudación.
+
+
+## PRUEBA PILOTO
+```bash
+cd backend
+npx prisma migrate reset --force
+npx prisma db seed
+npx tsx prisma/seed-adicionales.ts
+npx tsx prisma/update-cortesia-images.ts
+
+npx prisma studio
+```
+
+# Terminal 1
+```bash
+cd backend
+npm run build
+npm run start
+```
+
+
+# Terminal 2
+```bash
+cd frontend
+npm run build -- --webpack
+npm run start -- --hostname 0.0.0.0
+```

@@ -49,9 +49,25 @@ export class CashService {
                 id: true,
                 username: true,
                 email: true,
+                firstName: true,
+                lastName: true,
               },
             },
-            stay: true,
+            stay: {
+              select: {
+                id: true,
+                clientName: true,
+                startTime: true,
+                endTime: true,
+                peopleCount: true,
+                totalMinutes: true,
+                timeCost: true,
+                paidAmount: true,
+              },
+            },
+            details: {
+              orderBy: { createdAt: 'asc' },
+            },
           },
         },
       },
@@ -132,6 +148,8 @@ export class CashService {
       payments: shift.payments.map((p) => ({
         ...p,
         amount: Number(p.amount),
+        amountCash: p.amountCash ? Number(p.amountCash) : null,
+        amountQr: p.amountQr ? Number(p.amountQr) : null,
         amountReceived: p.amountReceived ? Number(p.amountReceived) : null,
         change: p.change ? Number(p.change) : null,
         stay: p.stay
@@ -141,6 +159,11 @@ export class CashService {
               paidAmount: Number(p.stay.paidAmount || 0),
             }
           : null,
+        details: (p.details || []).map((d) => ({
+          ...d,
+          unitPrice: Number(d.unitPrice),
+          subtotal: Number(d.subtotal),
+        })),
       })),
     };
   }

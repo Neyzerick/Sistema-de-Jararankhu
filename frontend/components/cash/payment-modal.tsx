@@ -93,11 +93,11 @@ export function PaymentModal({
   // Inicializar selección según sea cobro total o cobro parcial
   useEffect(() => {
     if (stay.isFullGroup) {
-      // En cobro total: seleccionar automáticamente todos los que no están pagados
+      // Si todos los integrantes impagos fueron seleccionados, preseleccionar todos los pedidos adicionales impagos
       const unpaidIds = allOrders.filter((o) => !o.isPaid).map((o) => o.id);
       setSelectedProductIds(unpaidIds);
     } else {
-      // En cobro parcial: usar los que venían previamente marcados (o vacío)
+      // Usar los que venían previamente marcados (o vacío)
       const initial = (stay.selectedOrderItemIds || []).filter((id) => {
         const item = allOrders.find((o) => o.id === id);
         return item && !item.isPaid;
@@ -106,15 +106,26 @@ export function PaymentModal({
     }
   }, [stay.id, stay.isFullGroup, stay.selectedOrderItemIds, allOrders]);
 
-  // Alternar selección de un producto en cobro parcial
+  // Alternar selección de un producto
   const toggleProduct = (productId: string) => {
-    if (stay.isFullGroup) return; // En cobro total está bloqueado
     const target = allOrders.find((o) => o.id === productId);
     if (!target || target.isPaid) return; // Ya pagado no se puede cambiar
 
     setSelectedProductIds((prev) =>
       prev.includes(productId) ? prev.filter((id) => id !== productId) : [...prev, productId],
     );
+  };
+
+  // Alternar selección de todos los consumos adicionales impagos
+  const toggleAllUnpaidProducts = () => {
+    const unpaidIds = allOrders.filter((o) => !o.isPaid).map((o) => o.id);
+    const areAllSelected =
+      unpaidIds.length > 0 && unpaidIds.every((id) => selectedProductIds.includes(id));
+    if (areAllSelected) {
+      setSelectedProductIds([]);
+    } else {
+      setSelectedProductIds(unpaidIds);
+    }
   };
 
   // ─── 1. Cálculo de Tiempo e Integrantes ───
@@ -215,26 +226,6 @@ export function PaymentModal({
 
   if (!isOpen) return null;
 
-  // Acciones rápidas de división
-  const handleSetAllCash = () => {
-    const tot = parseFloat(totalAmount) || 0;
-    setCashAmount(tot.toFixed(2));
-    setQrAmount('0.00');
-  };
-
-  const handleSetAllQr = () => {
-    const tot = parseFloat(totalAmount) || 0;
-    setCashAmount('0.00');
-    setQrAmount(tot.toFixed(2));
-  };
-
-  const handleSetFiftyFifty = () => {
-    const tot = parseFloat(totalAmount) || 0;
-    const half = Math.floor((tot / 2) * 100) / 100;
-    const remainder = Number((tot - half).toFixed(2));
-    setCashAmount(half.toFixed(2));
-    setQrAmount(remainder.toFixed(2));
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -309,7 +300,7 @@ export function PaymentModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b1220]/80 backdrop-blur-md p-3 sm:p-4 overflow-y-auto animate-fade-in">
       <div className="w-full max-w-xl rounded-[1.8rem] border border-white/10 bg-[#121a2e] text-slate-100 shadow-[0_25px_70px_rgba(0,0,0,.6)] overflow-hidden my-6">
-        
+
         {/* Cabecera del Precorte */}
         <div className="flex items-center justify-between border-b border-white/10 bg-[#0b1220]/90 px-5 py-4 text-white">
           <div className="flex items-center gap-3">
@@ -318,13 +309,8 @@ export function PaymentModal({
             </div>
             <div>
               <h3 className="text-base font-black uppercase tracking-wider text-white">
-                {stay.isFullGroup
-                  ? `Cobro Total (${stay.clientName})`
-                  : `Cobro Parcial (${isMultiMember ? `${membersPricing.length} personas` : membersPricing[0]?.name || '1 persona'})`}
+                Cobro ({stay.clientName}) · {membersPricing.length} {membersPricing.length === 1 ? 'persona' : 'personas'}
               </h3>
-              <p className="text-[11px] text-slate-400">
-                Entrada del Grupo: <strong className="text-[#38bdf8] font-mono">{stay.clientName}</strong>
-              </p>
             </div>
           </div>
           <button
@@ -350,7 +336,7 @@ export function PaymentModal({
           <div className="rounded-2xl border border-white/10 bg-[#0b1220]/70 p-4 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-black uppercase tracking-wider text-[#a78bfa] flex items-center gap-1.5">
-                <Users className="h-3.5 w-3.5" /> Permanencia y Tarifa ({membersPricing.length} pers.):
+                <Users className="h-3.5 w-3.5" /> Permanencia y Tarifa:
               </span>
               <span className="text-xs font-black text-[#6ee7b7]">
                 Subtotal: Bs. {timeSubtotal.toFixed(2)}
@@ -401,22 +387,27 @@ export function PaymentModal({
           <div className="rounded-2xl border border-white/10 bg-[#0b1220]/70 p-4 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-black uppercase tracking-wider text-[#fcd34d] flex items-center gap-1.5">
-                <Coffee className="h-3.5 w-3.5" /> Pedidos Adicionales del Grupo:
+                <Coffee className="h-3.5 w-3.5" /> Pedidos Adicionales:
               </span>
               <span className="text-xs font-black text-[#fcd34d]">
                 Subtotal: Bs. {productsSubtotal.toFixed(2)}
               </span>
             </div>
 
-            {stay.isFullGroup ? (
-              <p className="text-[11px] text-slate-400 italic">
-                ℹ️ Cobro Total: Se liquidan automáticamente todos los pedidos adicionales pendientes.
-              </p>
-            ) : (
-              <p className="text-[11px] text-slate-400">
-                👉 Marca con un check los pedidos que va a pagar este cliente / grupo al retirarse:
-              </p>
-            )}
+            <div className="flex items-center justify-between text-[11px] text-slate-400">
+              <span>Marca los consumos adicionales que se liquidan en este cobro:</span>
+              {allOrders.filter((o) => !o.isPaid).length > 1 && (
+                <button
+                  type="button"
+                  onClick={toggleAllUnpaidProducts}
+                  className="text-[10px] font-bold text-[#fcd34d] hover:underline transition"
+                >
+                  {allOrders.filter((o) => !o.isPaid).every((o) => selectedProductIds.includes(o.id))
+                    ? 'Deseleccionar todos'
+                    : 'Seleccionar todos'}
+                </button>
+              )}
+            </div>
 
             {allOrders.length === 0 ? (
               <div className="rounded-xl border border-white/5 bg-white/3 p-3 text-center text-xs text-slate-500">
@@ -434,15 +425,14 @@ export function PaymentModal({
                     <div
                       key={ord.id}
                       onClick={() => {
-                        if (!isPaid && !stay.isFullGroup) toggleProduct(ord.id);
+                        if (!isPaid) toggleProduct(ord.id);
                       }}
-                      className={`flex items-center justify-between p-2.5 rounded-xl transition ${
-                        isPaid
-                          ? 'bg-emerald-950/20 border border-emerald-500/20 opacity-70'
-                          : isSelected
-                            ? 'bg-amber-500/15 border border-amber-500/40 cursor-pointer shadow-sm'
-                            : 'bg-white/4 border border-white/6 hover:bg-white/8 cursor-pointer'
-                      }`}
+                      className={`flex items-center justify-between p-2.5 rounded-xl transition ${isPaid
+                        ? 'bg-emerald-950/20 border border-emerald-500/20 opacity-70'
+                        : isSelected
+                          ? 'bg-amber-500/15 border border-amber-500/40 cursor-pointer shadow-sm'
+                          : 'bg-white/4 border border-white/6 hover:bg-white/8 cursor-pointer'
+                        }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         {/* Checkbox o estado */}
@@ -450,13 +440,6 @@ export function PaymentModal({
                           <span
                             className="flex h-5 w-5 shrink-0 items-center justify-center rounded-lg bg-[#34d399]/25 text-[11px] font-black text-[#34d399]"
                             title="Ya cobrado en una salida anterior"
-                          >
-                            ✓
-                          </span>
-                        ) : stay.isFullGroup ? (
-                          <span
-                            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-lg bg-amber-500/30 text-[11px] font-black text-amber-300"
-                            title="Obligatorio en cobro total"
                           >
                             ✓
                           </span>
@@ -522,7 +505,7 @@ export function PaymentModal({
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label className="text-xs font-black uppercase tracking-wide text-white">
-                  Monto Total a Cobrar (Bs.) *
+                  Monto Total a Cobrar
                 </label>
                 <span className="text-[10px] text-[#34d399] font-bold">
                   ✓ Calculado automáticamente
@@ -552,31 +535,9 @@ export function PaymentModal({
           <div className="space-y-3 rounded-2xl border border-white/10 bg-[#0b1220] p-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-black uppercase tracking-wide text-slate-300">
-                División de Pago *
+                División de Pago
               </span>
-              <div className="flex gap-1">
-                <button
-                  type="button"
-                  onClick={handleSetAllCash}
-                  className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] font-bold text-slate-300 hover:bg-white/10"
-                >
-                  100% Efec.
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSetAllQr}
-                  className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] font-bold text-slate-300 hover:bg-white/10"
-                >
-                  100% QR
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSetFiftyFifty}
-                  className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] font-bold text-slate-300 hover:bg-white/10"
-                >
-                  50 / 50
-                </button>
-              </div>
+
             </div>
 
             <div className="grid grid-cols-2 gap-2 sm:gap-3">
@@ -627,17 +588,26 @@ export function PaymentModal({
 
             {/* Validación obligatoria de coincidencia en tiempo real */}
             <div
-              className={`rounded-xl border p-2.5 text-xs flex items-center justify-between font-bold ${
-                isSplitValid
-                  ? 'border-[#34d399]/40 bg-[#34d399]/10 text-[#6ee7b7]'
-                  : 'border-[#fb7185]/40 bg-[#fb7185]/10 text-[#fda4af]'
-              }`}
+              className={`rounded-xl border p-2.5 text-xs flex items-center justify-between font-bold ${isSplitValid
+                ? 'border-[#34d399]/40 bg-[#34d399]/10 text-[#6ee7b7]'
+                : 'border-[#fb7185]/40 bg-[#fb7185]/10 text-[#fda4af]'
+                }`}
             >
-              <span>Suma (Efectivo + QR):</span>
-              <span className="font-mono text-sm">
-                Bs. {sumSplit.toFixed(2)} / Bs. {parsedTotal.toFixed(2)}
-                {isSplitValid ? ' ✓ Correcto' : ` (Faltan Bs. ${diffSplit.toFixed(2)})`}
+
+              <span>
+                {isSplitValid
+                  ? 'Los montos coinciden'
+                  : diffSplit > 0
+                    ? `Faltan Bs. ${diffSplit.toFixed(2)}`
+                    : `Sobran Bs. ${Math.abs(diffSplit).toFixed(2)}`
+                }
               </span>
+
+              {isSplitValid ? (
+                <CheckCircle2 size={16} strokeWidth={2.5} />
+              ) : (
+                <AlertCircle size={16} strokeWidth={2.5} />
+              )}
             </div>
           </div>
 

@@ -262,68 +262,159 @@ export class PaymentsService {
       const targetMemberIds = selectedMembers.map((m) => m.id);
       const now = new Date();
 
-      // A. Si se seleccionaron miembros específicos (uno o varios): Detener su tiempo y liquidar
-      if (targetMemberIds.length > 0) {
-        for (const m of selectedMembers) {
-          const memberEnd = m.status === 'FINALIZADO' && m.endTime ? m.endTime : now;
-          const memberMinutes =
-            m.status === 'FINALIZADO' && m.totalMinutes
-              ? m.totalMinutes
-              : Math.max(1, Math.ceil((memberEnd.getTime() - new Date(m.startTime).getTime()) / 60000));
+      // 1. Obtener siguiente número correlativo de cobro (#001, #002, etc.)
+      const lastPayment = await tx.payment.findFirst({
+        orderBy: { paymentNumber: 'desc' },
+        select: { paymentNumber: true },
+      });
+      const paymentNumber = (lastPayment?.paymentNumber ?? 0) + 1;
 
-          await tx.stayMember.update({
-            where: { id: m.id },
-            data: {
-              status: 'FINALIZADO',
-              paymentStatus: 'PAGADO',
-              endTime: memberEnd,
-              totalMinutes: memberMinutes,
-            },
-          });
-        }
+      // 2. Determinar miembros a cobrar
+      let membersToCharge: any[] = [];
+      if (targetMemberIds.length > 0) {
+        membersToCharge = selectedMembers;
       } else if (stay && !isPartialGroupPayment && (!dto.orderItemIds || dto.orderItemIds.length === 0)) {
-        // B. Si es cobro de todo el grupo completo: detener el tiempo de todos y liquidar
-        const unpaidMembers = await tx.stayMember.findMany({
+        membersToCharge = await tx.stayMember.findMany({
           where: {
             stayId: stay.id,
             paymentStatus: { not: 'PAGADO' },
           },
         });
+      }
 
-        for (const m of unpaidMembers) {
-          const memberEnd = m.status === 'FINALIZADO' && m.endTime ? m.endTime : now;
-          const memberMinutes =
-            m.status === 'FINALIZADO' && m.totalMinutes
-              ? m.totalMinutes
-              : Math.max(1, Math.ceil((memberEnd.getTime() - new Date(m.startTime).getTime()) / 60000));
+      // 3. Determinar consumos adicionales a cobrar
+      let orderItemsToCharge: any[] = [];
+      if (dto.orderItemIds && dto.orderItemIds.length > 0) {
+        orderItemsToCharge = selectedOrderItems;
+      } else if (targetMemberIds.length === 0 && stay && !isPartialGroupPayment) {
+        orderItemsToCharge = await tx.orderItem.findMany({
+          where: { order: { stayId: stay.id }, isPaid: false },
+          include: { menuItem: true },
+        });
+      }
 
-          await tx.stayMember.update({
-            where: { id: m.id },
+      // 4. Calcular métricas del cobro (personas, hora inicio, hora final, minutos)
+      const chargedPeopleCount = membersToCharge.length > 0 ? membersToCharge.length : (stay?.peopleCount || 1);
+      let paymentStartTime: Date | null = null;
+      let paymentTotalMinutes: number | null = null;
+
+      if (membersToCharge.length > 0) {
+        paymentStartTime = new Date(membersToCharge[0].startTime);
+        const minsList = membersToCharge.map((m) => {
+          const mEnd = m.status === 'FINALIZADO' && m.endTime ? m.endTime : now;
+          return m.status === 'FINALIZADO' && m.totalMinutes
+            ? m.totalMinutes
+            : Math.max(1, Math.ceil((mEnd.getTime() - new Date(m.startTime).getTime()) / 60000));
+        });
+        paymentTotalMinutes = Math.max(...minsList);
+      } else if (stay) {
+        paymentStartTime = new Date(stay.startTime);
+        paymentTotalMinutes =
+          stay.totalMinutes ??
+          Math.max(1, Math.ceil((now.getTime() - new Date(stay.startTime).getTime()) / 60000));
+      }
+
+      // Determinar notas automáticas si no se colocaron manuales
+      const autoNotes =
+        membersToCharge.length > 1
+          ? `Cobro (${membersToCharge.length} personas): ${membersToCharge.map((m) => m.name).join(', ')}`
+          : membersToCharge.length === 1
+          ? `Cobro individual: ${membersToCharge[0].name}`
+          : `Cobro grupo completo: ${stay?.clientName || ''}`;
+
+      // 5. Crear el pago principal
+      const createdPayment = await tx.payment.create({
+        data: {
+          paymentNumber,
+          stayId: dto.stayId || null,
+          stayMemberId: targetMemberIds.length === 1 ? targetMemberIds[0] : null,
+          cashShiftId: activeShift.id,
+          userId,
+          peopleCount: chargedPeopleCount,
+          startTime: paymentStartTime,
+          endTime: now,
+          totalMinutes: paymentTotalMinutes,
+          method: method as any,
+          amount: dto.amount,
+          amountCash: amountCash > 0 ? amountCash : (method === 'EFECTIVO' ? dto.amount : null),
+          amountQr: amountQr > 0 ? amountQr : (method === 'QR' ? dto.amount : null),
+          amountReceived,
+          change,
+          status: 'COMPLETADO',
+          notes: dto.notes ? dto.notes.trim() : autoNotes,
+        },
+      });
+
+      // 6. Crear detalles de pago para cada integrante liquidado (ESTADIA)
+      for (const m of membersToCharge) {
+        const memberEnd = m.status === 'FINALIZADO' && m.endTime ? m.endTime : now;
+        const memberMinutes =
+          m.status === 'FINALIZADO' && m.totalMinutes
+            ? m.totalMinutes
+            : Math.max(1, Math.ceil((memberEnd.getTime() - new Date(m.startTime).getTime()) / 60000));
+        const memberPrice = priceForMember(m);
+
+        await tx.paymentDetail.create({
+          data: {
+            paymentId: createdPayment.id,
+            type: 'ESTADIA',
+            description: `Estadía de ${m.name}`,
+            quantity: 1,
+            unitPrice: memberPrice,
+            subtotal: memberPrice,
+            startTime: m.startTime,
+            endTime: memberEnd,
+            totalMinutes: memberMinutes,
+            stayMemberId: m.id,
+          },
+        });
+
+        await tx.stayMember.update({
+          where: { id: m.id },
+          data: {
+            status: 'FINALIZADO',
+            paymentStatus: 'PAGADO',
+            endTime: memberEnd,
+            totalMinutes: memberMinutes,
+            timeCost: memberPrice,
+            paidAmount: memberPrice,
+          },
+        });
+      }
+
+      // 7. Crear detalles de pago para cada ítem de cafetería liquidado (PRODUCTO)
+      for (const item of orderItemsToCharge) {
+        if (!item.isComplimentary) {
+          const unitPrice = Number(item.menuItem?.price || 0);
+          const subtotal = Number((unitPrice * item.quantity).toFixed(2));
+          const prodDesc = item.menuItem?.name
+            ? `${item.menuItem.name}${item.variant ? ` (${item.variant})` : ''}`
+            : 'Producto de cafetería';
+
+          await tx.paymentDetail.create({
             data: {
-              status: 'FINALIZADO',
-              paymentStatus: 'PAGADO',
-              endTime: memberEnd,
-              totalMinutes: memberMinutes,
+              paymentId: createdPayment.id,
+              type: 'PRODUCTO',
+              description: prodDesc,
+              quantity: item.quantity,
+              unitPrice,
+              subtotal,
+              orderItemId: item.id,
             },
           });
         }
-      }
 
-      // C. Actualizar productos/consumos adicionales asignados a este cobro
-      if (dto.orderItemIds && dto.orderItemIds.length > 0) {
-        await tx.orderItem.updateMany({
-          where: { id: { in: dto.orderItemIds } },
-          data: { isPaid: true, paidAt: now },
-        });
-      } else if (targetMemberIds.length === 0 && stay && !isPartialGroupPayment) {
-        // Cobro total del grupo: marcar todos los productos de todos los envíos como pagados
-        await tx.orderItem.updateMany({
-          where: { order: { stayId: stay.id }, isPaid: false },
-          data: { isPaid: true, paidAt: now },
+        await tx.orderItem.update({
+          where: { id: item.id },
+          data: {
+            isPaid: true,
+            paidAt: now,
+            paymentId: createdPayment.id,
+          },
         });
       }
 
-      // D. Actualizar estadía general
+      // 8. Actualizar estadía general
       if (stay) {
         const currentPaid = Number(stay.paidAmount || 0);
         const newPaid = Number((currentPaid + dto.amount).toFixed(2));
@@ -353,43 +444,25 @@ export class PaymentsService {
         });
       }
 
-      // Determinar notas automáticas si no se colocaron manuales
-      const autoNotes =
-        selectedMembers.length > 1
-          ? `Cobro parcial (${selectedMembers.length} personas): ${selectedMembers.map((m) => m.name).join(', ')}`
-          : selectedMembers.length === 1
-          ? `Cobro individual: ${selectedMembers[0].name}`
-          : `Cobro grupo completo: ${stay?.clientName || ''}`;
-
-      const createdPayment = await tx.payment.create({
-        data: {
-          stayId: dto.stayId || null,
-          stayMemberId: targetMemberIds.length === 1 ? targetMemberIds[0] : null,
-          cashShiftId: activeShift.id,
-          userId,
-          method: method as any,
-          amount: dto.amount,
-          amountCash: amountCash > 0 ? amountCash : (method === 'EFECTIVO' ? dto.amount : null),
-          amountQr: amountQr > 0 ? amountQr : (method === 'QR' ? dto.amount : null),
-          amountReceived,
-          change,
-          status: 'COMPLETADO',
-          notes: dto.notes ? dto.notes.trim() : autoNotes,
-        },
+      return tx.payment.findUniqueOrThrow({
+        where: { id: createdPayment.id },
         include: {
           stay: true,
           stayMember: true,
+          details: {
+            orderBy: { createdAt: 'asc' },
+          },
           user: {
             select: {
               id: true,
               username: true,
               email: true,
+              firstName: true,
+              lastName: true,
             },
           },
         },
       });
-
-      return createdPayment;
     });
 
     await this.auditService.log({
@@ -412,6 +485,8 @@ export class PaymentsService {
     return {
       ...payment,
       amount: Number(payment.amount),
+      amountCash: payment.amountCash ? Number(payment.amountCash) : null,
+      amountQr: payment.amountQr ? Number(payment.amountQr) : null,
       amountReceived: payment.amountReceived ? Number(payment.amountReceived) : null,
       change: payment.change ? Number(payment.change) : null,
       stay: payment.stay
@@ -421,6 +496,11 @@ export class PaymentsService {
             paidAmount: Number(payment.stay.paidAmount || 0),
           }
         : null,
+      details: (payment.details || []).map((d: any) => ({
+        ...d,
+        unitPrice: Number(d.unitPrice),
+        subtotal: Number(d.subtotal),
+      })),
     };
   }
 
@@ -570,9 +650,14 @@ export class PaymentsService {
               id: true,
               username: true,
               email: true,
+              firstName: true,
+              lastName: true,
             },
           },
           stay: true,
+          details: {
+            orderBy: { createdAt: 'asc' },
+          },
         },
       }),
       this.prisma.payment.count(),
@@ -585,6 +670,8 @@ export class PaymentsService {
       payments: payments.map((p) => ({
         ...p,
         amount: Number(p.amount),
+        amountCash: p.amountCash ? Number(p.amountCash) : null,
+        amountQr: p.amountQr ? Number(p.amountQr) : null,
         amountReceived: p.amountReceived ? Number(p.amountReceived) : null,
         change: p.change ? Number(p.change) : null,
         stay: p.stay
@@ -593,6 +680,11 @@ export class PaymentsService {
               timeCost: p.stay.timeCost ? Number(p.stay.timeCost) : null,
             }
           : null,
+        details: (p.details || []).map((d: any) => ({
+          ...d,
+          unitPrice: Number(d.unitPrice),
+          subtotal: Number(d.subtotal),
+        })),
       })),
     };
   }

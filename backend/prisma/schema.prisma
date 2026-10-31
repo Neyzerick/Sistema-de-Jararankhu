@@ -56,6 +56,12 @@ enum PaymentStatus {
   ANULADO
 }
 
+enum PaymentDetailType {
+  ESTADIA
+  PRODUCTO
+  OTRO
+}
+
 enum StayPaymentStatus {
   PENDIENTE
   PAGADO
@@ -204,8 +210,9 @@ model StayMember {
   createdAt     DateTime          @default(now()) @map("created_at")
   updatedAt     DateTime          @updatedAt @map("updated_at")
 
-  stay     Stay      @relation(fields: [stayId], references: [id], onDelete: Cascade)
-  payments Payment[]
+  stay           Stay            @relation(fields: [stayId], references: [id], onDelete: Cascade)
+  payments       Payment[]
+  paymentDetails PaymentDetail[]
 
   @@map("estadia_miembros")
 }
@@ -260,10 +267,15 @@ model CashMovement {
 
 model Payment {
   id             String        @id @default(uuid())
+  paymentNumber  Int?          @map("payment_number")
   stayId         String?       @map("stay_id")
   stayMemberId   String?       @map("stay_member_id")
   cashShiftId    String?       @map("cash_shift_id")
   userId         String        @map("user_id")
+  peopleCount    Int           @default(1) @map("people_count")
+  startTime      DateTime?     @map("start_time")
+  endTime        DateTime?     @map("end_time")
+  totalMinutes   Int?          @map("total_minutes")
   method         PaymentMethod
   amount         Decimal       @db.Decimal(10, 2)
   amountCash     Decimal?      @map("amount_cash") @db.Decimal(10, 2)
@@ -274,12 +286,36 @@ model Payment {
   notes          String?
   createdAt      DateTime      @default(now()) @map("created_at")
 
-  stay       Stay?       @relation(fields: [stayId], references: [id], onDelete: SetNull)
-  stayMember StayMember? @relation(fields: [stayMemberId], references: [id], onDelete: SetNull)
-  cashShift  CashShift?  @relation(fields: [cashShiftId], references: [id], onDelete: SetNull)
-  user       User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  stay       Stay?           @relation(fields: [stayId], references: [id], onDelete: SetNull)
+  stayMember StayMember?     @relation(fields: [stayMemberId], references: [id], onDelete: SetNull)
+  cashShift  CashShift?      @relation(fields: [cashShiftId], references: [id], onDelete: SetNull)
+  user       User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  details    PaymentDetail[]
+  orderItems OrderItem[]
 
   @@map("pagos")
+}
+
+model PaymentDetail {
+  id           String            @id @default(uuid())
+  paymentId    String            @map("payment_id")
+  type         PaymentDetailType @default(ESTADIA)
+  description  String
+  quantity     Int               @default(1)
+  unitPrice    Decimal           @db.Decimal(10, 2) @map("unit_price")
+  subtotal     Decimal           @db.Decimal(10, 2)
+  startTime    DateTime?         @map("start_time")
+  endTime      DateTime?         @map("end_time")
+  totalMinutes Int?              @map("total_minutes")
+  stayMemberId String?           @map("stay_member_id")
+  orderItemId  String?           @map("order_item_id")
+  createdAt    DateTime          @default(now()) @map("created_at")
+
+  payment    Payment     @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  stayMember StayMember? @relation(fields: [stayMemberId], references: [id], onDelete: SetNull)
+  orderItem  OrderItem?  @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
+
+  @@map("detalles_pago")
 }
 
 // ─── AUDITORÍA ────────────────────────────────────────────────────────────────
@@ -351,8 +387,11 @@ model OrderItem {
   createdAt       DateTime        @default(now()) @map("created_at")
   updatedAt       DateTime        @updatedAt @map("updated_at")
 
-  order    Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  menuItem MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
+  order          Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem       MenuItem        @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
+  paymentId      String?         @map("payment_id")
+  payment        Payment?        @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  paymentDetails PaymentDetail[]
 
   @@map("items_pedido")
 }

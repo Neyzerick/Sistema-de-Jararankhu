@@ -56,9 +56,12 @@ async function main() {
     update: {},
     create: {
       username: 'admin',
+      firstName: 'Administrador',
+      lastName: 'Sistema',
       email: 'admin@jararankhu.local',
       passwordHash: hashedPassword,
       accessStatus: 'ACTIVE',
+      mustChangePassword: true,
     },
   });
 
@@ -81,12 +84,16 @@ async function main() {
   const usuariosPiloto = [
     {
       username: 'cajero',
+      firstName: 'Cajero',
+      lastName: 'Inicial',
       email: 'caja1@jararankhu.local',
       password: process.env.CASHIER_INITIAL_PASSWORD!,
       role: 'CAJERO' as const,
     },
     {
       username: 'mesero',
+      firstName: 'Mesero',
+      lastName: 'Inicial',
       email: 'mesero1@jararankhu.local',
       password: process.env.WAITER_INITIAL_PASSWORD!,
       role: 'MESERO' as const,
@@ -109,9 +116,12 @@ async function main() {
       update: {},
       create: {
         username: data.username,
+        firstName: data.firstName,
+        lastName: data.lastName,
         email: data.email,
         passwordHash,
         accessStatus: 'ACTIVE',
+        mustChangePassword: true,
       },
     });
 

@@ -4,22 +4,27 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ArrowDownRight,
-  ArrowLeft,
   ArrowUpRight,
   Banknote,
   CheckCircle2,
   ClipboardList,
+  Clock,
   Clock3,
+  Coffee,
   Lock,
   Moon,
   Plus,
+  Printer,
+  QrCode,
   Receipt,
   Sun,
   TrendingDown,
   TrendingUp,
   Unlock,
   User,
+  Users,
   Wallet,
+  X,
 } from 'lucide-react';
 import { useAuth } from '@/components/auth-provider';
 import { apiFetch } from '@/lib/api';
@@ -29,6 +34,54 @@ import { CashCountModal } from '@/components/cash/cash-count-modal';
 import { PaymentModal, PendingStay } from '@/components/cash/payment-modal';
 import { RegisterGroupModal, CheckInForm } from '@/components/stays/register-group-modal';
 import { getPricingForMinutes, getComplimentaryPerks } from '@/lib/stay-pricing';
+
+export interface PaymentDetailItem {
+  id: string;
+  paymentId: string;
+  type: 'ESTADIA' | 'PRODUCTO' | 'OTRO';
+  description: string;
+  quantity: number;
+  unitPrice: number;
+  subtotal: number;
+  startTime?: string | null;
+  endTime?: string | null;
+  totalMinutes?: number | null;
+  stayMemberId?: string | null;
+  orderItemId?: string | null;
+}
+
+export interface ShiftPaymentItem {
+  id: string;
+  paymentNumber?: number | null;
+  amount: number;
+  amountCash?: number | null;
+  amountQr?: number | null;
+  amountReceived?: number | null;
+  change?: number | null;
+  method: string;
+  peopleCount?: number;
+  startTime?: string | null;
+  endTime?: string | null;
+  totalMinutes?: number | null;
+  notes?: string | null;
+  createdAt: string;
+  user?: {
+    id: string;
+    username: string;
+    email?: string;
+    firstName?: string;
+    lastName?: string;
+  } | null;
+  stay?: {
+    id: string;
+    clientName: string;
+    startTime?: string | null;
+    endTime?: string | null;
+    peopleCount?: number;
+    totalMinutes?: number | null;
+  } | null;
+  details?: PaymentDetailItem[];
+}
 
 interface CurrentShiftData {
   id: string;
@@ -61,16 +114,7 @@ interface CurrentShiftData {
     reason: string;
     createdAt: string;
   }>;
-  payments: Array<{
-    id: string;
-    amount: number;
-    method: string;
-    createdAt: string;
-    stay?: {
-      clientName: string;
-      table?: { number: number; name: string };
-    } | null;
-  }>;
+  payments: ShiftPaymentItem[];
 }
 
 export default function CashDashboardPage() {
@@ -131,6 +175,30 @@ export default function CashDashboardPage() {
     return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
+  const formatDateTime = (dateInput?: string | Date | null, fallback = '--/-- --:--'): string => {
+    if (!dateInput) return fallback;
+    try {
+      const d = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
+      if (isNaN(d.getTime())) return fallback;
+      const day = d.getDate().toString().padStart(2, '0');
+      const month = (d.getMonth() + 1).toString().padStart(2, '0');
+      const hours = d.getHours().toString().padStart(2, '0');
+      const minutes = d.getMinutes().toString().padStart(2, '0');
+      return `${day}/${month}, ${hours}:${minutes}`;
+    } catch {
+      return fallback;
+    }
+  };
+
+  const formatMinutes = (minutes?: number | null): string => {
+    if (!minutes || minutes <= 0) return '0 min';
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    if (h > 0 && m > 0) return `${minutes} min (${h}h ${m}m)`;
+    if (h > 0) return `${minutes} min (${h}h)`;
+    return `${minutes} min`;
+  };
+
   const getStrict24HourTime = () => {
     const now = new Date();
     return `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
@@ -140,6 +208,9 @@ export default function CashDashboardPage() {
   const [isMovementModalOpen, setIsMovementModalOpen] = useState(false);
   const [isCashCountModalOpen, setIsCashCountModalOpen] = useState(false);
   const [selectedStayToPay, setSelectedStayToPay] = useState<PendingStay | null>(null);
+
+  // Comprobante / recibo en pestaña de cobros
+  const [receiptModalPayment, setReceiptModalPayment] = useState<ShiftPaymentItem | null>(null);
 
   // Registro de nuevo grupo directamente desde Caja
   const [isRegisterGroupOpen, setIsRegisterGroupOpen] = useState(false);
@@ -152,16 +223,14 @@ export default function CashDashboardPage() {
     notes: '',
   });
 
-  // Modo Selección Parcial activo por grupo (stayId)
-  const [partialModeByStay, setPartialModeByStay] = useState<Record<string, boolean>>({});
-  const [isFinalizingPartial, setIsFinalizingPartial] = useState(false);
+  const [finalizingStayId, setFinalizingStayId] = useState<string | null>(null);
 
-  // Selección de integrantes específicos por grupo para cobro parcial (Caso Dos)
+  // Selección de integrantes específicos por grupo para cobro
   const [selectedMembersByStay, setSelectedMembersByStay] = useState<Record<string, string[]>>({});
-  // Selección de consumos específicos por grupo para cobro parcial (Caso Dos)
+  // Selección de consumos específicos por grupo para cobro
   const [selectedOrderItemsByStay, setSelectedOrderItemsByStay] = useState<Record<string, string[]>>({});
 
-  // Toggle de selección de miembro (en modo parcial, cualquier integrante que no haya pagado puede seleccionarse)
+  // Toggle de selección de miembro (cualquier integrante que no haya pagado puede seleccionarse)
   const toggleMemberSelection = (stayId: string, memberId: string) => {
     const currentStay = pendingStays.find((s) => s.id === stayId);
     const member = currentStay?.members?.find((m) => m.id === memberId);
@@ -179,9 +248,7 @@ export default function CashDashboardPage() {
     });
   };
 
-  // Toggle de selección de consumo adicional
-
-  // Seleccionar todos los integrantes no pagados del grupo
+  // Seleccionar o deseleccionar todos los integrantes no pagados del grupo
   const selectAllUnpaidMembers = (stay: PendingStay) => {
     const unpaid = (stay.members || [])
       .filter((m) => m.paymentStatus !== 'PAGADO')
@@ -201,41 +268,13 @@ export default function CashDashboardPage() {
     });
   };
 
-  // Botón 2: Redirigir directamente al modal de cobro de todo el grupo
-  const handlePayFullGroup = (stay: PendingStay) => {
-    const unpaidMembers = (stay.members || []).filter((m) => m.paymentStatus !== 'PAGADO');
-    const unpaidProducts = (stay.additionalOrders || []).filter((o) => !o.isPaid);
-    const now = new Date();
-
-    setSelectedStayToPay({
-      id: stay.id,
-      stayId: stay.id,
-      clientName: stay.clientName,
-      peopleCount: unpaidMembers.length || stay.peopleCount,
-      totalMinutes: stay.totalMinutes,
-      isFullGroup: true,
-      selectedMembersList: unpaidMembers.map((m) => ({
-        id: m.id,
-        name: m.name,
-        totalMinutes:
-          m.status === 'FINALIZADO' && m.totalMinutes
-            ? m.totalMinutes
-            : Math.max(1, Math.ceil((now.getTime() - new Date(m.startTime).getTime()) / 60000)),
-        status: m.status,
-      })),
-      additionalOrders: stay.additionalOrders,
-      selectedOrderItemsList: unpaidProducts,
-      selectedOrderItemIds: unpaidProducts.map((p) => p.id),
-    });
-  };
-
-  // Botón 4: Finalizar tiempo de las personas seleccionadas y abrir modal para cobrar
-  const handleFinalizeAndPayPartial = async (stay: PendingStay) => {
+  // Cobro unificado: Finalizar tiempo de las personas seleccionadas (si siguen activas) y abrir modal de cobro
+  const handlePaySelected = async (stay: PendingStay) => {
     const selectedMemberIds = selectedMembersByStay[stay.id] || [];
     if (selectedMemberIds.length === 0) return;
 
     try {
-      setIsFinalizingPartial(true);
+      setFinalizingStayId(stay.id);
       setErrorMsg(null);
 
       // Si alguno de los integrantes seleccionados sigue ACTIVO, finalizar su tiempo en backend
@@ -251,9 +290,14 @@ export default function CashDashboardPage() {
         );
       }
 
-      // Preparar productos y miembros para el modal de cobro
-      const selectedItemIds = selectedOrderItemsByStay[stay.id] || [];
-      const productsList = (stay.additionalOrders || []).filter((o) => selectedItemIds.includes(o.id));
+      // Determinar si están seleccionados todos los impagos del grupo
+      const unpaidMembers = (stay.members || []).filter((m) => m.paymentStatus !== 'PAGADO');
+      const isAllUnpaidSelected =
+        unpaidMembers.length > 0 &&
+        unpaidMembers.every((m) => selectedMemberIds.includes(m.id)) &&
+        selectedMemberIds.length >= unpaidMembers.length;
+
+      const unpaidProducts = (stay.additionalOrders || []).filter((o) => !o.isPaid);
       const now = new Date();
       const membersList = (stay.members || []).filter((m) => selectedMemberIds.includes(m.id));
 
@@ -277,17 +321,14 @@ export default function CashDashboardPage() {
           };
         }),
         additionalOrders: stay.additionalOrders,
-        selectedOrderItemsList: productsList,
-        selectedOrderItemIds: selectedItemIds,
-        isFullGroup: false,
+        selectedOrderItemsList: isAllUnpaidSelected ? unpaidProducts : [],
+        selectedOrderItemIds: isAllUnpaidSelected ? unpaidProducts.map((p) => p.id) : [],
+        isFullGroup: isAllUnpaidSelected,
       });
-
-      // Salir del modo de selección parcial para este grupo
-      setPartialModeByStay((prev) => ({ ...prev, [stay.id]: false }));
     } catch (err) {
-      setErrorMsg(getErrorMessage(err, 'Error al finalizar tiempo de las personas seleccionadas'));
+      setErrorMsg(getErrorMessage(err, 'Error al procesar el cobro de las personas seleccionadas'));
     } finally {
-      setIsFinalizingPartial(false);
+      setFinalizingStayId(null);
     }
   };
 
@@ -789,17 +830,19 @@ export default function CashDashboardPage() {
                     const paidCount = stay.paidMembersCount || 0;
                     const hasMembers = stay.members && stay.members.length > 0;
                     const selectedForStay = selectedMembersByStay[stay.id] || [];
-                    const isPartialMode = Boolean(partialModeByStay[stay.id]);
-                    const unpaidMembersCount = (stay.members || []).filter((m) => m.paymentStatus !== 'PAGADO').length;
+                    const unpaidMembers = (stay.members || []).filter((m) => m.paymentStatus !== 'PAGADO');
+                    const unpaidMembersCount = unpaidMembers.length;
+                    const isAllUnpaidSelected =
+                      unpaidMembersCount > 0 &&
+                      unpaidMembers.every((m) => selectedForStay.includes(m.id)) &&
+                      selectedForStay.length >= unpaidMembersCount;
 
                     return (
                       <div
                         key={stay.id}
-                        className={`jar-enter flex flex-col justify-between overflow-hidden rounded-[1.6rem] border bg-[#111a2e]/90 shadow-[0_20px_50px_rgba(0,0,0,.35)] transition ${isPartialMode
+                        className={`jar-enter flex flex-col justify-between overflow-hidden rounded-[1.6rem] border bg-[#111a2e]/90 shadow-[0_20px_50px_rgba(0,0,0,.35)] transition ${selectedForStay.length > 0
                           ? 'border-[#7c5cff]/70 shadow-[0_20px_50px_rgba(124,92,255,.2)] ring-1 ring-[#7c5cff]/30'
-                          : selectedForStay.length > 0
-                            ? 'border-[#C659A2]/60 shadow-[0_20px_50px_rgba(198,89,162,.2)]'
-                            : 'border-white/8'
+                          : 'border-white/8'
                           }`}
                       >
                         {/* Cabecera del Grupo: Identificación principal por hora 24h */}
@@ -849,8 +892,8 @@ export default function CashDashboardPage() {
                               </span>
                             )}
                             {selectedForStay.length > 0 && (
-                              <span className="rounded-full border border-[#C659A2]/40 bg-[#C659A2]/20 px-2 py-0.5 text-[10px] font-black text-[#f472b6]">
-                                👤 {selectedForStay.length} marcados p/ salida parcial
+                              <span className="rounded-full border border-[#7c5cff]/40 bg-[#7c5cff]/20 px-2 py-0.5 text-[10px] font-black text-[#c4b5fd]">
+                                👤 {selectedForStay.length} seleccionado{selectedForStay.length > 1 ? 's' : ''} para cobro
                               </span>
                             )}
                           </div>
@@ -865,15 +908,13 @@ export default function CashDashboardPage() {
                                 <span className="text-[11px] font-black uppercase tracking-wider text-slate-300">
                                   Integrantes ({stay.members?.length}):
                                 </span>
-                                {isPartialMode && (
+                                {unpaidMembersCount > 0 && (
                                   <button
                                     type="button"
                                     onClick={() => selectAllUnpaidMembers(stay)}
                                     className="text-[10px] font-bold text-[#7dd3fc] hover:underline transition"
                                   >
-                                    {selectedForStay.length > 0
-                                      ? 'Deseleccionar'
-                                      : 'Seleccionar todos'}
+                                    {isAllUnpaidSelected ? 'Deseleccionar todos' : 'Seleccionar todos'}
                                   </button>
                                 )}
                               </div>
@@ -894,48 +935,44 @@ export default function CashDashboardPage() {
                                     <div
                                       key={member.id}
                                       onClick={() => {
-                                        if (!isPaid && isPartialMode) {
+                                        if (!isPaid) {
                                           toggleMemberSelection(stay.id, member.id);
                                         }
                                       }}
                                       className={`flex items-center justify-between gap-2.5 rounded-xl border p-2.5 text-xs transition select-none ${isPaid
                                         ? 'border-[#34d399]/40 bg-[#34d399]/10 text-white cursor-default'
-                                        : isPartialMode
-                                          ? isSelected
-                                            ? 'border-[#7c5cff] bg-[#7c5cff]/20 text-white ring-2 ring-[#7c5cff] shadow-[0_0_15px_rgba(124,92,255,0.25)] cursor-pointer'
-                                            : 'border-white/10 bg-[#111a2e]/60 text-slate-300 hover:border-[#7c5cff]/50 hover:bg-[#7c5cff]/5 cursor-pointer'
-                                          : 'border-white/10 bg-[#111a2e]/60 text-slate-300'
+                                        : isSelected
+                                          ? 'border-[#7c5cff] bg-[#7c5cff]/20 text-white ring-2 ring-[#7c5cff] shadow-[0_0_15px_rgba(124,92,255,0.25)] cursor-pointer'
+                                          : 'border-white/10 bg-[#111a2e]/60 text-slate-300 hover:border-[#7c5cff]/50 hover:bg-[#7c5cff]/5 cursor-pointer'
                                         }`}
                                     >
-                                      {/* Indicador / Checkbox: solo si está pagado o en modo selección parcial */}
-                                      {(isPaid || isPartialMode) && (
-                                        <div
-                                          className="shrink-0 flex items-center"
-                                          onClick={(e) => {
-                                            if (isPartialMode && !isPaid) {
-                                              e.stopPropagation();
-                                              toggleMemberSelection(stay.id, member.id);
-                                            }
-                                          }}
-                                        >
-                                          {isPaid ? (
-                                            <span
-                                              className="flex h-4 w-4 items-center justify-center rounded bg-[#34d399]/20 text-[10px] font-black text-[#34d399]"
-                                              title="Integrante ya pagado"
-                                            >
-                                              ✓
-                                            </span>
-                                          ) : (
-                                            <input
-                                              type="checkbox"
-                                              checked={isSelected}
-                                              onChange={() => toggleMemberSelection(stay.id, member.id)}
-                                              className="h-4 w-4 rounded border-white/20 bg-[#0b1220] text-[#7c5cff] accent-[#7c5cff] cursor-pointer"
-                                              title="Seleccionar para cobro de salida parcial"
-                                            />
-                                          )}
-                                        </div>
-                                      )}
+                                      {/* Indicador / Checkbox: check si ya está pagado o checkbox interactivo */}
+                                      <div
+                                        className="shrink-0 flex items-center"
+                                        onClick={(e) => {
+                                          if (!isPaid) {
+                                            e.stopPropagation();
+                                            toggleMemberSelection(stay.id, member.id);
+                                          }
+                                        }}
+                                      >
+                                        {isPaid ? (
+                                          <span
+                                            className="flex h-4 w-4 items-center justify-center rounded bg-[#34d399]/20 text-[10px] font-black text-[#34d399]"
+                                            title="Integrante ya pagado"
+                                          >
+                                            ✓
+                                          </span>
+                                        ) : (
+                                          <input
+                                            type="checkbox"
+                                            checked={isSelected}
+                                            onChange={() => toggleMemberSelection(stay.id, member.id)}
+                                            className="h-4 w-4 rounded border-white/20 bg-[#0b1220] text-[#7c5cff] accent-[#7c5cff] cursor-pointer"
+                                            title="Seleccionar para cobrar"
+                                          />
+                                        )}
+                                      </div>
 
                                       {/* Info integrante */}
                                       <div className="min-w-0 flex-1">
@@ -955,7 +992,6 @@ export default function CashDashboardPage() {
                                           >
                                             {member.name}
                                           </button>
-                                          {/* El único badge de estado que se muestra es "✓ Pagado" */}
                                           {isPaid && (
                                             <span className="rounded-full px-2 py-0.5 text-[9px] font-black uppercase bg-[#34d399]/20 text-[#6ee7b7] border border-[#34d399]/40">
                                               ✓ Pagado
@@ -1007,80 +1043,36 @@ export default function CashDashboardPage() {
                             </div>
                           )}
 
-                          {/* ── BOTONES DE ACCIÓN (MODO NORMAL vs MODO SELECCIÓN PARCIAL) ── */}
+                          {/* ── BOTÓN DE COBRO UNIFICADO ── */}
                           <div className="pt-2 border-t border-white/8">
-                            {isPartialMode ? (
-                              /* MODO SELECCIÓN PARCIAL ACTIVO */
-                              <div className="space-y-2">
-                                <div className="flex items-center justify-between text-[11px] text-[#c4b5fd] px-1 font-bold">
-                                  <span>Personas seleccionadas:</span>
-                                  <span className="rounded-full bg-[#7c5cff]/20 px-2 py-0.5 text-[10px] text-[#ddd6fe]">
-                                    {selectedForStay.length} Seleccionada(s)
-                                  </span>
-                                </div>
-
-                                <div className="grid grid-cols-2 gap-2">
-                                  {/* Botón 3 (Izquierda): Atrás */}
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setPartialModeByStay((prev) => ({ ...prev, [stay.id]: false }));
-                                      setSelectedMembersByStay((prev) => ({ ...prev, [stay.id]: [] }));
-                                    }}
-                                    className="flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-[#0b1220] py-2.5 px-3 text-xs font-bold text-slate-300 transition hover:bg-white/5 active:scale-[0.99]"
-                                  >
-                                    <ArrowLeft className="h-4 w-4" />
-                                    Atrás
-                                  </button>
-
-                                  {/* Botón 4 (Derecha): Finalizar Tiempo y Cobrar */}
-                                  <button
-                                    type="button"
-                                    disabled={selectedForStay.length === 0 || isFinalizingPartial}
-                                    onClick={() => handleFinalizeAndPayPartial(stay)}
-                                    className="flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#C659A2] via-[#7c5cff] to-[#34d399] py-2.5 px-3 text-xs font-black text-white shadow-lg shadow-[#7c5cff]/20 transition hover:brightness-110 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed"
-                                  >
-                                    {isFinalizingPartial ? (
-                                      <>
-                                        <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-                                        Finalizando...
-                                      </>
-                                    ) : (
-                                      <>
-                                        Cobrar ({selectedForStay.length})
-                                      </>
-                                    )}
-                                  </button>
-                                </div>
+                            {unpaidMembersCount === 0 ? (
+                              <div className="flex items-center justify-center gap-2 rounded-xl border border-[#34d399]/30 bg-[#34d399]/10 py-2.5 px-3 text-xs font-black text-[#6ee7b7]">
+                                <CheckCircle2 className="h-4 w-4 text-[#34d399]" />
+                                <span>Grupo Totalmente Saldado</span>
                               </div>
                             ) : (
-                              /* MODO NORMAL: DOS BOTONES */
-                              <div className="grid grid-cols-2 gap-2">
-                                {/* Botón 1 (Izquierda): Finalizar Tiempo y Cobrar Parcialmente */}
-                                <button
-                                  type="button"
-                                  disabled={unpaidMembersCount === 0}
-                                  onClick={() => {
-                                    setPartialModeByStay((prev) => ({ ...prev, [stay.id]: true }));
-                                    setSelectedMembersByStay((prev) => ({ ...prev, [stay.id]: [] }));
-                                  }}
-                                  className="flex items-center justify-center text-center gap-1.5 rounded-xl border border-[#C659A2]/40 bg-gradient-to-r from-[#C659A2]/15 via-[#7c5cff]/15 to-[#0387C0]/15 py-2.5 px-2 text-[11px] sm:text-xs font-black text-white shadow-sm transition hover:from-[#C659A2]/25 hover:to-[#0387C0]/25 hover:border-[#C659A2] active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed"
-                                >
-
-                                  <span>Cobrar Parcialmente</span>
-                                </button>
-
-                                {/* Botón 2 (Derecha): Finalizar Tiempo y Cobrar Todo */}
-                                <button
-                                  type="button"
-                                  disabled={unpaidMembersCount === 0}
-                                  onClick={() => handlePayFullGroup(stay)}
-                                  className="flex items-center justify-center text-center gap-1.5 rounded-xl bg-gradient-to-r from-[#0387C0] via-[#7c5cff] to-[#34d399] py-2.5 px-2 text-[11px] sm:text-xs font-black text-white shadow-md transition hover:brightness-110 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed"
-                                >
-                                  <Banknote className="h-3.5 w-3.5 text-[#34d399] shrink-0" />
-                                  <span>Cobrar Todo</span>
-                                </button>
-                              </div>
+                              <button
+                                type="button"
+                                disabled={selectedForStay.length === 0 || finalizingStayId === stay.id}
+                                onClick={() => handlePaySelected(stay)}
+                                className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0387C0] via-[#7c5cff] to-[#34d399] py-2.5 px-4 text-xs font-black text-white shadow-md transition hover:brightness-110 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                              >
+                                {finalizingStayId === stay.id ? (
+                                  <>
+                                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                                    <span>Procesando cobro...</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Banknote className="h-4 w-4 text-[#34d399] shrink-0" />
+                                    <span>
+                                      {selectedForStay.length === 0
+                                        ? 'Selecciona personas para cobrar'
+                                        : `Cobrar (${selectedForStay.length} ${selectedForStay.length === 1 ? 'persona' : 'personas'})`}
+                                    </span>
+                                  </>
+                                )}
+                              </button>
                             )}
                           </div>
                         </div>
@@ -1201,11 +1193,28 @@ export default function CashDashboardPage() {
           ══════════════════════════════════ */}
           {activeTab === 'payments' && (
             <div className="overflow-hidden rounded-[1.6rem] border border-white/8 bg-[#111a2e]/90 shadow-[0_20px_50px_rgba(0,0,0,.35)]">
-              {/* header */}
-              <div className="border-b border-white/8 bg-[#0b1220]/60 px-5 py-4">
-                <h3 className="text-xs font-black uppercase tracking-wider text-white">
-                  Cobros de Estadías Realizados en el Turno
-                </h3>
+              {/* Header de la pestaña */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/8 bg-[#0b1220]/60 px-5 py-4">
+                <div>
+                  <h3 className="text-xs font-black uppercase tracking-wider text-white flex items-center gap-2">
+                    <Receipt className="h-4 w-4 text-[#34d399]" />
+                    Historial y Desglose de Cobros del Turno
+                  </h3>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Registro detallado de grupos, integrantes liquidados, consumos y métodos de pago.
+                  </p>
+                </div>
+
+                {shift.payments.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-xl border border-white/10 bg-[#0b1220] px-3 py-1.5 text-xs font-bold text-slate-300">
+                      Total Cobrado: <strong className="text-[#34d399] font-mono">Bs {Number(shift.totalSales || 0).toFixed(2)}</strong>
+                    </span>
+                    <span className="rounded-xl border border-[#7c5cff]/30 bg-[#7c5cff]/15 px-2.5 py-1.5 text-xs font-bold text-[#c4b5fd]">
+                      {shift.payments.length} {shift.payments.length === 1 ? 'cobro registrado' : 'cobros registrados'}
+                    </span>
+                  </div>
+                )}
               </div>
 
               {shift.payments.length === 0 ? (
@@ -1214,78 +1223,183 @@ export default function CashDashboardPage() {
                 </div>
               ) : (
                 <>
-                  {/* Mobile list */}
+                  {/* Vista Móvil: Tarjetas */}
                   <div className="divide-y divide-white/6 md:hidden">
-                    {shift.payments.map((p) => (
-                      <div key={p.id} className="flex items-start justify-between gap-3 p-4">
-                        <div className="min-w-0">
-                          <span className="block truncate text-xs font-bold text-white">
-                            {p.stay?.clientName || 'Cliente'}
-                          </span>
-                          <span className="mt-0.5 block text-[11px] text-slate-500">
-                            {formatStrict24h(p.createdAt)}
-                            {p.stay?.table ? ` · Mesa ${p.stay.table.number}` : ''}
-                          </span>
-                        </div>
-                        <div className="shrink-0 text-right">
-                          <span className="block text-sm font-black text-white">
-                            Bs {Number(p.amount).toFixed(2)}
-                          </span>
-                          <span
-                            className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${p.method === 'QR'
-                              ? 'border border-[#818cf8]/30 bg-[#7c5cff]/15 text-[#a78bfa]'
-                              : 'border border-[#34d399]/30 bg-[#34d399]/10 text-[#6ee7b7]'
-                              }`}
-                          >
-                            {p.method}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                    {shift.payments.map((p) => {
+                      const cashierName = p.user?.firstName || p.user?.username || 'Cajero';
+                      const groupIdent = p.stay?.clientName || formatStrict24h(p.startTime, 'Grupo');
+                      const pCount = p.peopleCount || (p.details ? p.details.filter((d) => d.type === 'ESTADIA').length : null) || 1;
+                      const endHour = formatStrict24h(p.endTime || p.createdAt);
+                      const totalMins = p.totalMinutes || (p.details ? Math.max(0, ...p.details.map((d) => d.totalMinutes || 0)) : 0) || 0;
 
-                  {/* Desktop table */}
-                  <div className="hidden overflow-x-auto md:block">
-                    <table className="w-full text-left text-xs">
-                      <thead className="border-b border-white/6 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                        <tr>
-                          <th className="px-5 py-3">Hora</th>
-                          <th className="px-5 py-3">Mesa / Cliente</th>
-                          <th className="px-5 py-3 text-center">Método</th>
-                          <th className="px-5 py-3 text-right">Monto Cobrado</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-white/6">
-                        {shift.payments.map((p) => (
-                          <tr key={p.id} className="transition hover:bg-white/3">
-                            <td className="px-5 py-3 text-slate-500">
-                              {formatStrict24h(p.createdAt)}
-                            </td>
-                            <td className="px-5 py-3">
-                              <span className="block font-bold text-white">
-                                {p.stay?.clientName || 'Cliente'}
+                      return (
+                        <div key={p.id} className="p-4 space-y-3">
+                          {/* Cabecera Móvil */}
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+
+                              <h4 className="mt-0.5 text-sm font-black text-white flex items-center gap-1.5">
+                                <Clock3 className="h-3.5 w-3.5 text-[#38bdf8]" />
+                                {groupIdent}
+                              </h4>
+                              <p className="text-[11px] text-slate-400">
+                                Cajero: <strong className="text-slate-300">{cashierName}</strong>
+                              </p>
+                            </div>
+
+                            <div className="text-right">
+                              <span className="block text-base font-black text-[#34d399] font-mono">
+                                Bs {Number(p.amount).toFixed(2)}
                               </span>
-                              {p.stay?.table && (
-                                <span className="text-[11px] text-slate-500">
-                                  Mesa {p.stay.table.number} ({p.stay.table.name})
-                                </span>
-                              )}
-                            </td>
-                            <td className="px-5 py-3 text-center">
                               <span
-                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${p.method === 'QR'
+                                className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-[9px] font-black uppercase ${p.method === 'QR'
                                   ? 'border border-[#818cf8]/30 bg-[#7c5cff]/15 text-[#a78bfa]'
-                                  : 'border border-[#34d399]/30 bg-[#34d399]/10 text-[#6ee7b7]'
+                                  : p.method === 'MIXTO'
+                                    ? 'border border-amber-500/30 bg-amber-500/15 text-amber-300'
+                                    : 'border border-[#34d399]/30 bg-[#34d399]/10 text-[#6ee7b7]'
                                   }`}
                               >
                                 {p.method}
                               </span>
-                            </td>
-                            <td className="px-5 py-3 text-right font-black text-white">
-                              Bs {Number(p.amount).toFixed(2)}
-                            </td>
-                          </tr>
-                        ))}
+                            </div>
+                          </div>
+
+                          {/* Métricas rápidas */}
+                          <div className="grid grid-cols-3 gap-2 rounded-xl border border-white/6 bg-[#0b1220]/60 p-2.5 text-center text-[11px]">
+                            <div>
+                              <span className="block text-[10px] text-slate-500 uppercase">Personas</span>
+                              <strong className="text-white font-bold">{pCount} pers.</strong>
+                            </div>
+                            <div>
+                              <span className="block text-[10px] text-slate-500 uppercase">Hora Salida</span>
+                              <strong className="text-[#38bdf8] font-mono">{endHour}</strong>
+                            </div>
+                            <div>
+                              <span className="block text-[10px] text-slate-500 uppercase">Permanencia</span>
+                              <strong className="text-[#a78bfa] font-mono">{totalMins > 0 ? `${totalMins} min` : '--'}</strong>
+                            </div>
+                          </div>
+
+                          {/* Botón Ticket */}
+                          <button
+                            type="button"
+                            onClick={() => setReceiptModalPayment(p)}
+                            className="w-full flex items-center justify-center gap-2 rounded-xl border border-[#34d399]/30 bg-[#34d399]/10 py-2.5 text-xs font-black text-[#6ee7b7] transition hover:bg-[#34d399]/20"
+                            title="Ver Comprobante / Ticket"
+                          >
+                            <Receipt className="h-4 w-4" />
+                            Ver Ticket / Comprobante
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Vista Desktop: Tabla */}
+                  <div className="hidden overflow-x-auto md:block">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-white/8 bg-[#0b1220]/80 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        <tr>
+                          <th className="px-4 py-3.5">Grupo</th>
+                          <th className="px-4 py-3.5">Cajero</th>
+                          <th className="px-4 py-3.5 text-center">Personas</th>
+                          <th className="px-4 py-3.5 text-center">Hora Final</th>
+                          <th className="px-4 py-3.5 text-center">Permanencia</th>
+                          <th className="px-4 py-3.5 text-center">Método</th>
+                          <th className="px-4 py-3.5 text-right">Monto Total</th>
+                          <th className="px-4 py-3.5 text-center">Acciones</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/6">
+                        {shift.payments.map((p) => {
+                          const cashierName = p.user?.username || p.user?.firstName || 'Cajero';
+                          const groupIdent = p.stay?.clientName || formatStrict24h(p.startTime, 'Grupo');
+                          const pCount = p.peopleCount || (p.details ? p.details.filter((d) => d.type === 'ESTADIA').length : null) || 1;
+                          const endHour = formatStrict24h(p.endTime || p.createdAt);
+                          const totalMins = p.totalMinutes || (p.details ? Math.max(0, ...p.details.map((d) => d.totalMinutes || 0)) : 0) || 0;
+                          const cashPortion = p.amountCash !== null && p.amountCash !== undefined ? Number(p.amountCash) : (p.method === 'EFECTIVO' ? Number(p.amount) : 0);
+                          const qrPortion = p.amountQr !== null && p.amountQr !== undefined ? Number(p.amountQr) : (p.method === 'QR' ? Number(p.amount) : 0);
+
+                          return (
+                            <tr key={p.id} className="transition hover:bg-white/4">
+                              {/* Grupo / Inicio */}
+                              <td className="px-4 py-3.5">
+                                <span className="block font-black text-white text-xs truncate max-w-[130px] flex items-center gap-1.5">
+                                  <Clock3 className="h-3.5 w-3.5 text-[#38bdf8] shrink-0" />
+                                  {groupIdent}
+                                </span>
+
+                              </td>
+
+                              {/* Cajero */}
+                              <td className="px-4 py-3.5">
+                                <span className="font-bold text-slate-200 flex items-center gap-1.5">
+                                  <User className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                                  {cashierName}
+                                </span>
+                              </td>
+
+                              {/* Personas */}
+                              <td className="px-4 py-3.5 text-center">
+                                <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-[#0b1220] px-2.5 py-0.5 text-[11px] font-bold text-slate-200">
+                                  <Users className="h-3 w-3 text-[#38bdf8]" />
+                                  {pCount} {pCount === 1 ? 'persona' : 'personas'}
+                                </span>
+                              </td>
+
+                              {/* Hora Final */}
+                              <td className="px-4 py-3.5 text-center font-mono font-bold text-[#38bdf8]">
+                                {endHour}
+                              </td>
+
+                              {/* Permanencia */}
+                              <td className="px-4 py-3.5 text-center">
+                                <span className="font-mono text-slate-300 font-bold">
+                                  {totalMins > 0 ? `${totalMins} min` : '--'}
+                                </span>
+                              </td>
+
+                              {/* Método */}
+                              <td className="px-4 py-3.5 text-center">
+                                <div className="inline-flex flex-col items-center">
+                                  <span
+                                    className={`rounded-full px-2.5 py-0.5 text-[9.5px] font-black uppercase ${p.method === 'QR'
+                                      ? 'border border-[#818cf8]/30 bg-[#7c5cff]/15 text-[#a78bfa]'
+                                      : p.method === 'MIXTO'
+                                        ? 'border border-amber-500/30 bg-amber-500/15 text-amber-300'
+                                        : 'border border-[#34d399]/30 bg-[#34d399]/10 text-[#6ee7b7]'
+                                      }`}
+                                  >
+                                    {p.method}
+                                  </span>
+                                  {p.method === 'MIXTO' && (
+                                    <span className="text-[9.5px] font-mono text-slate-400 mt-0.5">
+                                      EF: {cashPortion.toFixed(0)} · QR: {qrPortion.toFixed(0)}
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+
+                              {/* Monto Total */}
+                              <td className="px-4 py-3.5 text-right font-black text-sm text-[#34d399] font-mono">
+                                Bs {Number(p.amount).toFixed(2)}
+                              </td>
+
+                              {/* Acciones — solo botón Ticket */}
+                              <td className="px-4 py-3.5 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => setReceiptModalPayment(p)}
+                                  className="flex items-center justify-center gap-1.5 rounded-xl border border-[#34d399]/30 bg-[#34d399]/10 px-3 py-1.5 text-[11px] font-black text-[#6ee7b7] transition hover:bg-[#34d399]/20"
+                                  title="Ver Comprobante / Ticket"
+                                >
+                                  <Receipt className="h-3.5 w-3.5" />
+                                  Ticket
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -1332,10 +1446,6 @@ export default function CashDashboardPage() {
               ...prev,
               [currentStayId]: [],
             }));
-            setPartialModeByStay((prev) => ({
-              ...prev,
-              [currentStayId]: false,
-            }));
             setSelectedStayToPay(null);
             loadData();
           }}
@@ -1355,6 +1465,272 @@ export default function CashDashboardPage() {
           onSubmit={handleCreateGroupFromCash}
         />
       )}
+
+      {/* ── Modal de Comprobante / Ticket de Cobro ── */}
+      {receiptModalPayment && (() => {
+        const cashierName = receiptModalPayment.user?.firstName || receiptModalPayment.user?.username || 'Cajero';
+        const groupIdent = receiptModalPayment.stay?.clientName || formatStrict24h(receiptModalPayment.startTime, 'Grupo');
+        const pCount = receiptModalPayment.peopleCount || (receiptModalPayment.details ? receiptModalPayment.details.filter(d => d.type === 'ESTADIA').length : 1);
+        const startHour = formatStrict24h(receiptModalPayment.startTime || receiptModalPayment.stay?.startTime);
+        const endHour = formatStrict24h(receiptModalPayment.endTime || receiptModalPayment.createdAt);
+        const totalMins = receiptModalPayment.totalMinutes || (receiptModalPayment.details ? Math.max(0, ...receiptModalPayment.details.map(d => d.totalMinutes || 0)) : 0);
+
+        const stayDetails = (receiptModalPayment.details || []).filter(d => d.type === 'ESTADIA');
+        const prodDetails = (receiptModalPayment.details || []).filter(d => d.type === 'PRODUCTO');
+        const otherDetails = (receiptModalPayment.details || []).filter(d => d.type === 'OTRO');
+        const hasStructuredDetails = (receiptModalPayment.details && receiptModalPayment.details.length > 0);
+
+        const cashPortion = receiptModalPayment.amountCash !== null && receiptModalPayment.amountCash !== undefined
+          ? Number(receiptModalPayment.amountCash)
+          : (receiptModalPayment.method === 'EFECTIVO' ? Number(receiptModalPayment.amount) : 0);
+        const qrPortion = receiptModalPayment.amountQr !== null && receiptModalPayment.amountQr !== undefined
+          ? Number(receiptModalPayment.amountQr)
+          : (receiptModalPayment.method === 'QR' ? Number(receiptModalPayment.amount) : 0);
+
+        const staySubtotal = stayDetails.reduce((sum, d) => sum + Number(d.subtotal), 0);
+        const prodSubtotal = prodDetails.reduce((sum, d) => sum + Number(d.subtotal), 0);
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b1220]/85 backdrop-blur-md p-4 animate-fade-in">
+            <div className="w-full max-w-md rounded-[1.8rem] border border-white/10 bg-[#121a2e] text-slate-100 shadow-[0_25px_80px_rgba(0,0,0,.7)] overflow-hidden flex flex-col max-h-[90vh]">
+              {/* Cabecera del Modal */}
+              <div className="flex items-center justify-between border-b border-white/10 bg-[#0b1220]/90 px-6 py-4">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#34d399]/30 to-[#058148]/30 border border-[#34d399]/40 text-[#34d399]">
+                    <Receipt className="h-4.5 w-4.5" />
+                  </div>
+                  <div>
+                    <h3 className="text-xs font-black uppercase tracking-wider text-white">
+                      Comprobante de Pago
+                    </h3>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReceiptModalPayment(null)}
+                  className="rounded-xl bg-white/5 p-1.5 text-white/70 transition hover:bg-white/15 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Contenido tipo Ticket Presentable */}
+              <div className="p-6 space-y-4 overflow-y-auto font-sans text-xs flex-1">
+                {/* Banner de Marca */}
+                <div className="text-center rounded-2xl border border-white/8 bg-[#0b1220]/70 p-4 relative overflow-hidden">
+                  <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#0387C0] via-[#7c5cff] to-[#34d399]" />
+                  <h4 className="text-base font-black tracking-widest text-white uppercase font-sans">
+                    Jararankhu Anticafé
+                  </h4>
+
+                  <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-0.5 text-[10.5px] font-mono text-slate-300">
+                    <Clock3 className="h-3 w-3 text-[#34d399]" />
+                    <span>Emisión: {formatDateTime(receiptModalPayment.createdAt)}</span>
+                  </div>
+                </div>
+
+                {/* Tarjeta de Datos del Grupo y Atendido por */}
+                <div className="rounded-2xl border border-white/8 bg-[#0b1220]/50 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between border-b border-white/6 pb-2">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                      Información del Grupo
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#38bdf8]">
+                      <Users className="h-3.5 w-3.5" />
+                      {pCount} {pCount === 1 ? 'persona' : 'personas'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <span className="block text-[10px] text-slate-400 uppercase">Grupo / Cliente</span>
+                      <strong className="text-white font-black truncate block">{groupIdent}</strong>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] text-slate-400 uppercase">Atendido por</span>
+                      <strong className="text-slate-200 font-bold truncate block">{cashierName}</strong>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] text-slate-400 uppercase">Horario</span>
+                      <strong className="text-white font-mono text-[11px]">
+                        {startHour} → {endHour}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] text-slate-400 uppercase">Permanencia Total</span>
+                      <strong className="text-[#a78bfa] font-mono text-[11px]">
+                        {totalMins > 0 ? `${totalMins} min (${formatMinutes(totalMins)})` : '--'}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Desglose Detallado */}
+                <div className="space-y-3">
+                  {hasStructuredDetails ? (
+                    <>
+                      {/* Sección Estadías */}
+                      {stayDetails.length > 0 && (
+                        <div className="rounded-2xl border border-[#7c5cff]/20 bg-[#7c5cff]/5 p-3.5 space-y-2">
+                          <div className="flex items-center justify-between border-b border-[#7c5cff]/15 pb-1.5">
+                            <span className="text-[10.5px] font-black uppercase tracking-wider text-[#c4b5fd] flex items-center gap-1.5">
+                              <Users className="h-3.5 w-3.5 text-[#818cf8]" />
+                              Estadía de Integrantes ({stayDetails.length})
+                            </span>
+                            <span className="font-mono font-bold text-[#34d399] text-xs">
+                              Bs {staySubtotal.toFixed(2)}
+                            </span>
+                          </div>
+                          <div className="space-y-1.5 divide-y divide-white/4">
+                            {stayDetails.map((d) => (
+                              <div key={d.id} className="pt-1.5 first:pt-0 flex items-center justify-between text-xs">
+                                <div>
+                                  <span className="font-semibold text-white">{d.description}</span>
+
+                                </div>
+                                <span className="font-mono font-bold text-white">
+                                  Bs {Number(d.subtotal).toFixed(2)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Sección Consumos */}
+                      {prodDetails.length > 0 && (
+                        <div className="rounded-2xl border border-amber-500/20 bg-amber-500/5 p-3.5 space-y-2">
+                          <div className="flex items-center justify-between border-b border-amber-500/15 pb-1.5">
+                            <span className="text-[10.5px] font-black uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                              <Coffee className="h-3.5 w-3.5 text-amber-400" />
+                              Consumos de Cafetería ({prodDetails.length})
+                            </span>
+                            <span className="font-mono font-bold text-amber-300 text-xs">
+                              Bs {prodSubtotal.toFixed(2)}
+                            </span>
+                          </div>
+                          <div className="space-y-1.5 divide-y divide-white/4">
+                            {prodDetails.map((d) => (
+                              <div key={d.id} className="pt-1.5 first:pt-0 flex items-center justify-between text-xs">
+                                <div>
+                                  <span className="font-semibold text-white">
+                                    {d.quantity > 1 ? `${d.quantity}x ` : ''}{d.description}
+                                  </span>
+
+                                </div>
+                                <span className="font-mono font-bold text-amber-300">
+                                  Bs {Number(d.subtotal).toFixed(2)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Otros detalles */}
+                      {otherDetails.length > 0 && (
+                        <div className="rounded-2xl border border-white/8 bg-[#0b1220]/40 p-3 space-y-1.5">
+                          {otherDetails.map((d) => (
+                            <div key={d.id} className="flex items-center justify-between text-xs">
+                              <span className="text-slate-200">{d.description}</span>
+                              <span className="font-mono font-bold text-white">Bs {Number(d.subtotal).toFixed(2)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="rounded-2xl border border-white/8 bg-[#0b1220]/40 p-3.5 space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-white">• Estadía de {receiptModalPayment.stay?.clientName || 'Cliente'}</span>
+                        <span className="font-mono font-bold text-[#34d399]">Bs {Number(receiptModalPayment.amount).toFixed(2)}</span>
+                      </div>
+                      {receiptModalPayment.notes && (
+                        <p className="text-[10.5px] text-slate-400 italic pt-1 border-t border-white/6">{receiptModalPayment.notes}</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Métodos de Pago */}
+                <div className="rounded-2xl border border-white/8 bg-[#0b1220]/60 p-3.5 space-y-2">
+                  <span className="block text-[10px] font-black uppercase tracking-wider text-slate-400">
+                    Método de Pago Liquidado
+                  </span>
+
+                  <div className="space-y-1.5 text-xs">
+                    {cashPortion > 0 && (
+                      <div className="flex items-center justify-between text-slate-200">
+                        <span className="flex items-center gap-1.5">
+                          <Banknote className="h-3.5 w-3.5 text-[#34d399]" />
+                          Efectivo:
+                        </span>
+                        <strong className="font-mono text-white">Bs {cashPortion.toFixed(2)}</strong>
+                      </div>
+                    )}
+                    {qrPortion > 0 && (
+                      <div className="flex items-center justify-between text-slate-200">
+                        <span className="flex items-center gap-1.5">
+                          <QrCode className="h-3.5 w-3.5 text-[#818cf8]" />
+                          Transferencia QR:
+                        </span>
+                        <strong className="font-mono text-[#a78bfa]">Bs {qrPortion.toFixed(2)}</strong>
+                      </div>
+                    )}
+                    {cashPortion === 0 && qrPortion === 0 && (
+                      <div className="flex items-center justify-between text-slate-200">
+                        <span>{receiptModalPayment.method}:</span>
+                        <strong className="font-mono text-white">Bs {Number(receiptModalPayment.amount).toFixed(2)}</strong>
+                      </div>
+                    )}
+                    {receiptModalPayment.change !== null && receiptModalPayment.change !== undefined && Number(receiptModalPayment.change) > 0 && (
+                      <div className="flex items-center justify-between text-slate-400 text-[11px] pt-1 border-t border-white/6">
+                        <span>Cambio entregado:</span>
+                        <span className="font-mono font-bold text-slate-300">Bs {Number(receiptModalPayment.change).toFixed(2)}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Gran Total */}
+                <div className="rounded-2xl border border-[#34d399]/40 bg-gradient-to-r from-[#058148]/20 via-[#34d399]/15 to-[#0387C0]/20 p-4 flex items-center justify-between">
+                  <div>
+                    <span className="block text-[10px] font-black uppercase tracking-wider text-[#34d399]">
+                      Total Pagado
+                    </span>
+                    <span className="text-[11px] text-slate-300">
+                      Cuenta completamente liquidada
+                    </span>
+                  </div>
+                  <span className="text-2xl font-black text-[#34d399] font-mono">
+                    Bs {Number(receiptModalPayment.amount).toFixed(2)}
+                  </span>
+                </div>
+
+              </div>
+
+              {/* Botones de Acción */}
+              <div className="flex items-center gap-3 border-t border-white/10 bg-[#0b1220]/90 p-4">
+                <button
+                  type="button"
+                  onClick={() => setReceiptModalPayment(null)}
+                  className="flex-1 rounded-xl border border-white/10 bg-white/5 py-2.5 text-xs font-bold text-slate-300 transition hover:bg-white/10"
+                >
+                  Cerrar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0387C0] via-[#7c5cff] to-[#34d399] py-2.5 text-xs font-black text-white shadow-lg transition hover:brightness-110 active:scale-95"
+                >
+                  <Printer className="h-4 w-4" />
+                  Imprimir Ticket
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
