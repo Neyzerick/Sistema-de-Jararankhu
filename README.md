@@ -175,7 +175,7 @@ npx prisma studio
 ```bash
 cd backend
 npm run build
-npm run start
+npm run start:prod
 ```
 
 

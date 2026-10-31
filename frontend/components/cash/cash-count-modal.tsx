@@ -116,7 +116,7 @@ export function CashCountModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b1220]/75 backdrop-blur-md p-3 sm:p-4 overflow-y-auto animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-[#0b1220]/75 backdrop-blur-md p-3 sm:p-4 overflow-y-auto animate-fade-in">
       <div className="w-full max-w-4xl rounded-2xl border border-white/10 bg-[#121a2e] text-slate-100 shadow-2xl overflow-hidden my-6">
         {/* Encabezado Réplica Hoja de Arqueos */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 bg-[#0b1220] p-5 text-white sm:p-6">
@@ -316,36 +316,35 @@ export function CashCountModal({
 
               {/* Comparación de Efectivo Contado vs Esperado */}
               <div
-                className={`rounded-xl border p-4 transition ${
-                  difference === 0
-                    ? 'bg-[#058148]/15 border-[#34d399]/40 text-[#6ee7b7]'
-                    : difference > 0
+                className={`rounded-xl border p-4 transition ${difference === 0
+                  ? 'bg-[#058148]/15 border-[#34d399]/40 text-[#6ee7b7]'
+                  : difference > 0
                     ? 'bg-[#0387C0]/15 border-[#38bdf8]/40 text-[#7dd3fc]'
                     : 'bg-[#F86A7B]/15 border-[#fb7185]/40 text-[#fda4af]'
-                }`}
+                  }`}
               >
                 <div className="mb-1 flex items-center justify-between">
                   <span className="text-xs font-extrabold uppercase tracking-wide">
                     {difference === 0
                       ? 'Caja cuadrada exacta'
                       : difference > 0
-                      ? 'Sobrante en caja'
-                      : 'Faltante en caja'}
+                        ? 'Sobrante en caja'
+                        : 'Faltante en caja'}
                   </span>
                   <span className="text-xs font-black">
                     {difference === 0
                       ? '0.00'
                       : difference > 0
-                      ? `+Bs ${difference.toFixed(2)}`
-                      : `-Bs ${Math.abs(difference).toFixed(2)}`}
+                        ? `+Bs ${difference.toFixed(2)}`
+                        : `-Bs ${Math.abs(difference).toFixed(2)}`}
                   </span>
                 </div>
                 <p className="text-[11px] leading-relaxed opacity-80">
                   {difference === 0
                     ? 'El efectivo físico contado coincide al centavo con el saldo esperado por el sistema.'
                     : difference > 0
-                    ? `Hay Bs ${difference.toFixed(2)} de más respecto a lo registrado en sistema. Registra el motivo en observaciones.`
-                    : `Faltan Bs ${Math.abs(difference).toFixed(2)} para completar el saldo esperado. Por favor justifica el faltante en observaciones.`}
+                      ? `Hay Bs ${difference.toFixed(2)} de más respecto a lo registrado en sistema. Registra el motivo en observaciones.`
+                      : `Faltan Bs ${Math.abs(difference).toFixed(2)} para completar el saldo esperado. Por favor justifica el faltante en observaciones.`}
                 </p>
               </div>
 

@@ -278,21 +278,31 @@ export default function KitchenDashboardPage() {
 
   // ─── FILTRADO Y AGRUPAR POR ESTADÍA ────────────────────────────────────────
 
+  // Al chef solo le aparecen los ítems que NO han sido entregados; los ya entregados desaparecen de su comanda
+  const activeKitchenOrders = useMemo(() => {
+    return orders
+      .map((o) => ({
+        ...o,
+        items: o.items.filter((i) => i.status !== 'ENTREGADO' && i.status !== 'CANCELADO'),
+      }))
+      .filter((o) => o.items.length > 0);
+  }, [orders]);
+
   const filteredOrders = useMemo(() => {
-    return orders.filter((o) => {
+    return activeKitchenOrders.filter((o) => {
       const hasPendingItems = o.items.some((i) => i.status === 'EN_PREPARACION' || i.status === 'PENDIENTE');
       const isBatchReady = o.status === 'LISTO' || !hasPendingItems;
       if (filterTab === 'EN_PREPARACION') return hasPendingItems;
       if (filterTab === 'LISTO') return isBatchReady;
       return true;
     });
-  }, [orders, filterTab]);
+  }, [activeKitchenOrders, filterTab]);
 
   const stats = useMemo(() => {
-    const inPrep = orders.filter((o) => o.items.some((i) => i.status === 'EN_PREPARACION' || i.status === 'PENDIENTE')).length;
-    const ready = orders.filter((o) => o.status === 'LISTO' || !o.items.some((i) => i.status === 'EN_PREPARACION' || i.status === 'PENDIENTE')).length;
-    return { inPrep, ready, total: orders.length };
-  }, [orders]);
+    const inPrep = activeKitchenOrders.filter((o) => o.items.some((i) => i.status === 'EN_PREPARACION' || i.status === 'PENDIENTE')).length;
+    const ready = activeKitchenOrders.filter((o) => o.status === 'LISTO' || !o.items.some((i) => i.status === 'EN_PREPARACION' || i.status === 'PENDIENTE')).length;
+    return { inPrep, ready, total: activeKitchenOrders.length };
+  }, [activeKitchenOrders]);
 
   const groupedByStay = useMemo(() => {
     return filteredOrders.reduce<Record<string, KitchenOrder[]>>((acc, order) => {
@@ -330,9 +340,9 @@ export default function KitchenDashboardPage() {
           <div>
             <h1 className="text-lg font-black text-white">Cocina</h1>
             <p className="text-xs text-slate-400">
-              {orders.length === 0
+              {activeKitchenOrders.length === 0
                 ? 'Sin pedidos pendientes'
-                : `${orders.length} pedido(s) activo(s)`}
+                : `${activeKitchenOrders.length} pedido(s) activo(s)`}
             </p>
           </div>
         </div>
@@ -450,7 +460,7 @@ export default function KitchenDashboardPage() {
       )}
 
       {/* ── EMPTY STATE ── */}
-      {orders.length === 0 && (
+      {activeKitchenOrders.length === 0 && (
         <div className="flex flex-1 flex-col items-center justify-center gap-4 py-20">
           <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white/5 border border-white/8">
             <Sparkles className="h-8 w-8 text-slate-500" />

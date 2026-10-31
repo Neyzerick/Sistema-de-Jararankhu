@@ -484,6 +484,43 @@ export default function OrdersPage() {
     }
   };
 
+  const handleDeliverItem = async (orderId: string, itemId: string, itemName: string) => {
+    try {
+      const updated = await apiFetch<OrderData>(`/orders/${orderId}/items/${itemId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'ENTREGADO' }),
+      });
+      setGroups((prev) =>
+        prev.map((g) => {
+          const updatedOrders = (g.orders || []).map((o) => (o.id === orderId ? updated : o));
+          const updatedCurrent = g.order?.id === orderId ? updated : g.order;
+          return {
+            ...g,
+            orders: updatedOrders,
+            order: updatedCurrent,
+          };
+        }),
+      );
+      if (selectedGroup) {
+        const updatedOrders = (selectedGroup.orders || []).map((o) => (o.id === orderId ? updated : o));
+        setSelectedGroup({
+          ...selectedGroup,
+          orders: updatedOrders,
+        });
+      }
+      if (currentOrder?.id === orderId) {
+        setCurrentOrder(updated);
+      }
+      setFeedback({
+        type: 'success',
+        message: `¡${itemName} marcado como ENTREGADO a la mesa!`,
+      });
+      loadData(true);
+    } catch (err) {
+      setFeedback({ type: 'error', message: getErrorMessage(err, 'Error al entregar producto') });
+    }
+  };
+
   const handleDeliverFromList = async (
     e: React.MouseEvent,
     orderId: string,
@@ -1236,41 +1273,60 @@ export default function OrdersPage() {
                       {/* ── PEDIDOS ACTIVOS (EN_PREPARACION / LISTO) ── */}
                       {activeBatches.map((batch) => {
                         const batchReadyItems = batch.items.filter((i) => i.status === 'LISTO');
-                        const batchCooking = batch.items.filter((i) => i.status === 'EN_PREPARACION');
-                        const isReady = batch.status === 'LISTO' || (batchReadyItems.length > 0 && batchCooking.length === 0);
+                        const batchCooking = batch.items.filter((i) => i.status === 'EN_PREPARACION' || i.status === 'PENDIENTE');
+                        const isFullyReady = batchReadyItems.length > 0 && batchCooking.length === 0;
+                        const isPartiallyReady = batchReadyItems.length > 0 && batchCooking.length > 0;
                         return (
                           <div
                             key={batch.id}
                             className={`rounded-xl border p-3 space-y-2 ${
-                              isReady
+                              isFullyReady
                                 ? 'border-emerald-500/40 bg-emerald-500/8'
-                                : 'border-sky-500/25 bg-sky-500/5'
+                                : isPartiallyReady
+                                  ? 'border-amber-500/35 bg-amber-500/5'
+                                  : 'border-sky-500/25 bg-sky-500/5'
                             }`}
                           >
                             {/* Header del pedido */}
                             <div className="flex items-center justify-between gap-2">
                               <div className="flex items-center gap-2">
                                 <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
-                                  isReady
+                                  isFullyReady
                                     ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                                    : 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
+                                    : isPartiallyReady
+                                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                      : 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
                                 }`}>
                                   Pedido #{batch.batchNumber}
                                 </span>
-                                <span className={`text-[10px] font-bold ${
-                                  isReady ? 'text-emerald-300' : 'text-sky-400'
-                                }`}>
-                                  {isReady ? '✓ Preparado' : `En cocina (${batchCooking.length} en prep.)`}
-                                </span>
+                                <div className="text-[10px] font-bold">
+                                  {isFullyReady ? (
+                                    <span className="text-emerald-300 flex items-center gap-1">
+                                      <CheckCircle2 className="h-3 w-3" /> ¡Todo preparado ({batchReadyItems.length})!
+                                    </span>
+                                  ) : isPartiallyReady ? (
+                                    <span className="text-amber-300 flex items-center gap-1.5 flex-wrap">
+                                      <span className="text-emerald-300 font-black">✓ {batchReadyItems.length} preparado(s)</span>
+                                      <span>·</span>
+                                      <span className="text-sky-300">⏳ {batchCooking.length} en preparación</span>
+                                    </span>
+                                  ) : (
+                                    <span className="text-sky-400 flex items-center gap-1">
+                                      <ChefHat className="h-3 w-3" /> En cocina ({batchCooking.length} en preparación)
+                                    </span>
+                                  )}
+                                </div>
                               </div>
-                              {/* Botón entregar este pedido */}
-                              {isReady && (
+                              {/* Botón entregar preparados de este pedido */}
+                              {batchReadyItems.length > 0 && (
                                 <button
                                   type="button"
                                   onClick={() => handleMarkOrderDelivered(batch.id)}
-                                  className="flex items-center gap-1 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 px-3 py-1.5 text-[11px] font-black text-white shadow transition hover:brightness-110 active:scale-95"
+                                  className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 px-3 py-1.5 text-[11px] font-black text-white shadow transition hover:brightness-110 active:scale-95"
+                                  title="Entregar únicamente los ítems preparados a la mesa"
                                 >
-                                  <CheckCircle2 className="h-3.5 w-3.5" /> Entregar
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  <span>{isFullyReady ? 'Entregar Pedido' : `Entregar listos (${batchReadyItems.length})`}</span>
                                 </button>
                               )}
                             </div>
@@ -1283,7 +1339,11 @@ export default function OrdersPage() {
                                     <Coffee className="h-2.5 w-2.5" /> Cortesías
                                   </p>
                                   {batch.items.filter((i) => i.isComplimentary).map((item) => (
-                                    <BatchItemRow key={item.id} item={item} />
+                                    <BatchItemRow
+                                      key={item.id}
+                                      item={item}
+                                      onDeliver={item.status === 'LISTO' ? () => handleDeliverItem(batch.id, item.id, item.menuItem.name) : undefined}
+                                    />
                                   ))}
                                 </div>
                               )}
@@ -1293,7 +1353,11 @@ export default function OrdersPage() {
                                     <ClipboardList className="h-2.5 w-2.5" /> Adicionales
                                   </p>
                                   {batch.items.filter((i) => !i.isComplimentary).map((item) => (
-                                    <BatchItemRow key={item.id} item={item} />
+                                    <BatchItemRow
+                                      key={item.id}
+                                      item={item}
+                                      onDeliver={item.status === 'LISTO' ? () => handleDeliverItem(batch.id, item.id, item.menuItem.name) : undefined}
+                                    />
                                   ))}
                                 </div>
                               )}
@@ -1439,15 +1503,14 @@ export default function OrdersPage() {
 
               // ── Caso 2: GRUPO CONTRAÍDO / COLAPSADO (fila estándar) ──
               const allGroupOrders = group.orders || [];
-              const readyBatch = allGroupOrders.find(
-                (o) => o.status === 'LISTO' || o.items.some((i) => i.status === 'LISTO'),
-              );
-              const isOrderReady = !!readyBatch;
-              const hasCooking = allGroupOrders.some((o) => o.status === 'EN_PREPARACION');
-              const hasDelivered = allGroupOrders.some((o) => o.status === 'ENTREGADO');
-              const totalItemCount = allGroupOrders
-                .flatMap((o) => o.items)
-                .reduce((s, i) => s + i.quantity, 0);
+              const allItems = allGroupOrders.flatMap((o) => o.items);
+              const totalReadyItems = allItems.filter((i) => i.status === 'LISTO').length;
+              const totalCookingItems = allItems.filter((i) => i.status === 'EN_PREPARACION' || i.status === 'PENDIENTE').length;
+              const isOrderPartiallyReady = totalReadyItems > 0 && totalCookingItems > 0;
+              const isOrderFullyReady = totalReadyItems > 0 && totalCookingItems === 0;
+              const isOrderReady = totalReadyItems > 0;
+              const allDelivered = allItems.length > 0 && allItems.every((i) => i.status === 'ENTREGADO' || i.status === 'CANCELADO');
+              const totalItemCount = allItems.reduce((s, i) => s + i.quantity, 0);
               const groupTime = formatStrict24h(group.startTime, group.clientName);
 
               return (
@@ -1472,15 +1535,19 @@ export default function OrdersPage() {
 
                     <div className="shrink-0 flex items-center gap-2">
                       <div className="flex flex-col items-end gap-1">
-                        {isOrderReady ? (
+                        {isOrderFullyReady ? (
                           <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 animate-pulse">
-                            <Bell className="h-3 w-3 animate-bounce" /> ¡Pedido #{readyBatch?.batchNumber} Listo!
+                            <Bell className="h-3 w-3 animate-bounce" /> ¡Todo Listo ({totalReadyItems})!
                           </span>
-                        ) : hasCooking ? (
+                        ) : isOrderPartiallyReady ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 animate-pulse">
+                            <Bell className="h-3 w-3 animate-bounce" /> {totalReadyItems} Listo(s) · ⏳ {totalCookingItems} en prep.
+                          </span>
+                        ) : totalCookingItems > 0 ? (
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold text-sky-400 bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 rounded-full">
-                            <ChefHat className="h-3 w-3" /> En cocina
+                            <ChefHat className="h-3 w-3" /> En cocina ({totalCookingItems})
                           </span>
-                        ) : hasDelivered ? (
+                        ) : allDelivered ? (
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-900/30 text-emerald-300 border border-emerald-700/30">
                             <CheckCircle2 className="h-3 w-3" /> Entregado
                           </span>
@@ -1504,29 +1571,17 @@ export default function OrdersPage() {
                         )}
                       </div>
 
-                      {isOrderReady && readyBatch ? (
-                        <button
-                          type="button"
-                          onClick={(e) => handleDeliverFromList(e, readyBatch.id, groupTime)}
-                          className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:brightness-110 px-3 py-1.5 text-xs font-black text-white shadow-md transition active:scale-95"
-                          title="Marcar pedido como entregado"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          <span>Entregar</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleToggleGroup(group);
-                          }}
-                          className="flex items-center gap-1 rounded-xl bg-white/10 hover:bg-[#086CA2] hover:text-white px-3 py-1.5 text-xs font-bold text-slate-200 transition shadow-sm"
-                        >
-                          <span>Ver Pedido</span>
-                          <ChevronDown className="h-3.5 w-3.5" />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleGroup(group);
+                        }}
+                        className="flex items-center gap-1 rounded-xl bg-white/10 hover:bg-[#086CA2] hover:text-white px-3 py-1.5 text-xs font-bold text-slate-200 transition shadow-sm"
+                      >
+                        <span>Ver Pedido</span>
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -1702,23 +1757,30 @@ function OrderItemCard({
   );
 }
 
-function BatchItemRow({ item }: { item: OrderItemData }) {
+function BatchItemRow({
+  item,
+  onDeliver,
+}: {
+  item: OrderItemData;
+  onDeliver?: () => void;
+}) {
   const isReady = item.status === 'LISTO';
   const isDelivered = item.status === 'ENTREGADO';
+  const isCooking = item.status === 'EN_PREPARACION' || item.status === 'PENDIENTE';
   const badge = STATUS_BADGE[item.status] || STATUS_BADGE['EN_PREPARACION'];
 
   return (
     <div
       className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs transition ${
         isReady
-          ? 'bg-emerald-500/15 border-emerald-500/35 text-white shadow-sm'
+          ? 'bg-emerald-500/15 border-emerald-500/35 text-white shadow-sm ring-1 ring-emerald-500/30'
           : isDelivered
-          ? 'bg-white/2 border-white/5 text-slate-500'
-          : 'bg-white/4 border-white/8 text-slate-200'
+            ? 'bg-white/2 border-white/5 text-slate-500 opacity-60'
+            : 'bg-sky-500/10 border-sky-500/20 text-slate-200'
       }`}
     >
       <div className="min-w-0 flex-1 flex items-center gap-1.5">
-        <span className={`font-bold truncate ${isReady ? 'text-emerald-200 font-black' : ''}`}>
+        <span className={`font-bold truncate ${isReady ? 'text-emerald-200 font-black' : isCooking ? 'text-sky-200' : ''}`}>
           {item.menuItem.name}
         </span>
         {item.quantity > 1 && (
@@ -1729,15 +1791,37 @@ function BatchItemRow({ item }: { item: OrderItemData }) {
         )}
       </div>
 
-      <div className="shrink-0 flex items-center gap-1">
+      <div className="shrink-0 flex items-center gap-1.5">
         {item.isComplimentary && (
           <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-pink-500/20 text-pink-300">
             Cortesía
           </span>
         )}
-        <span className={`text-[9px] font-black px-1.5 py-0.5 rounded-full ${badge.cls}`}>
-          {isReady ? '✓ Listo' : badge.label}
+        <span
+          className={`text-[9px] font-black px-1.5 py-0.5 rounded-full ${
+            isReady
+              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35'
+              : isCooking
+                ? 'bg-sky-500/20 text-sky-300 border border-sky-500/35'
+                : badge.cls
+          }`}
+        >
+          {isReady ? '✓ Preparado' : isCooking ? '⏳ En preparación' : isDelivered ? '✓ Entregado' : badge.label}
         </span>
+        {isReady && onDeliver && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDeliver();
+            }}
+            className="flex items-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-500 px-2 py-0.5 text-[10px] font-black text-white shadow transition active:scale-95"
+            title="Entregar este producto a la mesa"
+          >
+            <CheckCircle2 className="h-3 w-3" />
+            <span>Entregar</span>
+          </button>
+        )}
       </div>
     </div>
   );

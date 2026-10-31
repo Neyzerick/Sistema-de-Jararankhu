@@ -280,11 +280,14 @@ model Payment {
   amount         Decimal       @db.Decimal(10, 2)
   amountCash     Decimal?      @map("amount_cash") @db.Decimal(10, 2)
   amountQr       Decimal?      @map("amount_qr") @db.Decimal(10, 2)
-  amountReceived Decimal?      @map("amount_received") @db.Decimal(10, 2)
-  change         Decimal?      @db.Decimal(10, 2)
-  status         PaymentStatus @default(COMPLETADO)
-  notes          String?
-  createdAt      DateTime      @default(now()) @map("created_at")
+  amountReceived     Decimal?      @map("amount_received") @db.Decimal(10, 2)
+  change             Decimal?      @db.Decimal(10, 2)
+  status             PaymentStatus @default(COMPLETADO)
+  isAmountModified   Boolean       @default(false) @map("is_amount_modified")
+  originalAmount     Decimal?      @map("original_amount") @db.Decimal(10, 2)
+  modificationReason String?       @map("modification_reason")
+  notes              String?
+  createdAt          DateTime      @default(now()) @map("created_at")
 
   stay       Stay?           @relation(fields: [stayId], references: [id], onDelete: SetNull)
   stayMember StayMember?     @relation(fields: [stayMemberId], references: [id], onDelete: SetNull)

@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { CreatePaymentDto } from './dto/create-payment.dto.js';
@@ -242,8 +243,9 @@ export class PaymentsService {
 
     expectedPending = Number(expectedPending.toFixed(2));
     const MAX_OVERPAY_TOLERANCE = 0.5;
+    const hasAuthorizedModification = Boolean(dto.modificationReason && dto.modificationReason.trim().length > 0);
 
-    if (expectedPending > 0 && dto.amount > expectedPending + MAX_OVERPAY_TOLERANCE) {
+    if (!hasAuthorizedModification && expectedPending > 0 && dto.amount > expectedPending + MAX_OVERPAY_TOLERANCE) {
       throw new BadRequestException(
         `El monto a cobrar (${dto.amount.toFixed(2)} Bs) excede el saldo pendiente calculado (${expectedPending.toFixed(2)} Bs)`,
       );
@@ -341,6 +343,11 @@ export class PaymentsService {
           amountReceived,
           change,
           status: 'COMPLETADO',
+          isAmountModified: Boolean(dto.isAmountModified || hasAuthorizedModification),
+          originalAmount: dto.originalAmount
+            ? new Prisma.Decimal(dto.originalAmount)
+            : (hasAuthorizedModification ? new Prisma.Decimal(expectedPending) : null),
+          modificationReason: dto.modificationReason ? dto.modificationReason.trim() : null,
           notes: dto.notes ? dto.notes.trim() : autoNotes,
         },
       });

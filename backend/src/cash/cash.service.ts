@@ -152,6 +152,9 @@ export class CashService {
         amountQr: p.amountQr ? Number(p.amountQr) : null,
         amountReceived: p.amountReceived ? Number(p.amountReceived) : null,
         change: p.change ? Number(p.change) : null,
+        originalAmount: p.originalAmount ? Number(p.originalAmount) : null,
+        isAmountModified: Boolean(p.isAmountModified),
+        modificationReason: p.modificationReason || null,
         stay: p.stay
           ? {
               ...p.stay,

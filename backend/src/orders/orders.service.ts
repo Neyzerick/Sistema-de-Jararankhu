@@ -421,6 +421,9 @@ export class OrdersService {
         },
         user: { select: { id: true, username: true } },
         items: {
+          where: {
+            status: { notIn: ['ENTREGADO', 'CANCELADO'] },
+          },
           include: { menuItem: true },
           orderBy: { createdAt: 'asc' },
         },
@@ -428,14 +431,8 @@ export class OrdersService {
       orderBy: { sentAt: 'asc' },
     });
 
-    // Filtrar batches donde TODOS los ítems ya fueron ENTREGADOS o CANCELADOS
-    return orders.filter((o) => {
-      if (o.items.length === 0) return false;
-      const allDone = o.items.every((i) =>
-        ['ENTREGADO', 'CANCELADO'].includes(i.status),
-      );
-      return !allDone;
-    });
+    // Filtrar batches que ya no tienen ningún ítem pendiente de preparar o listo (excluir completamente entregados)
+    return orders.filter((o) => o.items.length > 0);
   }
 
   /**
@@ -518,7 +515,8 @@ export class OrdersService {
   }
 
   /**
-   * El Mesero marca el pedido del grupo como Entregado a la mesa.
+   * El Mesero marca los ítems listos del pedido como Entregados a la mesa.
+   * Solo los ítems en estado LISTO pasan a ENTREGADO; los que sigan en preparación o pendientes se mantienen.
    */
   async markOrderDelivered(orderId: string, currentUserId: string) {
     const order = await this.prisma.order.findUnique({
@@ -528,23 +526,49 @@ export class OrdersService {
 
     if (!order) throw new NotFoundException('Pedido no encontrado');
 
-    await this.prisma.$transaction([
-      this.prisma.order.update({
-        where: { id: orderId },
-        data: { status: 'ENTREGADO' },
-      }),
-      this.prisma.orderItem.updateMany({
-        where: { orderId, status: { in: ['LISTO', 'EN_PREPARACION', 'PENDIENTE'] } },
-        data: { status: 'ENTREGADO' },
-      }),
-    ]);
+    const readyItems = order.items.filter((i) => i.status === 'LISTO');
+    if (readyItems.length === 0) {
+      throw new BadRequestException('No hay ítems en estado LISTO para entregar en este pedido');
+    }
+
+    // Actualizar ÚNICAMENTE los ítems que están LISTO a ENTREGADO
+    await this.prisma.orderItem.updateMany({
+      where: { orderId, status: 'LISTO' },
+      data: { status: 'ENTREGADO' },
+    });
+
+    // Recalcular estado de la orden
+    const allItems = await this.prisma.orderItem.findMany({ where: { orderId } });
+    const activeItems = allItems.filter((i) => i.status !== 'CANCELADO');
+    const allDelivered = activeItems.length > 0 && activeItems.every((i) => i.status === 'ENTREGADO');
+    const allReady = activeItems.length > 0 && activeItems.every((i) => i.status === 'LISTO');
+    const hasCooking = activeItems.some((i) => i.status === 'EN_PREPARACION' || i.status === 'PENDIENTE');
+
+    let newStatus = order.status;
+    if (allDelivered) {
+      newStatus = 'ENTREGADO';
+    } else if (allReady) {
+      newStatus = 'LISTO';
+    } else if (hasCooking) {
+      newStatus = 'EN_PREPARACION';
+    }
+
+    await this.prisma.order.update({
+      where: { id: orderId },
+      data: { status: newStatus },
+    });
 
     await this.auditService.log({
       action: 'ORDER_DELIVERED',
       entity: 'Order',
       entityId: orderId,
       userId: currentUserId,
-      details: { stayId: order.stayId, clientName: order.stay.clientName },
+      details: {
+        stayId: order.stayId,
+        clientName: order.stay.clientName,
+        deliveredCount: readyItems.length,
+        remainingInPrep: allItems.filter((i) => i.status === 'EN_PREPARACION').length,
+      },
     });
 
     return this.getOrderById(orderId);
@@ -574,20 +598,28 @@ export class OrdersService {
     });
 
     // Sincronizar estado global de la orden
-    const remainingItems = await this.prisma.orderItem.findMany({
+    const allItems = await this.prisma.orderItem.findMany({
       where: { orderId },
     });
 
-    const allReady =
-      remainingItems.length > 0 && remainingItems.every((i) => i.status === 'LISTO');
-    const allDelivered =
-      remainingItems.length > 0 && remainingItems.every((i) => i.status === 'ENTREGADO');
+    const activeItems = allItems.filter((i) => i.status !== 'CANCELADO');
+    const allDelivered = activeItems.length > 0 && activeItems.every((i) => i.status === 'ENTREGADO');
+    const allReady = activeItems.length > 0 && activeItems.every((i) => i.status === 'LISTO');
+    const hasCooking = activeItems.some((i) => i.status === 'EN_PREPARACION' || i.status === 'PENDIENTE');
 
+    let newStatus = item.order.status;
     if (allDelivered) {
-      await this.prisma.order.update({ where: { id: orderId }, data: { status: 'ENTREGADO' } });
+      newStatus = 'ENTREGADO';
     } else if (allReady) {
-      await this.prisma.order.update({ where: { id: orderId }, data: { status: 'LISTO' } });
+      newStatus = 'LISTO';
+    } else if (hasCooking) {
+      newStatus = 'EN_PREPARACION';
     }
+
+    await this.prisma.order.update({
+      where: { id: orderId },
+      data: { status: newStatus },
+    });
 
     await this.auditService.log({
       action: 'ORDER_ITEM_STATUS_UPDATED',

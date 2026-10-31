@@ -3,17 +3,28 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   Banknote,
   CheckCircle2,
   Coffee,
   Gift,
   QrCode,
+  RotateCcw,
   User,
   Users,
   X,
 } from 'lucide-react';
 import { getPricingForMinutes, getComplimentaryPerks } from '@/lib/stay-pricing';
 import { getErrorMessage } from '@/lib/errors';
+
+export const MODIFICATION_REASONS = [
+  'Salida de horario',
+  'Autorización superior',
+  'Promoción jararankhu',
+  'Tarjeta prepago',
+] as const;
+
+export type ModificationReason = (typeof MODIFICATION_REASONS)[number];
 
 export interface AdditionalOrderItem {
   id: string;
@@ -201,6 +212,7 @@ export function PaymentModal({
   const [totalAmount, setTotalAmount] = useState<string>(autoCalculatedTotal.toFixed(2));
   const [cashAmount, setCashAmount] = useState<string>(autoCalculatedTotal.toFixed(2));
   const [qrAmount, setQrAmount] = useState<string>('0.00');
+  const [modificationReason, setModificationReason] = useState<string>('');
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -211,6 +223,7 @@ export function PaymentModal({
     setTotalAmount(formatted);
     setCashAmount(formatted);
     setQrAmount('0.00');
+    setModificationReason('');
     setError(null);
   }, [autoCalculatedTotal]);
 
@@ -221,11 +234,27 @@ export function PaymentModal({
   const sumSplit = Number((parsedCash + parsedQr).toFixed(2));
   const diffSplit = Number((parsedTotal - sumSplit).toFixed(2));
 
+  // Detección de modificación manual del monto total
+  const isAmountModified = useMemo(() => {
+    return Math.abs(parsedTotal - autoCalculatedTotal) > 0.01;
+  }, [parsedTotal, autoCalculatedTotal]);
+
   // Validación obligatoria: Efectivo + QR debe coincidir exactamente con el total
   const isSplitValid = parsedTotal > 0 && Math.abs(diffSplit) < 0.01;
 
+  // Validación de justificación si el monto fue modificado
+  const isReasonValid = !isAmountModified || Boolean(modificationReason && modificationReason.trim().length > 0);
+
   if (!isOpen) return null;
 
+  const handleResetToAuto = () => {
+    const formatted = autoCalculatedTotal.toFixed(2);
+    setTotalAmount(formatted);
+    setCashAmount(formatted);
+    setQrAmount('0.00');
+    setModificationReason('');
+    setError(null);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -239,6 +268,13 @@ export function PaymentModal({
     if (!isSplitValid) {
       setError(
         `Validación requerida: La suma de Efectivo (Bs ${parsedCash.toFixed(2)}) + QR (Bs ${parsedQr.toFixed(2)}) debe coincidir exactamente con el Total a Cobrar (Bs ${parsedTotal.toFixed(2)}). Diferencia: Bs ${diffSplit.toFixed(2)}`,
+      );
+      return;
+    }
+
+    if (isAmountModified && !modificationReason) {
+      setError(
+        'El monto total fue modificado manualmente. Es obligatorio seleccionar una de las 4 opciones de justificación antes de procesar el cobro.',
       );
       return;
     }
@@ -265,6 +301,10 @@ export function PaymentModal({
           ? `Cobro a ${membersPricing[0].name} - Entrada: ${stay.clientName}`
           : `Cobro grupo completo: ${stay.clientName}`;
 
+      const finalNotes = isAmountModified
+        ? `${notes.trim() ? `${notes.trim()} | ` : ''}[Monto modificado: ${modificationReason} (Calculado: Bs ${autoCalculatedTotal.toFixed(2)})]`
+        : (notes.trim() || defaultNote);
+
       await apiFetch('/payments', {
         method: 'POST',
         body: JSON.stringify({
@@ -281,7 +321,10 @@ export function PaymentModal({
           amount: parsedTotal,
           amountCash: parsedCash > 0 ? parsedCash : undefined,
           amountQr: parsedQr > 0 ? parsedQr : undefined,
-          notes: notes.trim() || defaultNote,
+          isAmountModified,
+          originalAmount: isAmountModified ? autoCalculatedTotal : undefined,
+          modificationReason: isAmountModified ? modificationReason : undefined,
+          notes: finalNotes,
         }),
       });
 
@@ -507,9 +550,16 @@ export function PaymentModal({
                 <label className="text-xs font-black uppercase tracking-wide text-white">
                   Monto Total a Cobrar
                 </label>
-                <span className="text-[10px] text-[#34d399] font-bold">
-                  ✓ Calculado automáticamente
-                </span>
+                {isAmountModified ? (
+                  <span className="text-[10px] text-amber-300 font-bold flex items-center gap-1">
+                    <AlertTriangle className="h-3 w-3 text-amber-400" />
+                    Modificado manualmente
+                  </span>
+                ) : (
+                  <span className="text-[10px] text-[#34d399] font-bold">
+                    ✓ Calculado automáticamente
+                  </span>
+                )}
               </div>
               <div className="relative">
                 <span className="absolute left-3.5 top-2.5 text-sm font-black text-slate-400">Bs</span>
@@ -525,10 +575,78 @@ export function PaymentModal({
                     setCashAmount(val);
                     setQrAmount('0.00');
                   }}
-                  className="w-full rounded-xl border border-white/15 bg-[#0b1220] py-2.5 pl-10 pr-3 text-xl font-black text-[#34d399] outline-none focus:border-[#34d399] focus:ring-2 focus:ring-[#34d399]/25"
+                  className={`w-full rounded-xl border py-2.5 pl-10 pr-3 text-xl font-black outline-none transition ${
+                    isAmountModified
+                      ? 'border-amber-500/60 bg-[#0b1220] text-amber-300 focus:border-amber-400 focus:ring-2 focus:ring-amber-400/25'
+                      : 'border-white/15 bg-[#0b1220] text-[#34d399] focus:border-[#34d399] focus:ring-2 focus:ring-[#34d399]/25'
+                  }`}
                 />
               </div>
             </div>
+
+            {/* Justificación obligatoria en caso de modificación */}
+            {isAmountModified && (
+              <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3.5 space-y-2.5 animate-fade-in">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-black text-amber-300">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+                    <span>Monto Modificado (Calculado: Bs {autoCalculatedTotal.toFixed(2)})</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleResetToAuto}
+                    className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/20 px-2 py-0.5 text-[10.5px] font-bold text-amber-200 transition hover:bg-amber-500/30"
+                    title="Restaurar monto calculado por el sistema"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Restaurar
+                  </button>
+                </div>
+
+                <p className="text-[11px] text-amber-200/90">
+                  Selecciona la justificación obligatoria para aplicar este monto:
+                </p>
+
+                {/* Las 4 opciones */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {MODIFICATION_REASONS.map((reason) => {
+                    const isSelected = modificationReason === reason;
+                    return (
+                      <button
+                        key={reason}
+                        type="button"
+                        onClick={() => setModificationReason(reason)}
+                        className={`flex items-center justify-between p-2.5 rounded-xl border text-xs font-bold transition text-left ${
+                          isSelected
+                            ? 'border-amber-400 bg-amber-500/25 text-white shadow-sm ring-1 ring-amber-400/50'
+                            : 'border-white/10 bg-[#0b1220]/70 text-slate-300 hover:bg-white/5 hover:text-white'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <span
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[10px] ${
+                              isSelected
+                                ? 'border-amber-400 bg-amber-400 text-slate-900 font-black'
+                                : 'border-white/20'
+                            }`}
+                          >
+                            {isSelected ? '✓' : ''}
+                          </span>
+                          <span>{reason}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {!modificationReason && (
+                  <p className="text-[10.5px] font-bold text-[#fda4af] flex items-center gap-1 pt-1">
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                    Obligatorio: Escoge una de las 4 opciones de arriba para continuar.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           {/* ── 4. División de Pago: Efectivo y QR ── */}
@@ -637,13 +755,18 @@ export function PaymentModal({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting || !isSplitValid || parsedTotal <= 0}
+              disabled={isSubmitting || !isSplitValid || parsedTotal <= 0 || (isAmountModified && !modificationReason)}
               className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#058148] via-[#10b981] to-[#34d399] py-3 text-xs font-black text-white shadow-lg shadow-emerald-500/25 transition active:scale-[0.98] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {isSubmitting ? (
                 <>
                   <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
                   <span>Procesando Cobro...</span>
+                </>
+              ) : isAmountModified && !modificationReason ? (
+                <>
+                  <AlertTriangle className="h-4 w-4 text-amber-300" />
+                  <span>Selecciona una justificación</span>
                 </>
               ) : (
                 <>

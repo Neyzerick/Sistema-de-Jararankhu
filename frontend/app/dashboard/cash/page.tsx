@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  AlertCircle,
+  AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
   Banknote,
@@ -63,6 +65,9 @@ export interface ShiftPaymentItem {
   startTime?: string | null;
   endTime?: string | null;
   totalMinutes?: number | null;
+  isAmountModified?: boolean | null;
+  originalAmount?: number | null;
+  modificationReason?: string | null;
   notes?: string | null;
   createdAt: string;
   user?: {
@@ -268,27 +273,13 @@ export default function CashDashboardPage() {
     });
   };
 
-  // Cobro unificado: Finalizar tiempo de las personas seleccionadas (si siguen activas) y abrir modal de cobro
-  const handlePaySelected = async (stay: PendingStay) => {
+  // Cobro unificado: Abrir modal de cobro calculando el tiempo hasta este momento (sin detener integrantes hasta confirmar el pago)
+  const handlePaySelected = (stay: PendingStay) => {
     const selectedMemberIds = selectedMembersByStay[stay.id] || [];
     if (selectedMemberIds.length === 0) return;
 
     try {
-      setFinalizingStayId(stay.id);
       setErrorMsg(null);
-
-      // Si alguno de los integrantes seleccionados sigue ACTIVO, finalizar su tiempo en backend
-      const membersToCheckout = (stay.members || []).filter(
-        (m) => selectedMemberIds.includes(m.id) && m.status === 'ACTIVO',
-      );
-
-      if (membersToCheckout.length > 0) {
-        await Promise.all(
-          membersToCheckout.map((m) =>
-            apiFetch(`/stays/${stay.id}/members/${m.id}/checkout`, { method: 'POST' }),
-          ),
-        );
-      }
 
       // Determinar si están seleccionados todos los impagos del grupo
       const unpaidMembers = (stay.members || []).filter((m) => m.paymentStatus !== 'PAGADO');
@@ -317,7 +308,7 @@ export default function CashDashboardPage() {
             id: m.id,
             name: m.name,
             totalMinutes: minutes,
-            status: 'FINALIZADO',
+            status: m.status,
           };
         }),
         additionalOrders: stay.additionalOrders,
@@ -326,9 +317,7 @@ export default function CashDashboardPage() {
         isFullGroup: isAllUnpaidSelected,
       });
     } catch (err) {
-      setErrorMsg(getErrorMessage(err, 'Error al procesar el cobro de las personas seleccionadas'));
-    } finally {
-      setFinalizingStayId(null);
+      setErrorMsg(getErrorMessage(err, 'Error al abrir el cobro de las personas seleccionadas'));
     }
   };
 
@@ -1251,6 +1240,12 @@ export default function CashDashboardPage() {
                               <span className="block text-base font-black text-[#34d399] font-mono">
                                 Bs {Number(p.amount).toFixed(2)}
                               </span>
+                              {p.isAmountModified && p.modificationReason && (
+                                <span className="mt-0.5 inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
+                                  <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
+                                  {p.modificationReason}
+                                </span>
+                              )}
                               <span
                                 className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-[9px] font-black uppercase ${p.method === 'QR'
                                   ? 'border border-[#818cf8]/30 bg-[#7c5cff]/15 text-[#a78bfa]'
@@ -1381,8 +1376,16 @@ export default function CashDashboardPage() {
                               </td>
 
                               {/* Monto Total */}
-                              <td className="px-4 py-3.5 text-right font-black text-sm text-[#34d399] font-mono">
-                                Bs {Number(p.amount).toFixed(2)}
+                              <td className="px-4 py-3.5 text-right font-mono">
+                                <span className="block font-black text-sm text-[#34d399]">
+                                  Bs {Number(p.amount).toFixed(2)}
+                                </span>
+                                {p.isAmountModified && p.modificationReason && (
+                                  <span className="mt-1 inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-[9.5px] font-bold text-amber-300 whitespace-nowrap">
+                                    <AlertTriangle className="h-2.5 w-2.5 shrink-0 text-amber-400" />
+                                    {p.modificationReason}
+                                  </span>
+                                )}
                               </td>
 
                               {/* Acciones — solo botón Ticket */}
@@ -1564,6 +1567,29 @@ export default function CashDashboardPage() {
                     </div>
                   </div>
                 </div>
+
+                {/* Bloque Exclusivo: Monto Modificado Manualmente (solo si aplica) */}
+                {(receiptModalPayment.isAmountModified || receiptModalPayment.modificationReason) && (
+                  <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3.5 space-y-2 animate-fade-in">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-black uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                        <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
+                        Monto Total Modificado
+                      </span>
+                      {receiptModalPayment.originalAmount !== null && receiptModalPayment.originalAmount !== undefined && (
+                        <span className="font-mono text-[11px] text-slate-400">
+                          Original: <strong className="text-white">Bs {Number(receiptModalPayment.originalAmount).toFixed(2)}</strong>
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between text-xs pt-1.5 border-t border-amber-500/20">
+                      <span className="text-slate-300">Justificación autorizada:</span>
+                      <span className="rounded-lg bg-amber-400/20 border border-amber-400/40 px-2.5 py-0.5 text-xs font-black text-amber-200">
+                        {receiptModalPayment.modificationReason || 'Modificado manualmente'}
+                      </span>
+                    </div>
+                  </div>
+                )}
 
                 {/* Desglose Detallado */}
                 <div className="space-y-3">

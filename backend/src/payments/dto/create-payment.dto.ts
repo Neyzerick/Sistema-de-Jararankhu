@@ -72,6 +72,18 @@ export class CreatePaymentDto {
   amountReceived?: number;
 
   @IsOptional()
+  isAmountModified?: boolean;
+
+  @IsOptional()
+  @IsNumber()
+  originalAmount?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100, { message: 'El motivo de modificación no puede exceder 100 caracteres' })
+  modificationReason?: string;
+
+  @IsOptional()
   @IsString()
   @MaxLength(500, { message: 'Las notas no pueden exceder 500 caracteres' })
   notes?: string;
