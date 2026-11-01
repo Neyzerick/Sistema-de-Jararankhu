@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   ChefHat,
   ChevronDown,
@@ -20,6 +20,7 @@ import {
   BarChart3,
 } from 'lucide-react';
 import { useAuth } from '@/components/auth-provider';
+import { isRouteAllowedForUser, getDefaultRouteForUser } from '@/lib/auth';
 import titulo from '../../public/img/jararankhu-titulo.png';
 import gecko from '../../public/img/logo-jararankhu-transparente.png';
 
@@ -53,6 +54,7 @@ function PuzzleMark({ className, gradId }: { className?: string; gradId: string 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { user, logout, hasRole, isLoading } = useAuth();
   const pathname = usePathname();
+  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const isDarkShell =
     pathname === '/dashboard' ||
@@ -74,6 +76,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   if (!user) return null;
 
+  // Proteccion de ruta segun rol: si el usuario no tiene permiso, redirigir a su ruta por defecto
+  if (!isRouteAllowedForUser(pathname, user)) {
+    router.replace(getDefaultRouteForUser(user));
+    return null;
+  }
+
   const navItems: NavItem[] = [
     { label: 'Inicio', href: '/dashboard', icon: <Home className="h-4 w-4" />, show: true },
     {
@@ -86,13 +94,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       label: 'Estadías y Caja',
       href: '/dashboard/cash',
       icon: <Wallet className="h-4 w-4" />,
-      show: hasRole('ADMINISTRADOR') || hasRole('CAJERO') || hasRole('MESERO'),
+      show: hasRole('ADMINISTRADOR') || hasRole('CAJERO'),
     },
     {
       label: 'Consumos y Pedidos',
       href: '/dashboard/orders',
       icon: <ShoppingBag className="h-4 w-4" />,
-      show: hasRole('ADMINISTRADOR') || hasRole('MESERO') || hasRole('COCINERO'),
+      show: hasRole('ADMINISTRADOR') || hasRole('CAJERO') || hasRole('MESERO'),
     },
     { label: 'Gastos', icon: <ClipboardList className="h-4 w-4" />, show: hasRole('ADMINISTRADOR'), soon: true },
     { label: 'Inventario', icon: <Package className="h-4 w-4" />, show: hasRole('ADMINISTRADOR'), soon: true },
@@ -101,7 +109,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       label: 'Cocina',
       href: '/dashboard/kitchen',
       icon: <ChefHat className="h-4 w-4" />,
-      show: hasRole('ADMINISTRADOR') || hasRole('COCINERO') || hasRole('MESERO'),
+      show: hasRole('ADMINISTRADOR') || hasRole('COCINERO'),
     },
   ];
 
@@ -109,13 +117,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   const sidebar = (
     <aside className="relative flex h-full w-[16.5rem] shrink-0 flex-col overflow-hidden border-r border-white/8 bg-[#09101c]">
-      <div className="jar-slide-left flex items-center gap-3 px-5 pb-6 pt-6">
+      <Link href="/dashboard" onClick={() => setMobileOpen(false)} className="jar-slide-left flex items-center gap-3 px-5 pb-6 pt-6 hover:opacity-80 transition-opacity">
         <Image src={gecko} alt="Jararankhu" className="h-11 w-11 object-contain" />
         <div>
           <p className="text-sm font-extrabold tracking-tight text-white">Jararankhu</p>
           <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#7dd3fc]">Anticafé</p>
         </div>
-      </div>
+      </Link>
 
       <nav className="flex-1 space-y-1 px-3">
         {visibleNav.map((item) => {
@@ -214,12 +222,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             >
               {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
-            <Image src={titulo} alt="Jararankhu Anticafé" priority className="h-auto w-28 lg:hidden" />
+            <Link href="/dashboard" onClick={() => setMobileOpen(false)} className="jar-enter flex items-center hover:opacity-80 transition-opacity">
+              <Image src={titulo} alt="Jararankhu Anticafé" priority className="h-auto w-28 lg:hidden" />
+            </Link>
           </div>
 
           <div className="flex items-center gap-3">
 
-            <div className="flex items-center gap-2 rounded-full border border-white/10 bg-white/5 py-1 pl-1 pr-3">
+            <div className="flex items-center gap-2 rounded-full border border-white/10 bg-white/5 py-1 pl-1 pr-1 sm:pr-3">
               <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#7c5cff] to-[#C659A2] text-xs font-bold text-white">
                 {user.username.slice(0, 1).toUpperCase()}
               </span>
@@ -227,7 +237,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 <p className="text-xs font-bold text-white">{user.username}</p>
                 <p className="text-[10px] uppercase tracking-wide text-slate-400">{user.roles[0] ?? 'Usuario'}</p>
               </div>
-              <ChevronDown className="hidden h-3.5 w-3.5 text-slate-400 sm:block" />
             </div>
             <button
               type="button"

@@ -90,6 +90,49 @@ enum OrderItemStatus {
   CANCELADO
 }
 
+enum MenuCategory {
+  BEBIDA_CALIENTE
+  BEBIDA_CALIENTE_ADICIONAL
+  BEBIDA_EMBOTELLADA
+  BEBIDA_FRIA
+  COCTEL_SIN_ALCOHOL
+  COMIDA_RAPIDA
+  FRAPPE
+  LICUADO
+  SANDWICH
+  SNACK
+  SNACK_LIQUIDO
+  OTRO
+}
+
+enum MenuSubcategory {
+  AGUA
+  CAFE
+  CASCADA
+  CASCADITA
+  COCTEL
+  COMBO
+  ENERGIZANTE
+  FRAPPE
+  FRAPPE_GRANDE
+  FRAPPE_PEQUENO
+  GASEOSA
+  INFUSION
+  LICUADO_GRANDE
+  LICUADO_PEQUENO
+  MATE
+  NOODLES
+  RAMEN
+  SANDWICH
+  SNACK_DULCE
+  SNACK_SALADO
+  SODA
+  TE
+  YELI
+  YOGUR
+  OTRO
+}
+
 // ─── USUARIOS Y SEGURIDAD ─────────────────────────────────────────────────────
 
 model User {
@@ -117,6 +160,7 @@ model User {
   passwordResetTokens PasswordResetToken[]
   orders              Order[]
 
+  @@index([accessStatus])
   @@map("usuarios")
 }
 
@@ -193,6 +237,10 @@ model Stay {
   orders   Order[]
   members  StayMember[]
 
+  @@index([status, startTime])
+  @@index([status, paymentStatus])
+  @@index([createdAt])
+  @@index([userId])
   @@map("estadias")
 }
 
@@ -210,10 +258,13 @@ model StayMember {
   createdAt     DateTime          @default(now()) @map("created_at")
   updatedAt     DateTime          @updatedAt @map("updated_at")
 
-  stay           Stay            @relation(fields: [stayId], references: [id], onDelete: Cascade)
+  stay           Stay            @relation(fields: [stayId], references: [id], onDelete: Restrict)
   payments       Payment[]
   paymentDetails PaymentDetail[]
 
+  @@index([stayId])
+  @@index([stayId, paymentStatus])
+  @@index([status])
   @@map("estadia_miembros")
 }
 
@@ -246,6 +297,9 @@ model CashShift {
   movements CashMovement[]
   payments  Payment[]
 
+  @@index([status])
+  @@index([userId])
+  @@index([openedAt])
   @@map("turnos_caja")
 }
 
@@ -262,24 +316,27 @@ model CashMovement {
   cashShift CashShift @relation(fields: [cashShiftId], references: [id], onDelete: Cascade)
   user      User      @relation(fields: [userId], references: [id], onDelete: Restrict)
 
+  @@index([cashShiftId])
+  @@index([userId])
+  @@index([createdAt])
   @@map("movimientos_caja")
 }
 
 model Payment {
-  id             String        @id @default(uuid())
-  paymentNumber  Int?          @map("payment_number")
-  stayId         String?       @map("stay_id")
-  stayMemberId   String?       @map("stay_member_id")
-  cashShiftId    String?       @map("cash_shift_id")
-  userId         String        @map("user_id")
-  peopleCount    Int           @default(1) @map("people_count")
-  startTime      DateTime?     @map("start_time")
-  endTime        DateTime?     @map("end_time")
-  totalMinutes   Int?          @map("total_minutes")
-  method         PaymentMethod
-  amount         Decimal       @db.Decimal(10, 2)
-  amountCash     Decimal?      @map("amount_cash") @db.Decimal(10, 2)
-  amountQr       Decimal?      @map("amount_qr") @db.Decimal(10, 2)
+  id                 String        @id @default(uuid())
+  paymentNumber      Int?          @map("payment_number")
+  stayId             String?       @map("stay_id")
+  stayMemberId       String?       @map("stay_member_id")
+  cashShiftId        String?       @map("cash_shift_id")
+  userId             String        @map("user_id")
+  peopleCount        Int           @default(1) @map("people_count")
+  startTime          DateTime?     @map("start_time")
+  endTime            DateTime?     @map("end_time")
+  totalMinutes       Int?          @map("total_minutes")
+  method             PaymentMethod
+  amount             Decimal       @db.Decimal(10, 2)
+  amountCash         Decimal?      @map("amount_cash") @db.Decimal(10, 2)
+  amountQr           Decimal?      @map("amount_qr") @db.Decimal(10, 2)
   amountReceived     Decimal?      @map("amount_received") @db.Decimal(10, 2)
   change             Decimal?      @db.Decimal(10, 2)
   status             PaymentStatus @default(COMPLETADO)
@@ -289,13 +346,19 @@ model Payment {
   notes              String?
   createdAt          DateTime      @default(now()) @map("created_at")
 
-  stay       Stay?           @relation(fields: [stayId], references: [id], onDelete: SetNull)
-  stayMember StayMember?     @relation(fields: [stayMemberId], references: [id], onDelete: SetNull)
-  cashShift  CashShift?      @relation(fields: [cashShiftId], references: [id], onDelete: SetNull)
+  stay       Stay?           @relation(fields: [stayId], references: [id], onDelete: Restrict)
+  stayMember StayMember?     @relation(fields: [stayMemberId], references: [id], onDelete: Restrict)
+  cashShift  CashShift?      @relation(fields: [cashShiftId], references: [id], onDelete: Restrict)
   user       User            @relation(fields: [userId], references: [id], onDelete: Restrict)
   details    PaymentDetail[]
   orderItems OrderItem[]
 
+  @@index([stayId])
+  @@index([cashShiftId])
+  @@index([stayMemberId])
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
   @@map("pagos")
 }
 
@@ -305,7 +368,7 @@ model PaymentDetail {
   type         PaymentDetailType @default(ESTADIA)
   description  String
   quantity     Int               @default(1)
-  unitPrice    Decimal           @db.Decimal(10, 2) @map("unit_price")
+  unitPrice    Decimal           @map("unit_price") @db.Decimal(10, 2)
   subtotal     Decimal           @db.Decimal(10, 2)
   startTime    DateTime?         @map("start_time")
   endTime      DateTime?         @map("end_time")
@@ -314,10 +377,14 @@ model PaymentDetail {
   orderItemId  String?           @map("order_item_id")
   createdAt    DateTime          @default(now()) @map("created_at")
 
-  payment    Payment     @relation(fields: [paymentId], references: [id], onDelete: Cascade)
-  stayMember StayMember? @relation(fields: [stayMemberId], references: [id], onDelete: SetNull)
-  orderItem  OrderItem?  @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
+  payment    Payment     @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  stayMember StayMember? @relation(fields: [stayMemberId], references: [id], onDelete: Restrict)
+  orderItem  OrderItem?  @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
 
+  @@index([paymentId])
+  @@index([stayMemberId])
+  @@index([orderItemId])
+  @@index([type])
   @@map("detalles_pago")
 }
 
@@ -334,27 +401,31 @@ model AuditLog {
 
   user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
+  @@index([entity, entityId])
+  @@index([userId])
+  @@index([createdAt])
   @@map("registros_auditoria")
 }
 
 // ─── CONSUMOS Y PEDIDOS ───────────────────────────────────────────────────────
 
 model MenuItem {
-  id              Int      @id @default(autoincrement())
+  id              Int              @id @default(autoincrement())
   name            String
   description     String?
-  category        String   // BEBIDA_FRIA, BEBIDA_CALIENTE
-  subcategory     String?  // COCTEL, SODA, FRAPPE, INFUSION, CAFE, TE
-  price           Decimal? @db.Decimal(10, 2)
-  imageUrl        String?  @map("image_url")
-  isComplimentary Boolean  @default(true) @map("is_complimentary")
-  isAvailable     Boolean  @default(true) @map("is_available")
-  displayOrder    Int      @default(0) @map("display_order")
-  createdAt       DateTime @default(now()) @map("created_at")
-  updatedAt       DateTime @updatedAt @map("updated_at")
+  category        MenuCategory     @default(BEBIDA_FRIA)
+  subcategory     MenuSubcategory?
+  price           Decimal?         @db.Decimal(10, 2)
+  imageUrl        String?          @map("image_url")
+  isComplimentary Boolean          @default(true) @map("is_complimentary")
+  isAvailable     Boolean          @default(true) @map("is_available")
+  displayOrder    Int              @default(0) @map("display_order")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
 
   orderItems OrderItem[]
 
+  @@index([category, isAvailable, displayOrder])
   @@map("items_menu")
 }
 
@@ -373,6 +444,9 @@ model Order {
   user  User        @relation(fields: [userId], references: [id], onDelete: Restrict)
   items OrderItem[]
 
+  @@index([stayId, status])
+  @@index([status, sentAt])
+  @@index([userId])
   @@map("pedidos")
 }
 
@@ -393,8 +467,12 @@ model OrderItem {
   order          Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
   menuItem       MenuItem        @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
   paymentId      String?         @map("payment_id")
-  payment        Payment?        @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  payment        Payment?        @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   paymentDetails PaymentDetail[]
 
+  @@index([orderId, status])
+  @@index([menuItemId])
+  @@index([paymentId])
+  @@index([isPaid])
   @@map("items_pedido")
 }

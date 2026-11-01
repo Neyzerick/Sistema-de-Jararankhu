@@ -3,6 +3,7 @@ import Image from 'next/image';
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/components/auth-provider';
+import { getDefaultRouteForUser } from '@/lib/auth';
 import titulo from '../public/img/jararankhu-titulo.png';
 
 export default function HomePage() {
@@ -12,7 +13,7 @@ export default function HomePage() {
   useEffect(() => {
     if (!isLoading) {
       if (user) {
-        router.replace('/dashboard');
+        router.replace(getDefaultRouteForUser(user));
       } else {
         router.replace('/login');
       }

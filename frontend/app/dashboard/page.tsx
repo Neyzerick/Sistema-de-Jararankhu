@@ -43,7 +43,7 @@ export default function DashboardPage() {
       color: 'from-[#fbbf24]/20 to-[#f59e0b]/10 text-[#fcd34d] border-[#fbbf24]/30',
       badgeColor: 'bg-[#fbbf24]/15 text-[#fcd34d] border-[#fbbf24]/30',
       roleBadge: 'Caja & Sala',
-      show: hasRole('ADMINISTRADOR') || hasRole('CAJERO') || hasRole('MESERO'),
+      show: hasRole('ADMINISTRADOR') || hasRole('CAJERO'),
     },
     {
       id: 'orders',
@@ -55,7 +55,7 @@ export default function DashboardPage() {
       color: 'from-[#C659A2]/25 to-[#7c5cff]/15 text-[#f472b6] border-[#C659A2]/30',
       badgeColor: 'bg-[#C659A2]/15 text-[#f472b6] border-[#C659A2]/30',
       roleBadge: 'Mesero & Bar',
-      show: hasRole('ADMINISTRADOR') || hasRole('MESERO') || hasRole('COCINERO') || hasRole('CAJERO'),
+      show: hasRole('ADMINISTRADOR') || hasRole('CAJERO') || hasRole('MESERO'),
     },
     {
       id: 'kitchen',
@@ -67,7 +67,7 @@ export default function DashboardPage() {
       color: 'from-[#fb7185]/20 to-[#f43f5e]/10 text-[#fb7185] border-[#fb7185]/30',
       badgeColor: 'bg-[#fb7185]/15 text-[#fb7185] border-[#fb7185]/30',
       roleBadge: 'Chef & Cocina',
-      show: hasRole('ADMINISTRADOR') || hasRole('COCINERO') || hasRole('MESERO'),
+      show: hasRole('ADMINISTRADOR') || hasRole('COCINERO'),
     },
     {
       id: 'stays',
@@ -79,7 +79,7 @@ export default function DashboardPage() {
       color: 'from-[#38bdf8]/20 to-[#0284c7]/10 text-[#7dd3fc] border-[#38bdf8]/30',
       badgeColor: 'bg-[#38bdf8]/15 text-[#7dd3fc] border-[#38bdf8]/30',
       roleBadge: 'Mesero & Sala',
-      show: hasRole('ADMINISTRADOR') || hasRole('MESERO') || hasRole('CAJERO'),
+      show: hasRole('ADMINISTRADOR') || hasRole('CAJERO'),
     },
     {
       id: 'users',

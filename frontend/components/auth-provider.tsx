@@ -2,7 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import { User } from '../lib/auth';
+import { User, getDefaultRouteForUser, isRouteAllowedForUser } from '../lib/auth';
 import { apiFetch } from '../lib/api';
 
 interface AuthContextType {
@@ -54,6 +54,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Guardia de rutas:
   // 1. Si no hay usuario y está en /dashboard, redirige a /login
   // 2. Si el usuario debe cambiar su contraseña obligatoriamente (mustChangePassword), lo redirige a /change-password
+  // 3. Si el usuario no tiene permisos para la ruta actual dentro de /dashboard, lo redirige a su módulo por defecto
   useEffect(() => {
     if (isLoading) return;
 
@@ -64,6 +65,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     if (user?.mustChangePassword && pathname.startsWith('/dashboard')) {
       router.replace('/change-password');
+      return;
+    }
+
+    if (user && pathname.startsWith('/dashboard')) {
+      if (!isRouteAllowedForUser(pathname, user)) {
+        router.replace(getDefaultRouteForUser(user));
+      }
     }
   }, [isLoading, user, pathname, router]);
 
@@ -78,7 +86,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (res.user.mustChangePassword) {
       router.push('/change-password');
     } else {
-      router.push('/dashboard');
+      router.push(getDefaultRouteForUser(res.user));
     }
   }, [router]);
 

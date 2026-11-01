@@ -6,6 +6,7 @@ import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, ArrowRight, ShieldCheck, LogOut } from 'lucide-react';
 import { useAuth } from '@/components/auth-provider';
+import { getDefaultRouteForUser } from '@/lib/auth';
 import { PasswordStrengthMeter } from '@/components/password-strength-meter';
 import { evaluatePasswordStrength } from '@/lib/password-validator';
 import { apiFetch } from '@/lib/api';
@@ -70,7 +71,7 @@ export default function ChangePasswordPage() {
       updateUser({ mustChangePassword: false });
 
       setTimeout(() => {
-        router.push('/dashboard');
+        router.push(getDefaultRouteForUser(user));
       }, 1600);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Error al actualizar la contraseña');
