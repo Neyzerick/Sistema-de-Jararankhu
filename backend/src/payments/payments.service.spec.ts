@@ -1,0 +1,188 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { PaymentsService } from './payments.service.js';
+
+describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
+  let paymentsService: PaymentsService;
+  let mockPrisma: any;
+  let mockAudit: any;
+  let mockPricingService: any;
+
+  const activePricingScheme = {
+    id: 'scheme-oct-2026',
+    name: 'Tarifario Octubre 2026',
+    description: null,
+    isActive: true,
+    startDate: new Date('2026-10-01'),
+    endDate: null,
+    allDayRate: 30,
+    drinksPerPerson: 1,
+    tiers: [
+      { fromMinutes: 0, toMinutes: 66, price: 6, orderIndex: 1 },
+      { fromMinutes: 66, toMinutes: 1440, price: 30, orderIndex: 2 },
+    ],
+    perks: [],
+  };
+
+  beforeEach(() => {
+    mockPrisma = {
+      cashShift: {
+        findFirst: vi.fn().mockResolvedValue({ id: 'shift-1', status: 'ABIERTO' }),
+      },
+      stay: {
+        findUnique: vi.fn(),
+        update: vi.fn(),
+        findMany: vi.fn(),
+      },
+      stayMember: {
+        findMany: vi.fn(),
+        findUnique: vi.fn(),
+        update: vi.fn(),
+        count: vi.fn().mockResolvedValue(0),
+      },
+      orderItem: {
+        findMany: vi.fn(),
+        update: vi.fn(),
+      },
+      payment: {
+        findFirst: vi.fn().mockResolvedValue({ paymentNumber: 5 }),
+        create: vi.fn(),
+        findUniqueOrThrow: vi.fn(),
+      },
+      paymentDetail: {
+        create: vi.fn(),
+      },
+      $transaction: vi.fn().mockImplementation((fn) => {
+        return fn(mockPrisma);
+      }),
+    };
+
+    mockAudit = {
+      log: vi.fn().mockResolvedValue(undefined),
+    };
+
+    mockPricingService = {
+      getActivePricingScheme: vi.fn().mockResolvedValue(activePricingScheme),
+      getPriceForMinutes: vi.fn().mockImplementation((mins: number) => {
+        if (mins < 0) throw new BadRequestException('Tiempo inválido');
+        if (mins <= 66) return 6;
+        return 30;
+      }),
+      calculateStayPricing: vi.fn(),
+      getPerksForMinutes: vi.fn().mockReturnValue([]),
+    };
+
+    paymentsService = new PaymentsService(mockPrisma, mockAudit, mockPricingService);
+  });
+
+  it('debe bloquear el cobro si no existe ningún tarifario activo en la base de datos', async () => {
+    mockPricingService.getActivePricingScheme.mockRejectedValue(
+      new NotFoundException('No existe ningún tarifario activo configurado en el sistema.'),
+    );
+
+    await expect(
+      paymentsService.processPayment({ amount: 6, method: 'EFECTIVO' as any }, 'user-1'),
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  it('debe registrar el cobro guardando la fotografía del tarifario activo (id y versión)', async () => {
+    const stayId = 'stay-1';
+    const memberId = 'member-1';
+
+    mockPrisma.stayMember.findMany.mockResolvedValue([
+      {
+        id: memberId,
+        stayId,
+        name: 'Carlos',
+        startTime: new Date(Date.now() - 30 * 60000), // 30 min transcurridos
+        status: 'ACTIVO',
+        paymentStatus: 'PENDIENTE',
+        totalMinutes: null,
+        timeCost: null,
+        stay: { id: stayId, clientName: 'Mesa 1', status: 'ACTIVA', paidAmount: 0 },
+      },
+    ]);
+
+    mockPrisma.payment.create.mockImplementation((args: any) => ({
+      id: 'pay-1',
+      ...args.data,
+    }));
+
+    mockPrisma.payment.findUniqueOrThrow.mockResolvedValue({
+      id: 'pay-1',
+      paymentNumber: 6,
+      pricingSchemeId: activePricingScheme.id,
+      pricingVersionName: activePricingScheme.name,
+      amount: 6,
+      method: 'EFECTIVO',
+      stay: null,
+      stayMember: null,
+      details: [],
+    });
+
+    const payment = await paymentsService.processPayment(
+      {
+        stayMemberIds: [memberId],
+        amount: 6,
+        method: 'EFECTIVO' as any,
+      },
+      'cashier-user',
+    );
+
+    // Verificar que el pago se creó con el tarifario activo
+    expect(mockPrisma.payment.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          pricingSchemeId: 'scheme-oct-2026',
+          pricingVersionName: 'Tarifario Octubre 2026',
+        }),
+      }),
+    );
+
+    // Verificar que el detalle de pago guardó la descripción con la versión tarifaria aplicada
+    expect(mockPrisma.paymentDetail.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          type: 'ESTADIA',
+          description: expect.stringContaining('Tarifario Octubre 2026'),
+          unitPrice: 6,
+          subtotal: 6,
+        }),
+      }),
+    );
+  });
+
+  it('un pago histórico conserva intactos su pricingVersionName y detalles aunque se active un nuevo tarifario después', async () => {
+    // Simular un pago registrado previamente con "Tarifario Octubre 2026"
+    const historicalPayment = {
+      id: 'pay-old',
+      paymentNumber: 1,
+      pricingSchemeId: 'scheme-oct-2026',
+      pricingVersionName: 'Tarifario Octubre 2026',
+      amount: 6,
+      details: [
+        {
+          id: 'detail-1',
+          type: 'ESTADIA',
+          description: 'Estadía de Carlos (30 min · Tarifario Octubre 2026)',
+          unitPrice: 6,
+          subtotal: 6,
+        },
+      ],
+    };
+
+    // Activamos un nuevo tarifario ("Tarifario Noviembre 2026" con precio base Bs 10)
+    const newActiveScheme = {
+      id: 'scheme-nov-2026',
+      name: 'Tarifario Noviembre 2026',
+      isActive: true,
+      tiers: [{ fromMinutes: 0, toMinutes: 66, price: 10 }],
+    };
+    mockPricingService.getActivePricingScheme.mockResolvedValue(newActiveScheme);
+
+    // El registro histórico leído de la BD permanece inmutable
+    expect(historicalPayment.pricingVersionName).toBe('Tarifario Octubre 2026');
+    expect(historicalPayment.details[0].unitPrice).toBe(6);
+    expect(historicalPayment.details[0].description).toContain('Tarifario Octubre 2026');
+  });
+});

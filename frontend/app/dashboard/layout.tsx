@@ -59,6 +59,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const isDarkShell =
     pathname === '/dashboard' ||
     pathname.startsWith('/dashboard/users') ||
+    pathname.startsWith('/dashboard/settings') ||
     pathname.startsWith('/dashboard/orders') ||
     pathname.startsWith('/dashboard/cash') || pathname.startsWith('/dashboard/kitchen');
   const isOrdersPage = pathname.startsWith('/dashboard/orders');
@@ -165,18 +166,24 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         })}
       </nav>
 
-      <div className="mt-auto px-3 pb-5 pt-4">
-        <button
-          type="button"
-          disabled
-          className="flex w-full cursor-not-allowed items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-500"
-        >
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/5">
-            <Settings className="h-4 w-4" />
-          </span>
-          Configuración
-        </button>
-      </div>
+      {hasRole('ADMINISTRADOR') && (
+        <div className="mt-auto px-3 pb-5 pt-4">
+          <Link
+            href="/dashboard/settings"
+            onClick={() => setMobileOpen(false)}
+            className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition duration-200 ${
+              pathname.startsWith('/dashboard/settings')
+                ? 'bg-gradient-to-r from-[#5b4bdb] to-[#7c5cff] text-white shadow-[0_8px_20px_rgba(92,75,219,.35)]'
+                : 'text-slate-300 hover:bg-white/8 hover:text-white'
+            }`}
+          >
+            <span className={`flex h-8 w-8 items-center justify-center rounded-lg ${pathname.startsWith('/dashboard/settings') ? 'bg-white/15' : 'bg-white/5'}`}>
+              <Settings className="h-4 w-4" />
+            </span>
+            Configuración
+          </Link>
+        </div>
+      )}
 
       <PuzzleMark
         gradId="sidebar-puzzle-a"

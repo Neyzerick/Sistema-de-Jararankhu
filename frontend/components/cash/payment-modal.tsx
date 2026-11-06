@@ -14,7 +14,11 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { getPricingForMinutes, getComplimentaryPerks } from '@/lib/stay-pricing';
+import {
+  getPricingForMinutes,
+  getComplimentaryPerks,
+  PricingSchemeModel,
+} from '@/lib/stay-pricing';
 import { getErrorMessage } from '@/lib/errors';
 
 export const MODIFICATION_REASONS = [
@@ -86,6 +90,7 @@ interface PaymentModalProps {
   onClose: () => void;
   onSuccess: () => void;
   apiFetch: <T = unknown>(endpoint: string, options?: RequestInit) => Promise<T>;
+  activePricingScheme?: PricingSchemeModel | null;
 }
 
 export function PaymentModal({
@@ -94,7 +99,22 @@ export function PaymentModal({
   onClose,
   onSuccess,
   apiFetch,
+  activePricingScheme,
 }: PaymentModalProps) {
+  const [pricingScheme, setPricingScheme] = useState<PricingSchemeModel | null>(
+    activePricingScheme || null,
+  );
+
+  useEffect(() => {
+    if (activePricingScheme) {
+      setPricingScheme(activePricingScheme);
+    } else if (isOpen) {
+      apiFetch<PricingSchemeModel | null>('/settings/pricing/active')
+        .then((s) => setPricingScheme(s))
+        .catch(() => {});
+    }
+  }, [activePricingScheme, isOpen, apiFetch]);
+
   // Pedidos adicionales del grupo
   const allOrders = useMemo(() => stay.additionalOrders || [], [stay.additionalOrders]);
 
@@ -144,8 +164,8 @@ export function PaymentModal({
     if (stay.selectedMembersList && stay.selectedMembersList.length > 0) {
       return stay.selectedMembersList.map((m) => {
         const mins = m.totalMinutes || 1;
-        const price = getPricingForMinutes(mins);
-        const perks = getComplimentaryPerks(mins);
+        const price = getPricingForMinutes(mins, pricingScheme);
+        const perks = getComplimentaryPerks(mins, pricingScheme);
         return {
           id: m.id,
           name: m.name,
@@ -160,8 +180,8 @@ export function PaymentModal({
       const unpaid = stay.members.filter((m) => m.paymentStatus !== 'PAGADO');
       return unpaid.map((m) => {
         const mins = m.totalMinutes || m.elapsedMinutes || 1;
-        const price = getPricingForMinutes(mins);
-        const perks = getComplimentaryPerks(mins);
+        const price = getPricingForMinutes(mins, pricingScheme);
+        const perks = getComplimentaryPerks(mins, pricingScheme);
         return {
           id: m.id,
           name: m.name,
@@ -174,8 +194,8 @@ export function PaymentModal({
 
     // Caso legacy general de grupo
     const mins = stay.totalMinutes || 1;
-    const price = getPricingForMinutes(mins);
-    const perks = getComplimentaryPerks(mins);
+    const price = getPricingForMinutes(mins, pricingScheme);
+    const perks = getComplimentaryPerks(mins, pricingScheme);
     return [
       {
         id: stay.id,
@@ -185,7 +205,7 @@ export function PaymentModal({
         perks,
       },
     ];
-  }, [stay]);
+  }, [stay, pricingScheme]);
 
   const timeSubtotal = useMemo(() => {
     return membersPricing.reduce((sum, m) => sum + m.price, 0);

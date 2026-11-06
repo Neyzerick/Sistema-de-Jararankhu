@@ -61,7 +61,7 @@ export function isRouteAllowedForUser(pathname: string, user: User | null | unde
   const isMesero = roles.includes('MESERO');
   const isCocinero = roles.includes('COCINERO');
 
-  if (pathname.startsWith('/dashboard/users')) {
+  if (pathname.startsWith('/dashboard/users') || pathname.startsWith('/dashboard/settings')) {
     return isAdmin;
   }
   if (pathname.startsWith('/dashboard/cash') || pathname.startsWith('/dashboard/stays')) {

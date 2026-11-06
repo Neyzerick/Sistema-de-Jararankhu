@@ -105,8 +105,9 @@ npm install --legacy-peer-deps
 # Ejecutar migraciones de Prisma
 npx prisma migrate dev
 
-# Ejecutar el seed (roles, usuario admin inicial, 8 mesas y tarifa base)
-npx tsx prisma/seed.ts
+# Reiniciar una base local desde cero y cargar datos iniciales
+# (usuarios, cortesías, adicionales y tarifario oficial activo)
+npm run db:reset
 ```
 
 > **Cuenta inicial creada por el seed:**
@@ -163,10 +164,10 @@ npm run build
 ## PRUEBA PILOTO
 ```bash
 cd backend
-npx prisma migrate reset --force
-npx prisma db seed
-npx tsx prisma/seed-adicionales.ts
-npx tsx prisma/update-cortesia-images.ts
+
+# ADVERTENCIA: elimina todos los datos de la base local configurada.
+# Deja creada una base lista para desarrollo con catálogo y tarifario oficial.
+npm run db:reset
 
 npx prisma studio
 ```

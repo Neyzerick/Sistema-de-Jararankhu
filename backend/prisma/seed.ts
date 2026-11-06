@@ -1,7 +1,9 @@
 import 'dotenv/config';
-import { PrismaClient } from '@prisma/client';
+import { MenuCategory, MenuSubcategory, PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import bcrypt from 'bcryptjs';
+import { DEFAULT_PRICING_SCHEME } from './default-pricing.js';
+import { seedAdicionales } from './seed-adicionales.js';
 
 const connectionString = process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/jararanco?schema=public';
 const adapter = new PrismaPg({ connectionString });
@@ -169,14 +171,16 @@ async function main() {
 
   let menuCreated = 0;
   for (const item of menuItems) {
-    const existing = await prisma.menuItem.findFirst({ where: { name: item.name } });
+    const existing = await prisma.menuItem.findFirst({
+      where: { name: item.name, isComplimentary: true },
+    });
     if (!existing) {
       await prisma.menuItem.create({
         data: {
           name: item.name,
           description: item.description,
-          category: item.category,
-          subcategory: item.subcategory,
+          category: item.category as MenuCategory,
+          subcategory: item.subcategory as MenuSubcategory,
           isComplimentary: true,
           isAvailable: true,
           displayOrder: item.displayOrder,
@@ -186,6 +190,37 @@ async function main() {
     }
   }
   console.log(`Menu items seeded: ${menuCreated} created (${menuItems.length} total in catalog).`);
+
+  // 4. Menú - Adicionales
+  await seedAdicionales(prisma);
+
+  // 5. Tarifario inicial. Una base recién reseteada debe quedar lista antes
+  // de que NestJS arranque, sin depender de hooks de inicio de la aplicación.
+  const existingPricingScheme = await prisma.pricingScheme.findFirst({
+    where: { name: DEFAULT_PRICING_SCHEME.name },
+    select: { id: true },
+  });
+
+  if (!existingPricingScheme) {
+    await prisma.pricingScheme.create({
+      data: {
+        name: DEFAULT_PRICING_SCHEME.name,
+        description: DEFAULT_PRICING_SCHEME.description,
+        isActive: true,
+        allDayRate: DEFAULT_PRICING_SCHEME.allDayRate,
+        drinksPerPerson: DEFAULT_PRICING_SCHEME.drinksPerPerson,
+        tiers: {
+          create: DEFAULT_PRICING_SCHEME.tiers.map((tier) => ({ ...tier })),
+        },
+        perks: {
+          create: DEFAULT_PRICING_SCHEME.perks.map((perk) => ({ ...perk })),
+        },
+      },
+    });
+    console.log(`Pricing scheme seeded: ${DEFAULT_PRICING_SCHEME.name}.`);
+  } else {
+    console.log(`Pricing scheme already exists: ${DEFAULT_PRICING_SCHEME.name}.`);
+  }
 
   console.log('Seed completed.');
 }

@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { PrismaClient } from '@prisma/client';
+import { MenuCategory, MenuSubcategory, PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 
 const connectionString =
@@ -12,7 +12,7 @@ const prisma = new PrismaClient({ adapter });
 // 500ml → adicionales | Las que no tienen 500ml usan imagen específica
 const IMG = (file: string) => `/img/menu/${file}`;
 
-const adicionales = [
+export const adicionales = [
   // ── 1. Cócteles sin alcohol ──
   {
     name: 'JACH\'A JARARANKHU',
@@ -675,19 +675,21 @@ const adicionales = [
   },
 ];
 
-async function main() {
+export async function seedAdicionales(client: PrismaClient = prisma) {
   console.log('Seeding adicionales menu items...');
 
   let count = 0;
   for (const item of adicionales) {
-    const existing = await prisma.menuItem.findFirst({ where: { name: item.name } });
+    const existing = await client.menuItem.findFirst({
+      where: { name: item.name, isComplimentary: false },
+    });
     if (!existing) {
-      await prisma.menuItem.create({
+      await client.menuItem.create({
         data: {
           name: item.name,
           description: item.description,
-          category: item.category,
-          subcategory: item.subcategory,
+          category: item.category as MenuCategory,
+          subcategory: item.subcategory as MenuSubcategory,
           price: item.price,
           imageUrl: item.imageUrl,
           isComplimentary: false,
@@ -699,7 +701,7 @@ async function main() {
     } else {
       // Actualizar precio e imagen si ya existe pero no tiene precio
       if (!existing.price) {
-        await prisma.menuItem.update({
+        await client.menuItem.update({
           where: { id: existing.id },
           data: { price: item.price, imageUrl: item.imageUrl, isComplimentary: false },
         });
@@ -711,12 +713,16 @@ async function main() {
   console.log(`Seeded ${count} new adicionales items.`);
 }
 
-main()
-  .then(async () => {
-    await prisma.$disconnect();
-  })
-  .catch(async (e) => {
-    console.error(e);
-    await prisma.$disconnect();
-    process.exit(1);
-  });
+const isDirectExecution = process.argv[1]?.replace(/\\/g, '/').endsWith('/seed-adicionales.ts');
+
+if (isDirectExecution) {
+  seedAdicionales()
+    .then(async () => {
+      await prisma.$disconnect();
+    })
+    .catch(async (e) => {
+      console.error(e);
+      await prisma.$disconnect();
+      process.exit(1);
+    });
+}

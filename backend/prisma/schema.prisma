@@ -159,6 +159,7 @@ model User {
   activationTokens    ActivationToken[]
   passwordResetTokens PasswordResetToken[]
   orders              Order[]
+  createdPricingSchemes PricingScheme[]    @relation("CreatedPricingSchemes")
 
   @@index([accessStatus])
   @@map("usuarios")
@@ -343,19 +344,23 @@ model Payment {
   isAmountModified   Boolean       @default(false) @map("is_amount_modified")
   originalAmount     Decimal?      @map("original_amount") @db.Decimal(10, 2)
   modificationReason String?       @map("modification_reason")
+  pricingSchemeId    String?       @map("pricing_scheme_id")
+  pricingVersionName String?       @map("pricing_version_name")
   notes              String?
   createdAt          DateTime      @default(now()) @map("created_at")
 
-  stay       Stay?           @relation(fields: [stayId], references: [id], onDelete: Restrict)
-  stayMember StayMember?     @relation(fields: [stayMemberId], references: [id], onDelete: Restrict)
-  cashShift  CashShift?      @relation(fields: [cashShiftId], references: [id], onDelete: Restrict)
-  user       User            @relation(fields: [userId], references: [id], onDelete: Restrict)
-  details    PaymentDetail[]
-  orderItems OrderItem[]
+  stay          Stay?          @relation(fields: [stayId], references: [id], onDelete: Restrict)
+  stayMember    StayMember?    @relation(fields: [stayMemberId], references: [id], onDelete: Restrict)
+  cashShift     CashShift?     @relation(fields: [cashShiftId], references: [id], onDelete: Restrict)
+  pricingScheme PricingScheme? @relation(fields: [pricingSchemeId], references: [id], onDelete: Restrict)
+  user          User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  details       PaymentDetail[]
+  orderItems    OrderItem[]
 
   @@index([stayId])
   @@index([cashShiftId])
   @@index([stayMemberId])
+  @@index([pricingSchemeId])
   @@index([userId])
   @@index([status])
   @@index([createdAt])
@@ -420,12 +425,14 @@ model MenuItem {
   isComplimentary Boolean          @default(true) @map("is_complimentary")
   isAvailable     Boolean          @default(true) @map("is_available")
   displayOrder    Int              @default(0) @map("display_order")
+  isArchived      Boolean          @default(false) @map("is_archived")
   createdAt       DateTime         @default(now()) @map("created_at")
   updatedAt       DateTime         @updatedAt @map("updated_at")
 
   orderItems OrderItem[]
 
   @@index([category, isAvailable, displayOrder])
+  @@index([isArchived])
   @@map("items_menu")
 }
 
@@ -475,4 +482,54 @@ model OrderItem {
   @@index([paymentId])
   @@index([isPaid])
   @@map("items_pedido")
+}
+
+// ─── TARIFARIOS Y REGLAS DE CORTESÍAS ─────────────────────────────────────────
+
+model PricingScheme {
+  id              String        @id @default(uuid())
+  name            String
+  description     String?
+  isActive        Boolean       @default(false) @map("is_active")
+  startDate       DateTime      @default(now()) @map("start_date")
+  endDate         DateTime?     @map("end_date")
+  allDayRate      Decimal       @default(30.00) @map("all_day_rate") @db.Decimal(10, 2)
+  drinksPerPerson Int           @default(1) @map("drinks_per_person")
+  createdById     String?       @map("created_by_id")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  createdBy User?         @relation("CreatedPricingSchemes", fields: [createdById], references: [id], onDelete: SetNull)
+  tiers     PricingTier[]
+  perks     PricingPerk[]
+  payments  Payment[]
+
+  @@index([isActive])
+  @@map("tarifarios")
+}
+
+model PricingTier {
+  id              String        @id @default(uuid())
+  pricingSchemeId String        @map("pricing_scheme_id")
+  fromMinutes     Int           @map("from_minutes")
+  toMinutes       Int           @map("to_minutes")
+  price           Decimal       @db.Decimal(10, 2)
+  orderIndex      Int           @default(0) @map("order_index")
+
+  pricingScheme PricingScheme @relation(fields: [pricingSchemeId], references: [id], onDelete: Cascade)
+
+  @@index([pricingSchemeId])
+  @@map("tarifario_tramos")
+}
+
+model PricingPerk {
+  id              String        @id @default(uuid())
+  pricingSchemeId String        @map("pricing_scheme_id")
+  afterMinutes    Int           @map("after_minutes")
+  description     String
+
+  pricingScheme PricingScheme @relation(fields: [pricingSchemeId], references: [id], onDelete: Cascade)
+
+  @@index([pricingSchemeId])
+  @@map("tarifario_cortesias")
 }

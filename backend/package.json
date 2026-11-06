@@ -13,6 +13,7 @@
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
+    "db:reset": "prisma migrate reset --force && prisma db seed",
     "lint": "oxlint src/ test/",
     "test": "vitest run",
     "test:watch": "vitest",

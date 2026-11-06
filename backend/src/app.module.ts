@@ -11,6 +11,7 @@ import { StaysModule } from './stays/stays.module.js';
 import { CashModule } from './cash/cash.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
 import { OrdersModule } from './orders/orders.module.js';
+import { SettingsModule } from './settings/settings.module.js';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 
@@ -34,6 +35,7 @@ import { AppService } from './app.service.js';
     CashModule,
     PaymentsModule,
     OrdersModule,
+    SettingsModule,
   ],
   controllers: [AppController],
   providers: [

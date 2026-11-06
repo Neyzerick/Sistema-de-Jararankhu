@@ -6,17 +6,21 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
+import { PricingService } from '../settings/pricing.service.js';
 import { CreatePaymentDto } from './dto/create-payment.dto.js';
-import { getPricingForMinutes } from '../stays/utils/stay-pricing.js';
 
 @Injectable()
 export class PaymentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
+    private readonly pricingService: PricingService,
   ) {}
 
   async processPayment(dto: CreatePaymentDto, userId: string) {
+    // 0. Validar que exista tarifario activo en la base de datos
+    const activePricingScheme = await this.pricingService.getActivePricingScheme();
+
     // 1. Validar que exista turno de caja ABIERTO
     const activeShift = await this.prisma.cashShift.findFirst({
       where: { status: 'ABIERTO' },
@@ -198,7 +202,7 @@ export class PaymentsService {
 
     const priceForMember = (m: any): number => {
       const stored = m.timeCost ? Number(m.timeCost) : null;
-      return stored ?? getPricingForMinutes(minutesForMember(m));
+      return stored ?? this.pricingService.getPriceForMinutes(minutesForMember(m), activePricingScheme);
     };
 
     let expectedPending = 0;
@@ -324,13 +328,15 @@ export class PaymentsService {
           ? `Cobro individual: ${membersToCharge[0].name}`
           : `Cobro grupo completo: ${stay?.clientName || ''}`;
 
-      // 5. Crear el pago principal
+      // 5. Crear el pago principal con fotografía histórica del tarifario aplicado
       const createdPayment = await tx.payment.create({
         data: {
           paymentNumber,
           stayId: dto.stayId || null,
           stayMemberId: targetMemberIds.length === 1 ? targetMemberIds[0] : null,
           cashShiftId: activeShift.id,
+          pricingSchemeId: activePricingScheme.id,
+          pricingVersionName: activePricingScheme.name,
           userId,
           peopleCount: chargedPeopleCount,
           startTime: paymentStartTime,
@@ -352,7 +358,7 @@ export class PaymentsService {
         },
       });
 
-      // 6. Crear detalles de pago para cada integrante liquidado (ESTADIA)
+      // 6. Crear detalles de pago para cada integrante liquidado (ESTADIA) con fotografía de tarifa y tiempo
       for (const m of membersToCharge) {
         const memberEnd = m.status === 'FINALIZADO' && m.endTime ? m.endTime : now;
         const memberMinutes =
@@ -365,7 +371,7 @@ export class PaymentsService {
           data: {
             paymentId: createdPayment.id,
             type: 'ESTADIA',
-            description: `Estadía de ${m.name}`,
+            description: `Estadía de ${m.name} (${memberMinutes} min · ${activePricingScheme.name})`,
             quantity: 1,
             unitPrice: memberPrice,
             subtotal: memberPrice,
@@ -512,6 +518,8 @@ export class PaymentsService {
   }
 
   async getPendingStays() {
+    const activePricingScheme = await this.pricingService.getActivePricingScheme();
+
     // Buscamos todas las estadías activas o finalizadas que tienen pagos pendientes
     const stays = await this.prisma.stay.findMany({
       where: {
@@ -601,7 +609,7 @@ export class PaymentsService {
           ? storedStayCost
           : members.reduce((sum, m) => {
               if (m.paymentStatus === 'PAGADO') return sum;
-              return sum + (m.timeCost ?? getPricingForMinutes(m.elapsedMinutes));
+              return sum + (m.timeCost ?? this.pricingService.getPriceForMinutes(m.elapsedMinutes, activePricingScheme));
             }, 0);
 
       const remainingBalance = Math.max(

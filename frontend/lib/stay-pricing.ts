@@ -1,80 +1,177 @@
 /**
- * Tarifario escalonado oficial de permanencia de Jararankhu Anticafé
- *
- * Precio   Rango de permanencia (t = tiempo transcurrido desde el ingreso)
- * Bs 6     00:00:00 <= t < 01:06:00  (< 66 min / 3960s)
- * Bs 7     01:06:00 <= t < 01:16:00  (< 76 min / 4560s)
- * Bs 8     01:16:00 <= t < 01:26:00  (< 86 min / 5160s)
- * Bs 9     01:26:00 <= t < 01:36:00  (< 96 min / 5760s)
- * Bs 10    01:36:00 <= t < 01:46:00  (< 106 min / 6360s)
- * Bs 11    01:46:00 <= t < 02:06:00  (< 126 min / 7560s)
- * Bs 12    02:06:00 <= t < 02:16:00  (< 136 min / 8160s)
- * Bs 13    02:16:00 <= t < 02:26:00  (< 146 min / 8760s)
- * Bs 14    02:26:00 <= t < 02:36:00  (< 156 min / 9360s)
- * Bs 15    02:36:00 <= t < 03:06:00  (< 186 min / 11160s) -> 🎁 Cortesía extra: Snack o bebida
- * Bs 16    03:06:00 <= t < 03:16:00  (< 196 min / 11760s)
- * Bs 17    03:16:00 <= t < 03:26:00  (< 206 min / 12360s)
- * Bs 18    03:26:00 <= t < 04:06:00  (< 246 min / 14760s)
- * Bs 21    04:06:00 <= t < 05:06:00  (< 306 min / 18360s)
- * Bs 24    05:06:00 <= t < 06:06:00  (< 366 min / 21960s) -> 🎁 Cortesía extra: Snack o bebida
- * Bs 26    06:06:00 <= t < 07:06:00  (< 426 min / 25560s)
- * Bs 28    07:06:00 <= t < 08:06:00  (< 486 min / 29160s)
- * Bs 30    t >= 08:06:00             (>= 486 min / 29160s) Todo el día
+ * Utilidad unificada de tarifas y cortesías en el Frontend de Jararankhu Anticafé.
+ * Sincronizada con la lógica del backend (PricingService) y alimentada por el tarifario activo de PostgreSQL.
  */
 
-export const ALL_DAY_RATE = 30.0;
+export interface PricingTierModel {
+  id?: string;
+  fromMinutes: number;
+  toMinutes: number;
+  price: number;
+  orderIndex?: number;
+}
+
+export interface PricingPerkModel {
+  id?: string;
+  afterMinutes: number;
+  description: string;
+}
+
+export interface PricingSchemeModel {
+  id: string;
+  name: string;
+  description?: string | null;
+  isActive: boolean;
+  startDate?: string | Date;
+  endDate?: string | Date | null;
+  allDayRate: number;
+  drinksPerPerson?: number;
+  tiers: PricingTierModel[];
+  perks?: PricingPerkModel[];
+}
+
+export const FALLBACK_ALL_DAY_RATE = 30.0;
 
 /**
- * Calcula el precio exacto según los segundos transcurridos
+ * Valida estrictamente un conjunto de tramos para asegurar contigüidad, cobertura y coherencia.
  */
-export function getPricingForSeconds(totalSeconds: number): number {
-  const s = Math.max(0, totalSeconds);
-  if (s < 3960) return 6; // < 01:06:00
-  if (s < 4560) return 7; // < 01:16:00
-  if (s < 5160) return 8; // < 01:26:00
-  if (s < 5760) return 9; // < 01:36:00
-  if (s < 6360) return 10; // < 01:46:00
-  if (s < 7560) return 11; // < 02:06:00
-  if (s < 8160) return 12; // < 02:16:00
-  if (s < 8760) return 13; // < 02:26:00
-  if (s < 9360) return 14; // < 02:36:00
-  if (s < 11160) return 15; // < 03:06:00
-  if (s < 11760) return 16; // < 03:16:00
-  if (s < 12360) return 17; // < 03:26:00
-  if (s < 14760) return 18; // < 04:06:00
-  if (s < 18360) return 21; // < 05:06:00
-  if (s < 21960) return 24; // < 06:06:00
-  if (s < 25560) return 26; // < 07:06:00
-  if (s < 29160) return 28; // < 08:06:00
-  return 30; // >= 08:06:00 (Todo el día)
+export function validatePricingTiers(
+  tiers: PricingTierModel[],
+  allDayRate = 30,
+): { isValid: boolean; errors: string[] } {
+  const errors: string[] = [];
+
+  if (!tiers || tiers.length === 0) {
+    return { isValid: false, errors: ['El tarifario debe incluir al menos un tramo de tiempo.'] };
+  }
+
+  const sorted = [...tiers].sort((a, b) => a.fromMinutes - b.fromMinutes);
+
+  if (sorted[0].fromMinutes !== 0) {
+    errors.push(`El primer tramo debe iniciar en 0 min (actualmente inicia en ${sorted[0].fromMinutes} min).`);
+  }
+
+  for (let i = 0; i < sorted.length; i++) {
+    const cur = sorted[i];
+
+    if (cur.fromMinutes < 0) {
+      errors.push(`Tramo #${i + 1}: el minuto inicial no puede ser negativo.`);
+    }
+
+    if (cur.fromMinutes >= cur.toMinutes) {
+      errors.push(
+        `Tramo #${i + 1}: el inicio (${cur.fromMinutes} min) debe ser estrictamente menor al fin (${cur.toMinutes} min).`,
+      );
+    }
+
+    if (cur.price < 0) {
+      errors.push(`Tramo #${i + 1}: el precio no puede ser negativo.`);
+    }
+
+    if (i > 0) {
+      const prev = sorted[i - 1];
+      if (cur.fromMinutes < prev.toMinutes) {
+        errors.push(
+          `Solapamiento: el tramo #${i + 1} empieza en ${cur.fromMinutes} min, pero el anterior termina en ${prev.toMinutes} min.`,
+        );
+      } else if (cur.fromMinutes > prev.toMinutes) {
+        errors.push(
+          `Hueco vacío: entre el tramo #${i} (${prev.toMinutes} min) y #${i + 1} (${cur.fromMinutes} min) falta tarifa.`,
+        );
+      }
+    }
+  }
+
+  const last = sorted[sorted.length - 1];
+  if (last && last.toMinutes < 480) {
+    errors.push(
+      `El tarifario debe cubrir hasta la jornada completa de estadía (mínimo 480 min / 8 h). El último tramo termina en ${last.toMinutes} min.`,
+    );
+  }
+
+  return {
+    isValid: errors.length === 0,
+    errors,
+  };
 }
 
 /**
- * Retorna el precio exacto por persona en Bolivianos (Bs) según los minutos de permanencia
+ * Retorna el precio exacto por persona en Bolivianos (Bs) según los minutos de permanencia.
+ * Si se pasa el esquema activo de la BD, se evalúa estrictamente según dicho esquema.
  */
-export function getPricingForMinutes(minutes: number): number {
-  return getPricingForSeconds(minutes * 60);
+export function getPricingForMinutes(
+  minutes: number,
+  scheme?: PricingSchemeModel | null,
+): number {
+  const m = Math.max(0, minutes);
+
+  if (scheme && scheme.tiers && scheme.tiers.length > 0) {
+    const sorted = [...scheme.tiers].sort((a, b) => a.fromMinutes - b.fromMinutes);
+    const lastTier = sorted[sorted.length - 1];
+
+    if (m === 0) {
+      return sorted[0].price;
+    }
+
+    for (const tier of sorted) {
+      if (m >= tier.fromMinutes && m < tier.toMinutes) {
+        return tier.price;
+      }
+    }
+
+    if (m >= lastTier.fromMinutes) {
+      return lastTier.price;
+    }
+
+    return lastTier.price;
+  }
+
+  // Fallback si aún no carga el esquema desde el servidor
+  if (m < 66) return 6;
+  if (m < 76) return 7;
+  if (m < 86) return 8;
+  if (m < 96) return 9;
+  if (m < 106) return 10;
+  if (m < 126) return 11;
+  if (m < 136) return 12;
+  if (m < 146) return 13;
+  if (m < 156) return 14;
+  if (m < 186) return 15;
+  if (m < 196) return 16;
+  if (m < 206) return 17;
+  if (m < 246) return 18;
+  if (m < 306) return 21;
+  if (m < 366) return 24;
+  if (m < 426) return 26;
+  if (m < 486) return 28;
+  return 30;
+}
+
+export function getPricingForSeconds(totalSeconds: number, scheme?: PricingSchemeModel | null): number {
+  return getPricingForMinutes(Math.floor(totalSeconds / 60), scheme);
 }
 
 /**
- * Retorna las notificaciones de cortesías ganadas por permanencia (Bs 15 en 02:36:00 y Bs 24 en 05:06:00)
+ * Retorna las cortesías ganadas según los minutos de permanencia y las reglas del tarifario activo.
  */
-export function getComplimentaryPerksForSeconds(totalSeconds: number): string[] {
+export function getComplimentaryPerks(
+  minutes: number,
+  scheme?: PricingSchemeModel | null,
+): string[] {
+  const m = Math.max(0, minutes);
+
+  if (scheme && scheme.perks && scheme.perks.length > 0) {
+    return scheme.perks
+      .filter((p) => m >= p.afterMinutes)
+      .map((p) => p.description);
+  }
+
   const perks: string[] = [];
-  // A partir de 02:36:00 (9360 segundos / tarifa Bs 15)
-  if (totalSeconds >= 9360) {
+  if (m >= 156) {
     perks.push('🎁 Cortesía extra: Entregar 1 snack o bebida (Tarifa Bs 15)');
   }
-  // A partir de 05:06:00 (18360 segundos / tarifa Bs 24)
-  if (totalSeconds >= 18360) {
+  if (m >= 306) {
     perks.push('🎁 Cortesía extra adicional: Entregar 2do snack o bebida (Tarifa Bs 24)');
   }
   return perks;
-}
-
-/**
- * Retorna las cortesías ganadas según los minutos de permanencia
- */
-export function getComplimentaryPerks(minutes: number): string[] {
-  return getComplimentaryPerksForSeconds(minutes * 60);
 }

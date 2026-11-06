@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   AlertCircle,
@@ -19,6 +19,7 @@ import {
   Printer,
   QrCode,
   Receipt,
+  Search,
   Sun,
   TrendingDown,
   TrendingUp,
@@ -35,7 +36,11 @@ import { MovementModal } from '@/components/cash/movement-modal';
 import { CashCountModal } from '@/components/cash/cash-count-modal';
 import { PaymentModal, PendingStay } from '@/components/cash/payment-modal';
 import { RegisterGroupModal, CheckInForm } from '@/components/stays/register-group-modal';
-import { getPricingForMinutes, getComplimentaryPerks } from '@/lib/stay-pricing';
+import {
+  getPricingForMinutes,
+  getComplimentaryPerks,
+  PricingSchemeModel,
+} from '@/lib/stay-pricing';
 
 export interface PaymentDetailItem {
   id: string;
@@ -128,6 +133,7 @@ export default function CashDashboardPage() {
 
   const [shift, setShift] = useState<CurrentShiftData | null>(null);
   const [pendingStays, setPendingStays] = useState<PendingStay[]>([]);
+  const [activePricingScheme, setActivePricingScheme] = useState<PricingSchemeModel | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [activeTab, setActiveTab] = useState<'pending' | 'movements' | 'payments'>('pending');
@@ -208,6 +214,61 @@ export default function CashDashboardPage() {
     const now = new Date();
     return `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
   };
+
+  // Buscador por hora e identificador de grupo
+  const [searchQuery, setSearchQuery] = useState('');
+  const [paymentSearchQuery, setPaymentSearchQuery] = useState('');
+
+  // Filtrado de grupos pendientes por hora (identificador principal de sala)
+  const filteredPendingStays = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return pendingStays;
+
+    return pendingStays.filter((stay) => {
+      // 1. Hora formateada en 24h (ej: "14:30")
+      const timeStr = formatStrict24h(stay.startTime).toLowerCase();
+      if (timeStr.includes(q)) return true;
+
+      // 2. Nombre del cliente / identificador del grupo (habitualmente la hora)
+      if (stay.clientName && stay.clientName.toLowerCase().includes(q)) return true;
+
+      // 3. Componentes numéricos de la hora
+      if (stay.startTime) {
+        try {
+          const d = new Date(stay.startTime);
+          const h = d.getHours().toString();
+          const m = d.getMinutes().toString().padStart(2, '0');
+          if (`${h}:${m}`.includes(q) || `${h.padStart(2, '0')}:${m}`.includes(q)) {
+            return true;
+          }
+        } catch {}
+      }
+
+      // 4. Nombre de algún integrante del grupo
+      if (stay.members && stay.members.some((m) => m.name.toLowerCase().includes(q))) {
+        return true;
+      }
+
+      return false;
+    });
+  }, [pendingStays, searchQuery]);
+
+  // Filtrado de cobros realizados por hora o número de recibo
+  const filteredPayments = useMemo(() => {
+    const q = paymentSearchQuery.trim().toLowerCase();
+    const payments = shift?.payments || [];
+    if (!q) return payments;
+
+    return payments.filter((p) => {
+      const timeStr = formatStrict24h(p.startTime).toLowerCase();
+      const endStr = formatStrict24h(p.endTime || p.createdAt).toLowerCase();
+      if (timeStr.includes(q) || endStr.includes(q)) return true;
+      if (p.stay?.clientName && p.stay.clientName.toLowerCase().includes(q)) return true;
+      if (p.paymentNumber && String(p.paymentNumber).includes(q)) return true;
+      if (p.notes && p.notes.toLowerCase().includes(q)) return true;
+      return false;
+    });
+  }, [shift?.payments, paymentSearchQuery]);
 
   // Modales
   const [isMovementModalOpen, setIsMovementModalOpen] = useState(false);
@@ -394,12 +455,16 @@ export default function CashDashboardPage() {
     try {
       setIsLoading(true);
       setErrorMsg(null);
-      const [shiftData, pendingData] = await Promise.all([
+      const [shiftData, pendingData, activeScheme] = await Promise.all([
         apiFetch<CurrentShiftData | null>('/cash/current'),
         apiFetch<PendingStay[]>('/payments/pending'),
+        apiFetch<PricingSchemeModel | null>('/settings/pricing/active').catch(() => null),
       ]);
       setShift(shiftData);
       setPendingStays(pendingData || []);
+      if (activeScheme) {
+        setActivePricingScheme(activeScheme);
+      }
     } catch (err) {
       setErrorMsg(getErrorMessage(err, 'Error al cargar los datos de caja'));
     } finally {
@@ -812,23 +877,80 @@ export default function CashDashboardPage() {
                   </div>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-                  {pendingStays.map((stay) => {
-                    const finalizedCount = stay.finalizedUnpaidCount || 0;
-                    const activeCount = stay.activeMembersCount || 0;
-                    const paidCount = stay.paidMembersCount || 0;
-                    const hasMembers = stay.members && stay.members.length > 0;
-                    const selectedForStay = selectedMembersByStay[stay.id] || [];
-                    const unpaidMembers = (stay.members || []).filter((m) => m.paymentStatus !== 'PAGADO');
-                    const unpaidMembersCount = unpaidMembers.length;
-                    const isAllUnpaidSelected =
-                      unpaidMembersCount > 0 &&
-                      unpaidMembers.every((m) => selectedForStay.includes(m.id)) &&
-                      selectedForStay.length >= unpaidMembersCount;
+                <>
+                  {/* Barra de Búsqueda por Hora / Identificador de Grupo */}
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 rounded-2xl border border-white/8 bg-[#111a2e]/90 p-3 sm:px-4 shadow-sm">
+                    <div className="relative flex-1">
+                      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Buscar grupo por hora (ej. 14:30), cliente o integrante..."
+                        className="w-full rounded-xl border border-white/10 bg-[#09101c] py-2.5 pl-10 pr-9 text-xs sm:text-sm text-white placeholder-slate-500 font-medium focus:border-[#7c5cff] focus:outline-none focus:ring-1 focus:ring-[#7c5cff] transition"
+                      />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          aria-label="Limpiar búsqueda"
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition p-1"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
 
-                    return (
-                      <div
-                        key={stay.id}
+                    <div className="flex items-center justify-between sm:justify-end gap-2 text-xs text-slate-400 shrink-0">
+                      <span className="font-mono font-bold text-slate-200">
+                        {filteredPendingStays.length} de {pendingStays.length}
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        {pendingStays.length === 1 ? 'grupo activo' : 'grupos activos'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Estado si la búsqueda no arroja resultados */}
+                  {filteredPendingStays.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center gap-3 rounded-[1.6rem] border border-white/8 bg-[#111a2e]/90 py-12 px-4 text-center">
+                      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#7c5cff]/10 text-[#a78bfa]">
+                        <Clock3 className="h-6 w-6" />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-black text-white">
+                          No se encontró ningún grupo para &ldquo;{searchQuery}&rdquo;
+                        </h3>
+                        <p className="mt-1 text-xs text-slate-400 max-w-sm">
+                          Verifica la hora ingresada (ej. 14:30) o busca por el nombre de un integrante.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        className="rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-bold text-slate-300 hover:bg-white/10 hover:text-white transition"
+                      >
+                        Ver todos los grupos ({pendingStays.length})
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+                      {filteredPendingStays.map((stay) => {
+                        const finalizedCount = stay.finalizedUnpaidCount || 0;
+                        const activeCount = stay.activeMembersCount || 0;
+                        const paidCount = stay.paidMembersCount || 0;
+                        const hasMembers = stay.members && stay.members.length > 0;
+                        const selectedForStay = selectedMembersByStay[stay.id] || [];
+                        const unpaidMembers = (stay.members || []).filter((m) => m.paymentStatus !== 'PAGADO');
+                        const unpaidMembersCount = unpaidMembers.length;
+                        const isAllUnpaidSelected =
+                          unpaidMembersCount > 0 &&
+                          unpaidMembers.every((m) => selectedForStay.includes(m.id)) &&
+                          selectedForStay.length >= unpaidMembersCount;
+
+                        return (
+                          <div
+                            key={stay.id}
                         className={`jar-enter flex flex-col justify-between overflow-hidden rounded-[1.6rem] border bg-[#111a2e]/90 shadow-[0_20px_50px_rgba(0,0,0,.35)] transition ${selectedForStay.length > 0
                           ? 'border-[#7c5cff]/70 shadow-[0_20px_50px_rgba(124,92,255,.2)] ring-1 ring-[#7c5cff]/30'
                           : 'border-white/8'
@@ -917,8 +1039,8 @@ export default function CashDashboardPage() {
                                     member.status === 'FINALIZADO' && member.totalMinutes
                                       ? member.totalMinutes
                                       : Math.max(1, Math.ceil((nowMs - new Date(member.startTime).getTime()) / 60000));
-                                  const memberPrice = getPricingForMinutes(memberMinutes);
-                                  const memberPerks = getComplimentaryPerks(memberMinutes);
+                                  const memberPrice = getPricingForMinutes(memberMinutes, activePricingScheme);
+                                  const memberPerks = getComplimentaryPerks(memberMinutes, activePricingScheme);
 
                                   return (
                                     <div
@@ -991,7 +1113,7 @@ export default function CashDashboardPage() {
                                         <div className="mt-1 text-[11px] text-slate-400 flex flex-wrap items-center gap-1.5 font-mono">
                                           {isPaid ? (
                                             <span className="text-[#6ee7b7] font-semibold">
-                                              Saldado ({member.totalMinutes || 1} min) · Bs {getPricingForMinutes(member.totalMinutes || 1)}
+                                              Saldado ({member.totalMinutes || 1} min) · Bs {getPricingForMinutes(member.totalMinutes || 1, activePricingScheme)}
                                             </span>
                                           ) : member.status === 'FINALIZADO' ? (
                                             <span className="text-[#6ee7b7] font-bold">
@@ -1070,8 +1192,10 @@ export default function CashDashboardPage() {
                   })}
                 </div>
               )}
-            </div>
+            </>
           )}
+        </div>
+      )}
 
           {/* ══════════════════════════════════
               TAB: MOVIMIENTOS CAJA CHICA
@@ -1212,9 +1336,49 @@ export default function CashDashboardPage() {
                 </div>
               ) : (
                 <>
-                  {/* Vista Móvil: Tarjetas */}
-                  <div className="divide-y divide-white/6 md:hidden">
-                    {shift.payments.map((p) => {
+                  {/* Buscador de cobros por hora / identificador / recibo */}
+                  <div className="border-b border-white/8 bg-[#0b1220]/40 p-3 sm:px-5 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                    <div className="relative flex-1 max-w-md">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={paymentSearchQuery}
+                        onChange={(e) => setPaymentSearchQuery(e.target.value)}
+                        placeholder="Filtrar cobro por hora (ej. 14:30), recibo o notas..."
+                        className="w-full rounded-xl border border-white/10 bg-[#09101c] py-2 pl-9 pr-8 text-xs text-white placeholder-slate-500 font-medium focus:border-[#7c5cff] focus:outline-none focus:ring-1 focus:ring-[#7c5cff] transition"
+                      />
+                      {paymentSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setPaymentSearchQuery('')}
+                          aria-label="Limpiar búsqueda"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition p-0.5"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <span className="text-[11px] font-mono text-slate-400">
+                      Mostrando {filteredPayments.length} de {shift.payments.length} cobros
+                    </span>
+                  </div>
+
+                  {filteredPayments.length === 0 ? (
+                    <div className="py-12 text-center text-xs text-slate-400 space-y-2">
+                      <p>No se encontraron cobros que coincidan con &ldquo;{paymentSearchQuery}&rdquo;.</p>
+                      <button
+                        type="button"
+                        onClick={() => setPaymentSearchQuery('')}
+                        className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-white/10 hover:text-white transition"
+                      >
+                        Limpiar filtro
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      {/* Vista Móvil: Tarjetas */}
+                      <div className="divide-y divide-white/6 md:hidden">
+                        {filteredPayments.map((p) => {
                       const cashierName = p.user?.firstName || p.user?.username || 'Cajero';
                       const groupIdent = p.stay?.clientName || formatStrict24h(p.startTime, 'Grupo');
                       const pCount = p.peopleCount || (p.details ? p.details.filter((d) => d.type === 'ESTADIA').length : null) || 1;
@@ -1306,7 +1470,7 @@ export default function CashDashboardPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-white/6">
-                        {shift.payments.map((p) => {
+                        {filteredPayments.map((p) => {
                           const cashierName = p.user?.username || p.user?.firstName || 'Cajero';
                           const groupIdent = p.stay?.clientName || formatStrict24h(p.startTime, 'Grupo');
                           const pCount = p.peopleCount || (p.details ? p.details.filter((d) => d.type === 'ESTADIA').length : null) || 1;
@@ -1406,6 +1570,8 @@ export default function CashDashboardPage() {
                       </tbody>
                     </table>
                   </div>
+                    </>
+                  )}
                 </>
               )}
             </div>
@@ -1438,6 +1604,7 @@ export default function CashDashboardPage() {
         <PaymentModal
           stay={selectedStayToPay}
           isOpen={!!selectedStayToPay}
+          activePricingScheme={activePricingScheme}
           onClose={() => setSelectedStayToPay(null)}
           onSuccess={() => {
             const currentStayId = selectedStayToPay.stayId || selectedStayToPay.id;

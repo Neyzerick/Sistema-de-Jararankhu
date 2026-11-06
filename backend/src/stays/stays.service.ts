@@ -5,8 +5,8 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
+import { PricingService } from '../settings/pricing.service.js';
 import { CreateStayDto } from './dto/create-stay.dto.js';
-import { calculateStayPricing, getPricingForMinutes } from './utils/stay-pricing.js';
 
 const STAY_USER_SELECT = {
   select: { id: true, username: true, email: true },
@@ -17,21 +17,25 @@ export class StaysService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
+    private readonly pricingService: PricingService,
   ) {}
 
   // ─── GRUPOS ACTIVOS ───────────────────────────────────────────────────────
 
   async getActiveStays() {
-    const stays = await this.prisma.stay.findMany({
-      where: { status: 'ACTIVA' },
-      include: {
-        user: STAY_USER_SELECT,
-        members: {
-          orderBy: { createdAt: 'asc' },
+    const [stays, activeScheme] = await Promise.all([
+      this.prisma.stay.findMany({
+        where: { status: 'ACTIVA' },
+        include: {
+          user: STAY_USER_SELECT,
+          members: {
+            orderBy: { createdAt: 'asc' },
+          },
         },
-      },
-      orderBy: { startTime: 'asc' },
-    });
+        orderBy: { startTime: 'asc' },
+      }),
+      this.pricingService.getActivePricingScheme(),
+    ]);
 
     const now = new Date();
 
@@ -57,9 +61,10 @@ export class StaysService {
 
       const activeMembersCount = members.filter((m) => m.status === 'ACTIVO').length;
       const requestedHours = s.requestedHours || 1;
-      const pricing = calculateStayPricing(
+      const pricing = this.pricingService.calculateStayPricing(
         Math.max(elapsedMinutes, requestedHours * 60),
         s.peopleCount,
+        activeScheme,
         requestedHours,
       );
 
@@ -268,7 +273,8 @@ export class StaysService {
       elapsedMinutes: 0,
     }));
 
-    const pricing = calculateStayPricing(requestedHours * 60, count, requestedHours);
+    const activeScheme = await this.pricingService.getActivePricingScheme();
+    const pricing = this.pricingService.calculateStayPricing(requestedHours * 60, count, activeScheme, requestedHours);
 
     return {
       ...stay,
@@ -407,6 +413,7 @@ export class StaysService {
     }
 
     const endTime = new Date();
+    const activeScheme = await this.pricingService.getActivePricingScheme();
     let maxMinutes = 1;
 
     // Finalizar todos los miembros que sigan activos
@@ -423,7 +430,7 @@ export class StaysService {
           data: {
             endTime,
             totalMinutes: mMinutes,
-            timeCost: getPricingForMinutes(mMinutes),
+            timeCost: this.pricingService.getPriceForMinutes(mMinutes, activeScheme),
             status: 'FINALIZADO',
             paymentStatus: 'PENDIENTE',
           },
@@ -435,7 +442,7 @@ export class StaysService {
           where: { id: m.id },
           data: {
             totalMinutes: mMinutes,
-            timeCost: m.timeCost ?? getPricingForMinutes(mMinutes),
+            timeCost: m.timeCost ?? this.pricingService.getPriceForMinutes(mMinutes, activeScheme),
           },
         });
       }
@@ -448,7 +455,7 @@ export class StaysService {
       Math.ceil((endTime.getTime() - new Date(stay.startTime).getTime()) / 60000),
     );
 
-    const pricing = calculateStayPricing(stayMinutes, stay.peopleCount, stay.requestedHours || 1);
+    const pricing = this.pricingService.calculateStayPricing(stayMinutes, stay.peopleCount, activeScheme, stay.requestedHours || 1);
 
     const closedStay = await this.prisma.stay.update({
       where: { id: stayId },
@@ -534,10 +541,11 @@ export class StaysService {
       0,
       Math.floor((Date.now() - new Date(stay.startTime).getTime()) / 60000),
     );
+    const activeScheme = await this.pricingService.getActivePricingScheme();
     // La estimación considera el tiempo solicitado: si el grupo reservó 2 h,
     // el costo estimado se calcula sobre 120 min aunque acabe de ingresar.
     const pricingMinutes = Math.max(elapsedMinutes, newRequestedHours * 60);
-    const pricing = calculateStayPricing(pricingMinutes, stay.peopleCount, newRequestedHours);
+    const pricing = this.pricingService.calculateStayPricing(pricingMinutes, stay.peopleCount, activeScheme, newRequestedHours);
 
     return {
       ...updated,

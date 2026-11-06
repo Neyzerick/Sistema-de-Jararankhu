@@ -2,6 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 
 const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:3001';
 
+// En LAN se accede por HTTP y la cookie no puede llevar el atributo Secure.
+// En producción HTTPS (por ejemplo, mediante Cloudflare) sigue siendo segura
+// por defecto. COOKIE_SECURE=false solo debe usarse dentro de la red local.
+const COOKIE_SECURE =
+  process.env.COOKIE_SECURE === 'true' ||
+  (process.env.COOKIE_SECURE !== 'false' && process.env.NODE_ENV === 'production');
+
 /**
  * BFF Proxy: Intercepta todas las peticiones /api/* del frontend,
  * lee la cookie HttpOnly `session_token` y reenvía al backend NestJS
@@ -99,7 +106,7 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
       sameSite: 'lax',
       path: '/',
       maxAge: 7200, // 2 horas (alineado con JWT_EXPIRATION)
-      secure: process.env.NODE_ENV === 'production',
+      secure: COOKIE_SECURE,
     });
 
     return response;
@@ -121,7 +128,7 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
       sameSite: 'lax',
       path: '/',
       maxAge: 0,
-      secure: process.env.NODE_ENV === 'production',
+      secure: COOKIE_SECURE,
     });
 
     return response;

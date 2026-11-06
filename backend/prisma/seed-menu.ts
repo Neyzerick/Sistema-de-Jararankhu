@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { PrismaClient } from '@prisma/client';
+import { MenuCategory, MenuSubcategory, PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 
 const connectionString = process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/jararanco?schema=public';
@@ -43,14 +43,16 @@ async function main() {
 
   let count = 0;
   for (const item of menuItems) {
-    const existing = await prisma.menuItem.findFirst({ where: { name: item.name } });
+    const existing = await prisma.menuItem.findFirst({
+      where: { name: item.name, isComplimentary: true },
+    });
     if (!existing) {
       await prisma.menuItem.create({
         data: {
           name: item.name,
           description: item.description,
-          category: item.category,
-          subcategory: item.subcategory,
+          category: item.category as MenuCategory,
+          subcategory: item.subcategory as MenuSubcategory,
           isComplimentary: true,
           isAvailable: true,
           displayOrder: item.displayOrder,
