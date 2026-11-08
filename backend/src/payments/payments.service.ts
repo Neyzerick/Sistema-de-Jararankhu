@@ -712,12 +712,105 @@ export class PaymentsService {
     });
   }
 
-  async getPaymentsHistory(limit = 50, offset = 0) {
+  async updatePaymentMethod(
+    paymentId: string,
+    method: 'EFECTIVO' | 'QR',
+    userId: string,
+  ) {
+    const payment = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+      include: { cashShift: true },
+    });
+
+    if (!payment) {
+      throw new NotFoundException('El cobro indicado no existe');
+    }
+    if (payment.status !== 'COMPLETADO') {
+      throw new BadRequestException('Solo se puede corregir un cobro completado');
+    }
+    if (payment.method === 'MIXTO') {
+      throw new BadRequestException('Los cobros mixtos no se pueden corregir desde esta acción');
+    }
+    if (!payment.cashShift || payment.cashShift.status !== 'ABIERTO') {
+      throw new BadRequestException('Solo se puede corregir el método mientras el turno de caja esté abierto');
+    }
+    if (payment.method === method) {
+      throw new BadRequestException('El cobro ya está registrado con ese método de pago');
+    }
+
+    const updated = await this.prisma.payment.update({
+      where: { id: paymentId },
+      data: {
+        method,
+        amountCash: method === 'EFECTIVO' ? payment.amount : null,
+        amountQr: method === 'QR' ? payment.amount : null,
+        // No se inventa efectivo recibido ni cambio al convertir desde/hacia QR.
+        amountReceived: null,
+        change: null,
+      },
+    });
+
+    await this.auditService.log({
+      action: 'PAYMENT_METHOD_CORRECTED',
+      entity: 'Payment',
+      entityId: paymentId,
+      userId,
+      details: {
+        previousMethod: payment.method,
+        correctedMethod: method,
+        amount: Number(payment.amount),
+        cashShiftId: payment.cashShiftId,
+      },
+    });
+
+    return {
+      ...updated,
+      amount: Number(updated.amount),
+      amountCash: updated.amountCash ? Number(updated.amountCash) : null,
+      amountQr: updated.amountQr ? Number(updated.amountQr) : null,
+      amountReceived: updated.amountReceived ? Number(updated.amountReceived) : null,
+      change: updated.change ? Number(updated.change) : null,
+    };
+  }
+
+  async getPaymentsHistory(
+    limit = 50,
+    offset = 0,
+    filters: { date?: string; shiftType?: string } = {},
+  ) {
     const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.trunc(limit), 1), 100) : 50;
     const safeOffset = Number.isFinite(offset) ? Math.max(Math.trunc(offset), 0) : 0;
+    const where: Prisma.PaymentWhereInput = {};
+
+    if (filters.date) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(filters.date)) {
+        throw new BadRequestException('La fecha debe tener el formato AAAA-MM-DD');
+      }
+      const [year, month, day] = filters.date.split('-').map(Number);
+      const validationDate = new Date(Date.UTC(year, month - 1, day));
+      if (
+        validationDate.getUTCFullYear() !== year ||
+        validationDate.getUTCMonth() !== month - 1 ||
+        validationDate.getUTCDate() !== day
+      ) {
+        throw new BadRequestException('La fecha indicada no es válida');
+      }
+      // Jornada civil de Bolivia (UTC-4), independiente de la zona del servidor.
+      const start = new Date(`${filters.date}T00:00:00.000-04:00`);
+      const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
+      where.createdAt = { gte: start, lt: end };
+    }
+
+    if (filters.shiftType) {
+      if (!['MANANA', 'TARDE'].includes(filters.shiftType)) {
+        throw new BadRequestException('El turno debe ser MANANA o TARDE');
+      }
+      where.cashShift = { is: { shiftType: filters.shiftType as 'MANANA' | 'TARDE' } };
+    }
 
     const [payments, total] = await Promise.all([
       this.prisma.payment.findMany({
+        where,
         take: safeLimit,
         skip: safeOffset,
         orderBy: { createdAt: 'desc' },
@@ -737,7 +830,7 @@ export class PaymentsService {
           },
         },
       }),
-      this.prisma.payment.count(),
+      this.prisma.payment.count({ where }),
     ]);
 
     return {

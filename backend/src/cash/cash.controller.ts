@@ -32,6 +32,12 @@ export class CashController {
     return this.cashService.getCurrentShift();
   }
 
+  @Get('opening-suggestion')
+  @Roles('ADMINISTRADOR', 'CAJERO')
+  getOpeningSuggestion() {
+    return this.cashService.getOpeningSuggestion();
+  }
+
   @Post('open')
   @Roles('ADMINISTRADOR', 'CAJERO')
   openShift(
@@ -78,7 +84,7 @@ export class CashController {
   }
 
   @Get('history')
-  @Roles('ADMINISTRADOR', 'CAJERO')
+  @Roles('ADMINISTRADOR')
   getShiftsHistory(
     @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit?: number,
     @Query('offset', new DefaultValuePipe(0), ParseIntPipe) offset?: number,

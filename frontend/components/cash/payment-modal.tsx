@@ -259,7 +259,7 @@ export function PaymentModal({
   }, [parsedTotal, autoCalculatedTotal]);
 
   // Validación obligatoria: Efectivo + QR debe coincidir exactamente con el total
-  const isSplitValid = parsedTotal > 0 && Math.abs(diffSplit) < 0.01;
+  const isSplitValid = parsedTotal >= 0 && Math.abs(diffSplit) < 0.01;
 
   // Validación de justificación si el monto fue modificado
   const isReasonValid = !isAmountModified || Boolean(modificationReason && modificationReason.trim().length > 0);
@@ -279,8 +279,8 @@ export function PaymentModal({
     e.preventDefault();
     setError(null);
 
-    if (parsedTotal <= 0) {
-      setError('Por favor ingresa un total a cobrar válido mayor a 0 Bs.');
+    if (parsedTotal < 0) {
+      setError('El total a cobrar no puede ser negativo.');
       return;
     }
 
@@ -338,8 +338,8 @@ export function PaymentModal({
           orderItemIds: selectedProductIds.length > 0 ? selectedProductIds : undefined,
           method: methodPayload,
           amount: parsedTotal,
-          amountCash: parsedCash > 0 ? parsedCash : undefined,
-          amountQr: parsedQr > 0 ? parsedQr : undefined,
+          amountCash: parsedCash,
+          amountQr: parsedQr,
           isAmountModified,
           originalAmount: isAmountModified ? autoCalculatedTotal : undefined,
           modificationReason: isAmountModified ? modificationReason : undefined,
@@ -773,7 +773,7 @@ export function PaymentModal({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting || !isSplitValid || parsedTotal <= 0 || (isAmountModified && !modificationReason)}
+              disabled={isSubmitting || !isSplitValid || parsedTotal < 0 || (isAmountModified && !modificationReason)}
               className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#058148] via-[#10b981] to-[#34d399] py-3 text-xs font-black text-white shadow-lg shadow-emerald-500/25 transition active:scale-[0.98] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {isSubmitting ? (

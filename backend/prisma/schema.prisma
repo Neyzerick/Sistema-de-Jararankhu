@@ -277,6 +277,7 @@ model CashShift {
   subtotalQr       Decimal?    @map("subtotal_qr") @db.Decimal(10, 2)
   totalQr          Decimal?    @map("total_qr") @db.Decimal(10, 2)
   totalSales       Decimal?    @map("total_sales") @db.Decimal(10, 2)
+  cashCarryover    Decimal?    @map("cash_carryover") @db.Decimal(10, 2)
   cashCountDetails Json?       @map("cash_count_details")
   status           ShiftStatus @default(ABIERTO)
   notes            String?

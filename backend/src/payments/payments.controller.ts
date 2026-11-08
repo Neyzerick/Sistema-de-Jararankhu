@@ -3,13 +3,17 @@ import {
   Get,
   Post,
   Body,
+  Patch,
+  Param,
   Query,
   UseGuards,
   DefaultValuePipe,
   ParseIntPipe,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { PaymentsService } from './payments.service.js';
 import { CreatePaymentDto } from './dto/create-payment.dto.js';
+import { UpdatePaymentMethodDto } from './dto/update-payment-method.dto.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
@@ -36,11 +40,23 @@ export class PaymentsController {
   }
 
   @Get('history')
-  @Roles('ADMINISTRADOR', 'CAJERO')
+  @Roles('ADMINISTRADOR')
   getPaymentsHistory(
     @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit?: number,
     @Query('offset', new DefaultValuePipe(0), ParseIntPipe) offset?: number,
+    @Query('date') date?: string,
+    @Query('shiftType') shiftType?: string,
   ) {
-    return this.paymentsService.getPaymentsHistory(limit, offset);
+    return this.paymentsService.getPaymentsHistory(limit, offset, { date, shiftType });
+  }
+
+  @Patch(':id/method')
+  @Roles('ADMINISTRADOR', 'CAJERO')
+  updatePaymentMethod(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdatePaymentMethodDto,
+    @CurrentUser('sub') currentUserId: string,
+  ) {
+    return this.paymentsService.updatePaymentMethod(id, dto.method, currentUserId);
   }
 }

@@ -13,6 +13,7 @@ import {
   Clock,
   Clock3,
   Coffee,
+  History,
   Lock,
   Moon,
   Plus,
@@ -94,6 +95,15 @@ export interface ShiftPaymentItem {
   details?: PaymentDetailItem[];
 }
 
+const createRegisterGroupForm = (overrides: Partial<CheckInForm> = {}): CheckInForm => ({
+  clientName: '',
+  startTime: '',
+  peopleCount: 1,
+  requestedHours: 1,
+  notes: '',
+  ...overrides,
+});
+
 interface CurrentShiftData {
   id: string;
   shiftType: 'MANANA' | 'TARDE';
@@ -129,9 +139,31 @@ interface CurrentShiftData {
   payments: ShiftPaymentItem[];
 }
 
+interface OpeningSuggestion {
+  cashCarryover: number;
+  closedAt: string | null;
+}
+
+interface ShiftHistoryItem {
+  id: string;
+  shiftType: 'MANANA' | 'TARDE';
+  status: 'ABIERTO' | 'CERRADO';
+  openedAt: string;
+  closedAt: string | null;
+  initialCash: number;
+  expectedCash: number | null;
+  actualCash: number | null;
+  difference: number | null;
+  cashCarryover: number;
+  totalQr: number | null;
+  openedBy?: { username: string } | null;
+  closedBy?: { username: string } | null;
+}
+
 export default function CashDashboardPage() {
-  const { user } = useAuth();
+  const { user, hasRole } = useAuth();
   const router = useRouter();
+  const isAdministrator = hasRole('ADMINISTRADOR');
 
   const [shift, setShift] = useState<CurrentShiftData | null>(null);
   const [pendingStays, setPendingStays] = useState<PendingStay[]>([]);
@@ -221,6 +253,10 @@ export default function CashDashboardPage() {
   // Buscador por hora e identificador de grupo
   const [searchQuery, setSearchQuery] = useState('');
   const [paymentSearchQuery, setPaymentSearchQuery] = useState('');
+  const [adminPayments, setAdminPayments] = useState<ShiftPaymentItem[]>([]);
+  const [adminPaymentDate, setAdminPaymentDate] = useState('');
+  const [adminPaymentShift, setAdminPaymentShift] = useState<'TODOS' | 'MANANA' | 'TARDE'>('TODOS');
+  const [isLoadingAdminPayments, setIsLoadingAdminPayments] = useState(false);
 
   // Filtrado de grupos pendientes por hora (identificador principal de sala)
   const filteredPendingStays = useMemo(() => {
@@ -270,7 +306,7 @@ export default function CashDashboardPage() {
   // Filtrado de cobros realizados por hora o número de recibo
   const filteredPayments = useMemo(() => {
     const q = paymentSearchQuery.trim().toLowerCase();
-    const payments = shift?.payments || [];
+    const payments = isAdministrator ? adminPayments : (shift?.payments || []);
     if (!q) return payments;
 
     return payments.filter((p) => {
@@ -282,7 +318,12 @@ export default function CashDashboardPage() {
       if (p.notes && p.notes.toLowerCase().includes(q)) return true;
       return false;
     });
-  }, [shift?.payments, paymentSearchQuery]);
+  }, [shift?.payments, adminPayments, isAdministrator, paymentSearchQuery]);
+
+  const displayedPayments = isAdministrator ? adminPayments : (shift?.payments || []);
+  const canCorrectPaymentMethod = (payment: ShiftPaymentItem) =>
+    (payment.method === 'EFECTIVO' || payment.method === 'QR') &&
+    !!shift?.payments.some((currentPayment) => currentPayment.id === payment.id);
 
   // Modales
   const [isMovementModalOpen, setIsMovementModalOpen] = useState(false);
@@ -294,17 +335,13 @@ export default function CashDashboardPage() {
 
   // Comprobante / recibo en pestaña de cobros
   const [receiptModalPayment, setReceiptModalPayment] = useState<ShiftPaymentItem | null>(null);
+  const [paymentMethodCorrection, setPaymentMethodCorrection] = useState<ShiftPaymentItem | null>(null);
+  const [isCorrectingPaymentMethod, setIsCorrectingPaymentMethod] = useState(false);
 
   // Registro de nuevo grupo directamente desde Caja
   const [isRegisterGroupOpen, setIsRegisterGroupOpen] = useState(false);
   const [isRegisteringGroup, setIsRegisteringGroup] = useState(false);
-  const [registerForm, setRegisterForm] = useState<CheckInForm>({
-    clientName: '',
-    startTime: '',
-    peopleCount: 2,
-    requestedHours: 1,
-    notes: '',
-  });
+  const [registerForm, setRegisterForm] = useState<CheckInForm>(createRegisterGroupForm);
 
   const [finalizingStayId, setFinalizingStayId] = useState<string | null>(null);
 
@@ -440,13 +477,7 @@ export default function CashDashboardPage() {
       });
 
       setIsRegisterGroupOpen(false);
-      setRegisterForm({
-        clientName: '',
-        startTime: '',
-        peopleCount: 2,
-        requestedHours: 1,
-        notes: '',
-      });
+      setRegisterForm(createRegisterGroupForm());
 
       // Redirigir directamente al pedido del grupo
       if (createdStay?.id) {
@@ -467,20 +498,29 @@ export default function CashDashboardPage() {
   const [openNotes, setOpenNotes] = useState('');
   const [isOpening, setIsOpening] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [openingSuggestion, setOpeningSuggestion] = useState<OpeningSuggestion | null>(null);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [shiftHistory, setShiftHistory] = useState<ShiftHistoryItem[]>([]);
+  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
       setIsLoading(true);
       setErrorMsg(null);
-      const [shiftData, pendingData, activeStays, activeScheme] = await Promise.all([
+      const [shiftData, pendingData, activeStays, activeScheme, suggestion] = await Promise.all([
         apiFetch<CurrentShiftData | null>('/cash/current'),
         apiFetch<PendingStay[]>('/payments/pending'),
         // El contador es complementario: una falla aislada no debe impedir
         // cargar el turno ni los cobros.
         apiFetch<unknown[]>('/stays/active').catch(() => []),
         apiFetch<PricingSchemeModel | null>('/settings/pricing/active').catch(() => null),
+        apiFetch<OpeningSuggestion>('/cash/opening-suggestion').catch(() => null),
       ]);
       setShift(shiftData);
+      setOpeningSuggestion(suggestion);
+      if (!shiftData && suggestion?.cashCarryover !== undefined) {
+        setInitialCashInput((previous) => previous === '100.00' ? suggestion.cashCarryover.toFixed(2) : previous);
+      }
       setActiveStayCount(activeStays.length);
       const validPending = (pendingData || []).filter((s) => {
         if (s.paymentStatus === 'PAGADO') return false;
@@ -502,9 +542,70 @@ export default function CashDashboardPage() {
     }
   }, []);
 
+  const handleOpenHistory = async () => {
+    try {
+      setIsLoadingHistory(true);
+      setIsHistoryOpen(true);
+      const data = await apiFetch<{ shifts: ShiftHistoryItem[] }>('/cash/history?limit=50');
+      setShiftHistory(data.shifts || []);
+    } catch (err) {
+      setErrorMsg(getErrorMessage(err, 'No se pudo cargar el histórico de cierres'));
+      setIsHistoryOpen(false);
+    } finally {
+      setIsLoadingHistory(false);
+    }
+  };
+
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (!isAdministrator || activeTab !== 'payments') return;
+
+    const loadAdminPayments = async () => {
+      try {
+        setIsLoadingAdminPayments(true);
+        const params = new URLSearchParams({ limit: '100' });
+        if (adminPaymentDate) params.set('date', adminPaymentDate);
+        if (adminPaymentShift !== 'TODOS') params.set('shiftType', adminPaymentShift);
+        const data = await apiFetch<{ payments: ShiftPaymentItem[] }>(`/payments/history?${params.toString()}`);
+        setAdminPayments(data.payments || []);
+      } catch (err) {
+        setErrorMsg(getErrorMessage(err, 'No se pudo cargar el historial de cobros'));
+        setAdminPayments([]);
+      } finally {
+        setIsLoadingAdminPayments(false);
+      }
+    };
+
+    loadAdminPayments();
+  }, [activeTab, adminPaymentDate, adminPaymentShift, isAdministrator]);
+
+  const handleCorrectPaymentMethod = async (method: 'EFECTIVO' | 'QR') => {
+    if (!paymentMethodCorrection) return;
+    try {
+      setIsCorrectingPaymentMethod(true);
+      setErrorMsg(null);
+      await apiFetch(`/payments/${paymentMethodCorrection.id}/method`, {
+        method: 'PATCH',
+        body: JSON.stringify({ method }),
+      });
+      setPaymentMethodCorrection(null);
+      await loadData();
+      if (isAdministrator) {
+        const params = new URLSearchParams({ limit: '100' });
+        if (adminPaymentDate) params.set('date', adminPaymentDate);
+        if (adminPaymentShift !== 'TODOS') params.set('shiftType', adminPaymentShift);
+        const data = await apiFetch<{ payments: ShiftPaymentItem[] }>(`/payments/history?${params.toString()}`);
+        setAdminPayments(data.payments || []);
+      }
+    } catch (err) {
+      setErrorMsg(getErrorMessage(err, 'No se pudo corregir el método de pago'));
+    } finally {
+      setIsCorrectingPaymentMethod(false);
+    }
+  };
 
   const handleOpenShift = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -622,19 +723,25 @@ export default function CashDashboardPage() {
             <button
               onClick={() => {
                 const nowTime = getStrict24HourTime();
-                setRegisterForm({
+                setRegisterForm(createRegisterGroupForm({
                   clientName: nowTime,
                   startTime: nowTime,
-                  peopleCount: 2,
-                  requestedHours: 1,
-                  notes: '',
-                });
+                }));
                 setIsRegisterGroupOpen(true);
               }}
               className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#0387C0] to-[#7c5cff] px-3.5 py-2 text-xs font-black text-white shadow-md transition hover:brightness-110 active:scale-95"
             >
               <Plus className="h-4 w-4" /> Registrar Grupo
             </button>
+            {hasRole('ADMINISTRADOR') && (
+              <button
+                type="button"
+                onClick={handleOpenHistory}
+                className="flex items-center gap-1.5 rounded-xl border border-[#fbbf24]/25 bg-[#fbbf24]/10 px-3.5 py-2 text-xs font-bold text-[#fcd34d] transition hover:bg-[#fbbf24]/20"
+              >
+                <History className="h-4 w-4" /> Historial de cierres
+              </button>
+            )}
             <button
               onClick={() => setIsMovementModalOpen(true)}
               className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#111a2e]/80 px-3.5 py-2 text-xs font-bold text-slate-300 transition hover:bg-white/5"
@@ -648,6 +755,15 @@ export default function CashDashboardPage() {
               <ClipboardList className="h-4 w-4" /> Arqueo y Cierre
             </button>
           </div>
+        )}
+        {!shift && hasRole('ADMINISTRADOR') && (
+          <button
+            type="button"
+            onClick={handleOpenHistory}
+            className="flex items-center gap-1.5 self-start rounded-xl border border-[#fbbf24]/25 bg-[#fbbf24]/10 px-3.5 py-2 text-xs font-bold text-[#fcd34d] transition hover:bg-[#fbbf24]/20 sm:self-auto"
+          >
+            <History className="h-4 w-4" /> Historial de cierres
+          </button>
         )}
       </div>
 
@@ -736,6 +852,11 @@ export default function CashDashboardPage() {
                 <p className="mt-1 text-[11px] text-slate-500">
                   Dinero físico para cambio con el que se inicia la caja.
                 </p>
+                {openingSuggestion && openingSuggestion.cashCarryover > 0 && (
+                  <p className="mt-1 text-[11px] font-semibold text-[#fcd34d]">
+                    Sugerido por el cierre anterior: Bs {openingSuggestion.cashCarryover.toFixed(2)} en sueltos.
+                  </p>
+                )}
               </div>
 
               {/* Notas */}
@@ -1233,7 +1354,7 @@ export default function CashDashboardPage() {
                                                   className="rounded px-1.5 py-0.5 text-[9px] font-bold bg-[#FDD263]/15 text-[#fcd34d] border border-[#FDD263]/30 font-sans"
                                                   title={p}
                                                 >
-                                                  {p.includes('24') ? '🎁 Cortesía Bs 24 (Snack o Bebida)' : '🎁 Cortesía Bs 15 (Snack o Bebida)'}
+                                                  {p.includes('24') ? '1er snack o bebida' : '2do snack o bebida'}
                                                 </span>
                                               ))}
                                             </div>
@@ -1337,6 +1458,12 @@ export default function CashDashboardPage() {
                             >
                               {m.type}
                             </span>
+                            <span className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase ${m.method === 'QR'
+                              ? 'border-[#818cf8]/30 bg-[#7c5cff]/15 text-[#a78bfa]'
+                              : 'border-[#34d399]/30 bg-[#34d399]/10 text-[#6ee7b7]'
+                              }`}>
+                              {m.method || 'EFECTIVO'}
+                            </span>
                             <span className="text-[11px] text-slate-500">
                               {formatStrict24h(m.createdAt)}
                             </span>
@@ -1412,28 +1539,67 @@ export default function CashDashboardPage() {
                 <div>
                   <h3 className="text-xs font-black uppercase tracking-wider text-white flex items-center gap-2">
                     <Receipt className="h-4 w-4 text-[#34d399]" />
-                    Historial y Desglose de Cobros del Turno
+                    {isAdministrator ? 'Historial y Desglose de Cobros' : 'Historial y Desglose de Cobros del Turno'}
                   </h3>
                   <p className="text-[11px] text-slate-400 mt-0.5">
-                    Registro detallado de grupos, integrantes liquidados, consumos y métodos de pago.
+                    {isAdministrator
+                      ? 'Consulta cobros por fecha y turno. El historial solo está disponible para Administración.'
+                      : 'Registro detallado de los cobros realizados durante tu turno actual.'}
                   </p>
                 </div>
 
-                {shift.payments.length > 0 && (
+                {displayedPayments.length > 0 && (
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="rounded-xl border border-white/10 bg-[#0b1220] px-3 py-1.5 text-xs font-bold text-slate-300">
-                      Total Cobrado: <strong className="text-[#34d399] font-mono">Bs {Number(shift.totalSales || 0).toFixed(2)}</strong>
+                      Total Cobrado: <strong className="text-[#34d399] font-mono">Bs {displayedPayments.reduce((sum, payment) => sum + Number(payment.amount), 0).toFixed(2)}</strong>
                     </span>
                     <span className="rounded-xl border border-[#7c5cff]/30 bg-[#7c5cff]/15 px-2.5 py-1.5 text-xs font-bold text-[#c4b5fd]">
-                      {shift.payments.length} {shift.payments.length === 1 ? 'cobro registrado' : 'cobros registrados'}
+                      {displayedPayments.length} {displayedPayments.length === 1 ? 'cobro registrado' : 'cobros registrados'}
                     </span>
                   </div>
                 )}
               </div>
 
-              {shift.payments.length === 0 ? (
+              {isAdministrator && (
+                <div className="flex flex-col gap-2 border-b border-white/8 bg-[#0b1220]/35 p-3 sm:flex-row sm:items-center sm:px-5">
+                  <label className="flex items-center gap-2 text-[11px] font-bold text-slate-400">
+                    Fecha
+                    <input
+                      type="date"
+                      value={adminPaymentDate}
+                      onChange={(e) => setAdminPaymentDate(e.target.value)}
+                      className="rounded-lg border border-white/10 bg-[#09101c] px-2 py-1.5 text-xs text-white outline-none focus:border-[#7c5cff]"
+                    />
+                  </label>
+                  <label className="flex items-center gap-2 text-[11px] font-bold text-slate-400">
+                    Turno
+                    <select
+                      value={adminPaymentShift}
+                      onChange={(e) => setAdminPaymentShift(e.target.value as 'TODOS' | 'MANANA' | 'TARDE')}
+                      className="rounded-lg border border-white/10 bg-[#09101c] px-2 py-1.5 text-xs text-white outline-none focus:border-[#7c5cff]"
+                    >
+                      <option value="TODOS">Todos</option>
+                      <option value="MANANA">Mañana</option>
+                      <option value="TARDE">Tarde</option>
+                    </select>
+                  </label>
+                  {(adminPaymentDate || adminPaymentShift !== 'TODOS') && (
+                    <button
+                      type="button"
+                      onClick={() => { setAdminPaymentDate(''); setAdminPaymentShift('TODOS'); }}
+                      className="self-start rounded-lg px-2 py-1.5 text-[11px] font-bold text-slate-400 transition hover:bg-white/5 hover:text-white sm:self-auto"
+                    >
+                      Limpiar filtros
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {isLoadingAdminPayments ? (
+                <div className="py-12 text-center text-xs text-slate-400">Cargando cobros…</div>
+              ) : displayedPayments.length === 0 ? (
                 <div className="py-12 text-center text-xs text-slate-500">
-                  Aún no se han registrado cobros en este turno.
+                  {isAdministrator ? 'No hay cobros para los filtros seleccionados.' : 'Aún no se han registrado cobros en este turno.'}
                 </div>
               ) : (
                 <>
@@ -1460,7 +1626,7 @@ export default function CashDashboardPage() {
                       )}
                     </div>
                     <span className="text-[11px] font-mono text-slate-400">
-                      Mostrando {filteredPayments.length} de {shift.payments.length} cobros
+                      Mostrando {filteredPayments.length} de {displayedPayments.length} cobros
                     </span>
                   </div>
 
@@ -1540,16 +1706,26 @@ export default function CashDashboardPage() {
                                 </div>
                               </div>
 
-                              {/* Botón Ticket */}
-                              <button
-                                type="button"
-                                onClick={() => setReceiptModalPayment(p)}
-                                className="w-full flex items-center justify-center gap-2 rounded-xl border border-[#34d399]/30 bg-[#34d399]/10 py-2.5 text-xs font-black text-[#6ee7b7] transition hover:bg-[#34d399]/20"
-                                title="Ver Comprobante / Ticket"
-                              >
-                                <Receipt className="h-4 w-4" />
-                                Ver Ticket / Comprobante
-                              </button>
+                              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setReceiptModalPayment(p)}
+                                  className="flex items-center justify-center gap-2 rounded-xl border border-[#34d399]/30 bg-[#34d399]/10 py-2.5 text-xs font-black text-[#6ee7b7] transition hover:bg-[#34d399]/20"
+                                  title="Ver Comprobante / Ticket"
+                                >
+                                  <Receipt className="h-4 w-4" />
+                                  Ver Ticket / Comprobante
+                                </button>
+                                {canCorrectPaymentMethod(p) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPaymentMethodCorrection(p)}
+                                    className="flex items-center justify-center gap-2 rounded-xl border border-[#38bdf8]/30 bg-[#38bdf8]/10 py-2.5 text-xs font-black text-[#7dd3fc] transition hover:bg-[#38bdf8]/20"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" /> Corregir medio
+                                  </button>
+                                )}
+                              </div>
                             </div>
                           );
                         })}
@@ -1653,17 +1829,29 @@ export default function CashDashboardPage() {
                                     )}
                                   </td>
 
-                                  {/* Acciones — solo botón Ticket */}
+                                  {/* Acciones */}
                                   <td className="px-4 py-3.5 text-center">
-                                    <button
-                                      type="button"
-                                      onClick={() => setReceiptModalPayment(p)}
-                                      className="flex items-center justify-center gap-1.5 rounded-xl border border-[#34d399]/30 bg-[#34d399]/10 px-3 py-1.5 text-[11px] font-black text-[#6ee7b7] transition hover:bg-[#34d399]/20"
-                                      title="Ver Comprobante / Ticket"
-                                    >
-                                      <Receipt className="h-3.5 w-3.5" />
-                                      Ticket
-                                    </button>
+                                    <div className="flex justify-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => setReceiptModalPayment(p)}
+                                        className="flex items-center justify-center gap-1.5 rounded-xl border border-[#34d399]/30 bg-[#34d399]/10 px-3 py-1.5 text-[11px] font-black text-[#6ee7b7] transition hover:bg-[#34d399]/20"
+                                        title="Ver Comprobante / Ticket"
+                                      >
+                                        <Receipt className="h-3.5 w-3.5" /> Ticket
+                                      </button>
+                                      {canCorrectPaymentMethod(p) && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setPaymentMethodCorrection(p)}
+                                          className="rounded-xl border border-[#38bdf8]/30 bg-[#38bdf8]/10 p-1.5 text-[#7dd3fc] transition hover:bg-[#38bdf8]/20"
+                                          title="Corregir método de pago"
+                                          aria-label="Corregir método de pago"
+                                        >
+                                          <Pencil className="h-3.5 w-3.5" />
+                                        </button>
+                                      )}
+                                    </div>
                                   </td>
                                 </tr>
                               );
@@ -1703,6 +1891,65 @@ export default function CashDashboardPage() {
         />
       )}
 
+      {isHistoryOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b1220]/80 p-4 backdrop-blur-sm">
+          <div className="flex max-h-[85vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#121a2e] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/10 bg-[#0b1220] px-5 py-4">
+              <div>
+                <h2 className="flex items-center gap-2 text-base font-black text-white">
+                  <History className="h-5 w-5 text-[#fcd34d]" /> Histórico de cierres
+                </h2>
+                <p className="mt-0.5 text-[11px] text-slate-400">Solo visible para Administración.</p>
+              </div>
+              <button type="button" onClick={() => setIsHistoryOpen(false)} className="rounded-lg p-2 text-slate-400 transition hover:bg-white/10 hover:text-white" aria-label="Cerrar histórico">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="overflow-auto">
+              {isLoadingHistory ? (
+                <p className="p-10 text-center text-sm text-slate-400">Cargando cierres…</p>
+              ) : shiftHistory.length === 0 ? (
+                <p className="p-10 text-center text-sm text-slate-400">Aún no hay turnos cerrados registrados.</p>
+              ) : (
+                <table className="min-w-[780px] w-full text-left text-xs">
+                  <thead className="sticky top-0 bg-[#0b1220] text-[10px] font-black uppercase tracking-wider text-slate-400">
+                    <tr>
+                      <th className="px-4 py-3">Fecha y turno</th>
+                      <th className="px-4 py-3">Horarios</th>
+                      <th className="px-4 py-3 text-right">Apertura</th>
+                      <th className="px-4 py-3 text-right">Cierre físico</th>
+                      <th className="px-4 py-3 text-right">Sueltos siguiente turno</th>
+                      <th className="px-4 py-3 text-right">Diferencia</th>
+                      <th className="px-4 py-3">Responsables</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/6">
+                    {shiftHistory.filter((item) => item.status === 'CERRADO').map((item) => (
+                      <tr key={item.id} className="hover:bg-white/4">
+                        <td className="px-4 py-3 font-bold text-white">
+                          {new Date(item.openedAt).toLocaleDateString('es-BO')} · {item.shiftType === 'MANANA' ? 'Mañana' : 'Tarde'}
+                        </td>
+                        <td className="px-4 py-3 text-slate-400">
+                          {formatStrict24h(item.openedAt)} — {item.closedAt ? formatStrict24h(item.closedAt) : '—'}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-slate-200">Bs {item.initialCash.toFixed(2)}</td>
+                        <td className="px-4 py-3 text-right font-mono font-bold text-white">Bs {(item.actualCash || 0).toFixed(2)}</td>
+                        <td className="px-4 py-3 text-right font-mono text-[#fcd34d]">Bs {item.cashCarryover.toFixed(2)}</td>
+                        <td className={`px-4 py-3 text-right font-mono font-bold ${(item.difference || 0) === 0 ? 'text-emerald-300' : (item.difference || 0) > 0 ? 'text-sky-300' : 'text-rose-300'}`}>
+                          {(item.difference || 0) > 0 ? '+' : ''}Bs {(item.difference || 0).toFixed(2)}
+                        </td>
+                        <td className="px-4 py-3 text-slate-400">@{item.openedBy?.username || '—'} → @{item.closedBy?.username || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {selectedStayToPay && (
         <PaymentModal
           stay={selectedStayToPay}
@@ -1737,6 +1984,51 @@ export default function CashDashboardPage() {
           onClose={() => setIsRegisterGroupOpen(false)}
           onSubmit={handleCreateGroupFromCash}
         />
+      )}
+
+      {paymentMethodCorrection && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b1220]/80 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#121a2e] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+              <div>
+                <h2 className="text-sm font-black text-white">Corregir medio de pago</h2>
+                <p className="mt-0.5 text-[11px] text-slate-400">
+                  Bs {Number(paymentMethodCorrection.amount).toFixed(2)} · solo durante el turno abierto
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isCorrectingPaymentMethod}
+                onClick={() => setPaymentMethodCorrection(null)}
+                className="rounded-lg p-2 text-slate-400 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
+                aria-label="Cerrar"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-3 p-5">
+              <p className="text-xs text-slate-300">
+                Selecciona el medio correcto. No se modifica el monto ni los conceptos cobrados; el cambio queda registrado en auditoría.
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                {(['EFECTIVO', 'QR'] as const).map((method) => (
+                  <button
+                    key={method}
+                    type="button"
+                    disabled={isCorrectingPaymentMethod || paymentMethodCorrection.method === method}
+                    onClick={() => handleCorrectPaymentMethod(method)}
+                    className={`rounded-xl border px-3 py-3 text-xs font-black transition disabled:cursor-not-allowed disabled:opacity-45 ${method === 'QR'
+                      ? 'border-[#818cf8]/35 bg-[#7c5cff]/15 text-[#c4b5fd] hover:bg-[#7c5cff]/25'
+                      : 'border-[#34d399]/35 bg-[#34d399]/10 text-[#6ee7b7] hover:bg-[#34d399]/20'
+                      }`}
+                  >
+                    {isCorrectingPaymentMethod ? 'Guardando…' : method === 'QR' ? 'Cambiar a QR' : 'Cambiar a efectivo'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* ── Modal de Comprobante / Ticket de Cobro ── */}

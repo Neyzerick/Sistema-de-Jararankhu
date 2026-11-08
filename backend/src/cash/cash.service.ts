@@ -202,6 +202,19 @@ export class CashService {
     };
   }
 
+  async getOpeningSuggestion() {
+    const lastClosedShift = await this.prisma.cashShift.findFirst({
+      where: { status: 'CERRADO' },
+      orderBy: { closedAt: 'desc' },
+      select: { cashCarryover: true, closedAt: true },
+    });
+
+    return {
+      cashCarryover: Number(lastClosedShift?.cashCarryover || 0),
+      closedAt: lastClosedShift?.closedAt || null,
+    };
+  }
+
   async openShift(dto: OpenShiftDto, userId: string) {
     this.assertCurrencyAmount(dto.initialCash, 'El fondo inicial');
     const activeShift = await this.prisma.cashShift.findFirst({
@@ -299,6 +312,11 @@ export class CashService {
 
     const initialCash = Number(shift.initialCash);
     this.validateCashCount(dto.actualCash, dto.cashCountDetails);
+    const cashCarryover = Number((dto.cashCarryover || 0).toFixed(2));
+    this.assertCurrencyAmount(cashCarryover, 'El fondo para siguiente turno');
+    if (cashCarryover > dto.actualCash) {
+      throw new BadRequestException('El fondo para siguiente turno no puede ser mayor al efectivo físico contado');
+    }
     const balances = this.calculateBalances(initialCash, shift.payments, shift.movements);
     const actualCash = Number(dto.actualCash.toFixed(2));
     const difference = Number((actualCash - balances.expectedCash).toFixed(2));
@@ -325,6 +343,7 @@ export class CashService {
         subtotalQr: balances.totalQrSales,
         totalQr: balances.qrBalance,
         totalSales: balances.totalSales,
+        cashCarryover,
         cashCountDetails: dto.cashCountDetails ? (dto.cashCountDetails as any) : undefined,
         notes: updatedNotes,
 
@@ -365,6 +384,7 @@ export class CashService {
         totalQrIn: balances.totalQrIn,
         totalQrOut: balances.totalQrOut,
         qrBalance: balances.qrBalance,
+        cashCarryover,
         cashCountDetails: dto.cashCountDetails || null,
       },
     });
@@ -379,6 +399,7 @@ export class CashService {
       subtotalQr: closedShift.subtotalQr ? Number(closedShift.subtotalQr) : null,
       totalQr: closedShift.totalQr ? Number(closedShift.totalQr) : null,
       totalSales: closedShift.totalSales ? Number(closedShift.totalSales) : null,
+      cashCarryover: closedShift.cashCarryover ? Number(closedShift.cashCarryover) : 0,
     };
   }
 
@@ -501,6 +522,7 @@ export class CashService {
         difference: s.difference ? Number(s.difference) : null,
         totalQr: s.totalQr ? Number(s.totalQr) : null,
         totalSales: s.totalSales ? Number(s.totalSales) : null,
+        cashCarryover: s.cashCarryover ? Number(s.cashCarryover) : 0,
       })),
     };
   }

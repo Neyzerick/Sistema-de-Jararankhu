@@ -48,7 +48,11 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
       payment: {
         findFirst: vi.fn().mockResolvedValue({ paymentNumber: 5 }),
         create: vi.fn(),
+        findUnique: vi.fn(),
         findUniqueOrThrow: vi.fn(),
+        update: vi.fn(),
+        findMany: vi.fn(),
+        count: vi.fn(),
       },
       paymentDetail: {
         create: vi.fn(),
@@ -337,5 +341,71 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
         }),
       }),
     );
+  });
+
+  it('corrige de efectivo a QR solo en un turno abierto y deja rastro de auditoría', async () => {
+    mockPrisma.payment.findUnique.mockResolvedValue({
+      id: 'payment-open',
+      method: 'EFECTIVO',
+      amount: 18,
+      status: 'COMPLETADO',
+      cashShiftId: 'shift-1',
+      cashShift: { id: 'shift-1', status: 'ABIERTO' },
+    });
+    mockPrisma.payment.update.mockResolvedValue({
+      id: 'payment-open',
+      method: 'QR',
+      amount: 18,
+      amountCash: null,
+      amountQr: 18,
+      amountReceived: null,
+      change: null,
+    });
+
+    const updated = await paymentsService.updatePaymentMethod('payment-open', 'QR', 'cashier-1');
+
+    expect(mockPrisma.payment.update).toHaveBeenCalledWith({
+      where: { id: 'payment-open' },
+      data: expect.objectContaining({ method: 'QR', amountCash: null, amountQr: 18 }),
+    });
+    expect(mockAudit.log).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'PAYMENT_METHOD_CORRECTED',
+      userId: 'cashier-1',
+      details: expect.objectContaining({ previousMethod: 'EFECTIVO', correctedMethod: 'QR' }),
+    }));
+    expect(updated).toMatchObject({ method: 'QR', amount: 18, amountQr: 18, amountCash: null });
+  });
+
+  it('rechaza corregir un cobro perteneciente a un turno cerrado', async () => {
+    mockPrisma.payment.findUnique.mockResolvedValue({
+      id: 'payment-closed',
+      method: 'EFECTIVO',
+      amount: 18,
+      status: 'COMPLETADO',
+      cashShift: { id: 'shift-closed', status: 'CERRADO' },
+    });
+
+    await expect(
+      paymentsService.updatePaymentMethod('payment-closed', 'QR', 'cashier-1'),
+    ).rejects.toThrow('turno de caja esté abierto');
+    expect(mockPrisma.payment.update).not.toHaveBeenCalled();
+  });
+
+  it('filtra el historial por fecha boliviana y turno', async () => {
+    mockPrisma.payment.findMany.mockResolvedValue([]);
+    mockPrisma.payment.count.mockResolvedValue(0);
+
+    await paymentsService.getPaymentsHistory(50, 0, { date: '2026-11-08', shiftType: 'MANANA' });
+
+    expect(mockPrisma.payment.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        createdAt: {
+          gte: new Date('2026-11-08T00:00:00.000-04:00'),
+          lt: new Date('2026-11-09T00:00:00.000-04:00'),
+        },
+        cashShift: { is: { shiftType: 'MANANA' } },
+      }),
+    }));
+    expect(mockPrisma.payment.count).toHaveBeenCalledWith(expect.objectContaining({ where: expect.any(Object) }));
   });
 });

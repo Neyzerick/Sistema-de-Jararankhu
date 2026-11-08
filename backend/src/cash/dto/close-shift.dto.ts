@@ -15,6 +15,12 @@ export class CloseShiftDto {
   actualCash: number;
 
   @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 }, { message: 'El fondo para siguiente turno debe tener como máximo dos decimales' })
+  @Min(0, { message: 'El fondo para siguiente turno no puede ser negativo' })
+  @Max(1000000, { message: 'El fondo para siguiente turno excede el máximo permitido' })
+  cashCarryover?: number;
+
+  @IsOptional()
   @IsObject({ message: 'El desglose de efectivo debe ser un objeto válido' })
   cashCountDetails?: Record<string, number>;
 

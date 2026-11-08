@@ -56,6 +56,7 @@ export function CashCountModal({
   });
 
   const [notes, setNotes] = useState('');
+  const [cashCarryoverInput, setCashCarryoverInput] = useState('0.00');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -78,6 +79,12 @@ export function CashCountModal({
     () => Number((shift.totalQrSales + shift.totalQrIn - shift.totalQrOut).toFixed(2)),
     [shift.totalQrSales, shift.totalQrIn, shift.totalQrOut],
   );
+
+  const cashCarryover = useMemo(() => {
+    const parsed = Number(cashCarryoverInput);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }, [cashCarryoverInput]);
+  const cashToWithdraw = Number((physicalCashTotal - cashCarryover).toFixed(2));
 
   if (!isOpen) return null;
 
@@ -106,6 +113,11 @@ export function CashCountModal({
       return;
     }
 
+    if (!Number.isFinite(cashCarryover) || cashCarryover < 0 || cashCarryover > physicalCashTotal) {
+      setError('El fondo para siguiente turno debe estar entre Bs 0.00 y el efectivo físico contado.');
+      return;
+    }
+
     try {
       setIsSubmitting(true);
       await apiFetch(`/cash/${shift.id}/close`, {
@@ -113,6 +125,7 @@ export function CashCountModal({
         body: JSON.stringify({
           actualCash: physicalCashTotal,
           cashCountDetails: counts,
+          cashCarryover,
           notes: notes.trim() || undefined,
         }),
       });
@@ -356,6 +369,31 @@ export function CashCountModal({
                       ? `Hay Bs ${difference.toFixed(2)} de más respecto a lo registrado en sistema. Registra el motivo en observaciones.`
                       : `Faltan Bs ${Math.abs(difference).toFixed(2)} para completar el saldo esperado. Por favor justifica el faltante en observaciones.`}
                 </p>
+              </div>
+
+              <div className="rounded-xl border border-[#fbbf24]/30 bg-[#fbbf24]/10 p-4 text-xs">
+                <label className="mb-1.5 block font-black uppercase tracking-wide text-[#fcd34d]">
+                  Fondo para siguiente turno (sueltos)
+                </label>
+                <p className="mb-2 text-[11px] leading-relaxed text-slate-400">
+                  Efectivo físico que permanece en caja para cambio. No es un egreso y no altera el cuadre.
+                </p>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-slate-500">Bs</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max={physicalCashTotal}
+                    step="0.01"
+                    value={cashCarryoverInput}
+                    onChange={(event) => setCashCarryoverInput(event.target.value)}
+                    className="w-full rounded-lg border border-[#fbbf24]/25 bg-[#0b1220] py-2 pl-9 pr-3 text-sm font-black text-white outline-none focus:border-[#fbbf24]"
+                  />
+                </div>
+                <div className="mt-2 flex justify-between font-bold text-slate-300">
+                  <span>Efectivo a retirar / entregar:</span>
+                  <span className="text-white">Bs {Math.max(0, cashToWithdraw).toFixed(2)}</span>
+                </div>
               </div>
 
               {/* Observaciones */}

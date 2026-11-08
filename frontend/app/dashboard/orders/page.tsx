@@ -260,7 +260,7 @@ export default function OrdersPage() {
       const newlyReady = [...nowReadyIds].filter((id) => !prevReady.has(id));
       if (newlyReady.length > 0) {
         // Sonido de notificación
-        try { new Audio('/sounds/notification.mp3').play().catch(() => {}); } catch {}
+        try { new Audio('/sounds/notification.mp3').play().catch(() => { }); } catch { }
         // Encontrar el grupo de ese pedido para el alerta
         const alertGroup = groupsData.find((g) =>
           (g.orders || []).some((o) => newlyReady.includes(o.id)),
@@ -998,11 +998,10 @@ export default function OrdersPage() {
                                       type="button"
                                       onClick={() => handleAddItem(item, true)}
                                       disabled={isAdding || (!!selectedGroup && complimentaryLeft === 0)}
-                                      className={`flex w-full items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-bold transition active:scale-95 disabled:cursor-not-allowed ${
-                                        selectedGroup && complimentaryLeft === 0
-                                          ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400 opacity-60'
-                                          : 'border-[#C659A2]/30 bg-[#C659A2]/20 text-[#e87fd0] hover:bg-[#C659A2]/35'
-                                      }`}
+                                      className={`flex w-full items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-bold transition active:scale-95 disabled:cursor-not-allowed ${selectedGroup && complimentaryLeft === 0
+                                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400 opacity-60'
+                                        : 'border-[#C659A2]/30 bg-[#C659A2]/20 text-[#e87fd0] hover:bg-[#C659A2]/35'
+                                        }`}
                                       title={
                                         !selectedGroup
                                           ? 'Selecciona un grupo primero'
@@ -1374,29 +1373,27 @@ export default function OrdersPage() {
                         return (
                           <div
                             key={batch.id}
-                            className={`rounded-xl border p-3 space-y-2 ${
-                              isFullyReady
-                                ? 'border-emerald-500/40 bg-emerald-500/8'
-                                : isPartiallyReady
-                                  ? 'border-amber-500/35 bg-amber-500/5'
-                                  : 'border-sky-500/25 bg-sky-500/5'
-                            }`}
+                            className={`rounded-xl border p-3 space-y-2 ${isFullyReady
+                              ? 'border-emerald-500/40 bg-emerald-500/8'
+                              : isPartiallyReady
+                                ? 'border-amber-500/35 bg-amber-500/5'
+                                : 'border-sky-500/25 bg-sky-500/5'
+                              }`}
                           >
                             {/* Header del pedido */}
                             <div className="flex items-center justify-between gap-2">
                               <div className="flex items-center gap-2">
-                                <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
-                                  isFullyReady
-                                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                                    : isPartiallyReady
-                                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                                      : 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
-                                }`}>
+                                <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${isFullyReady
+                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                  : isPartiallyReady
+                                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                    : 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
+                                  }`}>
                                   Pedido #{batch.batchNumber}
                                 </span>
                                 <div className="text-[10px] font-bold">
                                   {isFullyReady ? (
-                                  <span className="text-emerald-300 flex items-center gap-1">
+                                    <span className="text-emerald-300 flex items-center gap-1">
                                       <CheckCircle2 className="h-3 w-3" /> ¡Todo preparado ({batchTotals.readyToDeliver})!
                                     </span>
                                   ) : isPartiallyReady ? (
@@ -1890,13 +1887,12 @@ function BatchItemRow({
 
   return (
     <div
-      className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs transition ${
-        isReady
-          ? 'bg-emerald-500/15 border-emerald-500/35 text-white shadow-sm ring-1 ring-emerald-500/30'
-          : isDelivered
-            ? 'bg-white/2 border-white/5 text-slate-500 opacity-60'
-            : 'bg-sky-500/10 border-sky-500/20 text-slate-200'
-      }`}
+      className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs transition ${isReady
+        ? 'bg-emerald-500/15 border-emerald-500/35 text-white shadow-sm ring-1 ring-emerald-500/30'
+        : isDelivered
+          ? 'bg-white/2 border-white/5 text-slate-500 opacity-60'
+          : 'bg-sky-500/10 border-sky-500/20 text-slate-200'
+        }`}
     >
       <div className="min-w-0 flex-1 flex items-center gap-1.5">
         <span className={`font-bold truncate ${isReady ? 'text-emerald-200 font-black' : isCooking ? 'text-sky-200' : ''}`}>
@@ -1909,15 +1905,6 @@ function BatchItemRow({
         {item.notes && <span className="text-[10px] italic text-yellow-300 truncate">· {item.notes}</span>}
       </div>
 
-      <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[9px] font-bold">
-        {fulfillment.requestedRegular > 0 && (
-          <span className="text-slate-400">Normal: {item.preparedRegularQuantity - item.deliveredRegularQuantity} listo(s) · {item.deliveredRegularQuantity} entregado(s) / {fulfillment.requestedRegular}</span>
-        )}
-        {item.upsizeQuantity > 0 && (
-          <span className="text-[#fcd34d]">Agrandado: {item.preparedUpsizeQuantity - item.deliveredUpsizeQuantity} listo(s) · {item.deliveredUpsizeQuantity} entregado(s) / {item.upsizeQuantity}</span>
-        )}
-      </div>
-
       <div className="shrink-0 flex items-center gap-1.5">
         {item.isComplimentary && (
           <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-pink-500/20 text-pink-300">
@@ -1925,15 +1912,14 @@ function BatchItemRow({
           </span>
         )}
         <span
-          className={`text-[9px] font-black px-1.5 py-0.5 rounded-full ${
-            isReady
-              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35'
-              : isPartiallyDelivered
-                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/35'
+          className={`text-[9px] font-black px-1.5 py-0.5 rounded-full ${isReady
+            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35'
+            : isPartiallyDelivered
+              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/35'
               : isCooking
                 ? 'bg-sky-500/20 text-sky-300 border border-sky-500/35'
                 : badge.cls
-          }`}
+            }`}
         >
           {isDelivered
             ? '✓ Entregado'

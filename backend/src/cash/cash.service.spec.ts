@@ -89,4 +89,16 @@ describe('CashService - ingresos, egresos y arqueo', () => {
 
     expect(prisma.cashShift.update).not.toHaveBeenCalled();
   });
+
+  it('rechaza dejar para el siguiente turno más efectivo del que fue contado', async () => {
+    const { service, prisma } = makeService();
+
+    await expect(service.closeShift('shift-1', {
+      actualCash: 100,
+      cashCountDetails: { 100: 1 },
+      cashCarryover: 101,
+    }, 'user-1')).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(prisma.cashShift.update).not.toHaveBeenCalled();
+  });
 });

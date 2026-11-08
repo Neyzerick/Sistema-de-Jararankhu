@@ -46,7 +46,7 @@ export class CreatePaymentDto {
   method: PaymentMethodEnum;
 
   @IsNumber()
-  @Min(0.01, { message: 'El monto a pagar debe ser mayor a 0' })
+  @Min(0, { message: 'El monto a pagar no puede ser negativo' })
   @Max(MAX_AMOUNT, { message: 'El monto a pagar excede el máximo permitido' })
   amount: number;
 
