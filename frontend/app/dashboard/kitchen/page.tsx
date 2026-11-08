@@ -8,14 +8,14 @@ import {
   ChevronUp,
   Clock3,
   Coffee,
+  Minus,
   Package,
+  Plus,
   RefreshCw,
   Sparkles,
   Users,
   Volume2,
   VolumeX,
-  CheckSquare,
-  Square,
   Utensils,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
@@ -38,7 +38,11 @@ interface OrderItemData {
   orderId: string;
   menuItemId: number;
   quantity: number;
-  variant?: string;
+  upsizeQuantity: number;
+  preparedRegularQuantity: number;
+  preparedUpsizeQuantity: number;
+  deliveredRegularQuantity: number;
+  deliveredUpsizeQuantity: number;
   notes?: string;
   isComplimentary: boolean; // fuente de verdad: cortesía vs adicional
   status: 'PENDIENTE' | 'EN_PREPARACION' | 'LISTO' | 'ENTREGADO' | 'CANCELADO';
@@ -121,8 +125,12 @@ export default function KitchenDashboardPage() {
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [currentTime, setCurrentTime] = useState<number>(0);
 
-  // Set de IDs de ítems seleccionados (global, las UUIDs son únicas)
-  const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set());
+  // Borradores locales: Cocina ajusta las cantidades y las confirma de forma
+  // explícita; hasta entonces no cambia el pedido en servidor.
+  const [preparationDrafts, setPreparationDrafts] = useState<Record<string, {
+    regular: number;
+    upsize: number;
+  }>>({});
 
   // IDs de órdenes que están siendo procesadas (confirmar)
   const [confirmingOrderId, setConfirmingOrderId] = useState<string | null>(null);
@@ -162,17 +170,20 @@ export default function KitchenDashboardPage() {
     try {
       if (!silent) setIsRefreshing(true);
       const data = await apiFetch<KitchenOrder[]>('/orders/kitchen');
-      setOrders(data);
+      // Defensa adicional de interfaz: Cocina solo puede mostrar pedidos que
+      // tengan una fecha real de envío, aunque una respuesta vieja llegue aquí.
+      const sentOrders = data.filter((order) => Boolean(order.sentAt));
+      setOrders(sentOrders);
 
       // Notificación de sonido si llegaron nuevos pedidos
-      if (silent && data.length > prevOrderCountRef.current && soundEnabled) {
+      if (silent && sentOrders.length > prevOrderCountRef.current && soundEnabled) {
         try {
           const audio = new Audio('/sounds/notification.mp3');
           audio.volume = 0.6;
           audio.play().catch(() => {});
         } catch {}
       }
-      prevOrderCountRef.current = data.length;
+      prevOrderCountRef.current = sentOrders.length;
     } catch (err) {
       if (!silent) setFeedback({ type: 'error', message: getErrorMessage(err, 'Error al cargar pedidos') });
     } finally {
@@ -199,63 +210,52 @@ export default function KitchenDashboardPage() {
     }
   }, [feedback]);
 
-  // ─── SELECCIÓN ─────────────────────────────────────────────────────────────
+  // ─── PREPARACIÓN PARCIAL ───────────────────────────────────────────────────
 
-  const toggleItem = (itemId: string) => {
-    setSelectedItemIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(itemId)) next.delete(itemId);
-      else next.add(itemId);
-      return next;
-    });
+  const getPreparationDraft = (item: OrderItemData) =>
+    preparationDrafts[item.id] ?? {
+      regular: item.preparedRegularQuantity,
+      upsize: item.preparedUpsizeQuantity,
+    };
+
+  const updatePreparationDraft = (item: OrderItemData, field: 'regular' | 'upsize', value: number) => {
+    const requested = field === 'regular'
+      ? item.quantity - item.upsizeQuantity
+      : item.upsizeQuantity;
+    const delivered = field === 'regular'
+      ? item.deliveredRegularQuantity
+      : item.deliveredUpsizeQuantity;
+    setPreparationDrafts((previous) => ({
+      ...previous,
+      [item.id]: {
+        ...getPreparationDraft(item),
+        [field]: Math.max(delivered, Math.min(requested, value)),
+      },
+    }));
   };
 
-  const selectAllOfType = (order: KitchenOrder, type: 'cortesia' | 'adicional') => {
-    const targets = order.items.filter((i) => {
-      const match = type === 'cortesia' ? i.isComplimentary : !i.isComplimentary;
-      return match && i.status !== 'LISTO' && i.status !== 'ENTREGADO' && i.status !== 'CANCELADO';
-    });
-    setSelectedItemIds((prev) => {
-      const next = new Set(prev);
-      targets.forEach((i) => next.add(i.id));
-      return next;
-    });
-  };
-
-  const deselectAll = (order: KitchenOrder) => {
-    setSelectedItemIds((prev) => {
-      const next = new Set(prev);
-      order.items.forEach((i) => next.delete(i.id));
-      return next;
-    });
-  };
-
-  // IDs seleccionados que pertenecen a una orden específica
-  const getOrderSelectedIds = (order: KitchenOrder): string[] =>
-    order.items.filter((i) => selectedItemIds.has(i.id)).map((i) => i.id);
-
-  // ─── CONFIRMAR PREPARADOS ──────────────────────────────────────────────────
-
-  const handleConfirmBatchReady = async (order: KitchenOrder) => {
-    const ids = getOrderSelectedIds(order);
-    if (ids.length === 0) return;
-
-    setConfirmingOrderId(order.id);
+  const handleConfirmPrepared = async (order: KitchenOrder, item: OrderItemData) => {
+    const draft = getPreparationDraft(item);
+    setConfirmingOrderId(item.id);
     try {
-      await apiFetch(`/orders/${order.id}/items/batch-ready`, {
+      await apiFetch(`/orders/${order.id}/items/${item.id}/fulfillment`, {
         method: 'PATCH',
-        body: JSON.stringify({ itemIds: ids }),
+        body: JSON.stringify({
+          preparedRegularQuantity: draft.regular,
+          preparedUpsizeQuantity: draft.upsize,
+          deliveredRegularQuantity: item.deliveredRegularQuantity,
+          deliveredUpsizeQuantity: item.deliveredUpsizeQuantity,
+        }),
       });
-      // Limpiar selección de esta orden
-      setSelectedItemIds((prev) => {
-        const next = new Set(prev);
-        ids.forEach((id) => next.delete(id));
+      setPreparationDrafts((previous) => {
+        const next = { ...previous };
+        delete next[item.id];
         return next;
       });
-      setFeedback({ type: 'success', message: `✓ ${ids.length} ítem(s) marcado(s) como preparado(s)` });
+      setFeedback({ type: 'success', message: `✓ Preparación confirmada: ${item.menuItem.name}` });
       await loadOrders(true);
     } catch (err) {
-      setFeedback({ type: 'error', message: getErrorMessage(err, 'Error al confirmar preparados') });
+      setFeedback({ type: 'error', message: getErrorMessage(err, 'Error al confirmar la preparación') });
     } finally {
       setConfirmingOrderId(null);
     }
@@ -560,20 +560,19 @@ export default function KitchenDashboardPage() {
                     .map((order) => {
                       const cortesias = order.items.filter((i) => i.isComplimentary);
                       const adicionales = order.items.filter((i) => !i.isComplimentary);
-                      const orderSelectedIds = getOrderSelectedIds(order);
                       const isConfirming = confirmingOrderId === order.id;
                       const elapsedColor = getElapsedColor(order.sentAt, currentTime);
-                      const pendingCortesias = cortesias.filter(
-                        (i) => !['LISTO', 'ENTREGADO', 'CANCELADO'].includes(i.status),
+                      const preparedUnitCount = order.items.reduce(
+                        (sum, item) => sum + item.preparedRegularQuantity + item.preparedUpsizeQuantity,
+                        0,
                       );
-                      const pendingAdicionales = adicionales.filter(
-                        (i) => !['LISTO', 'ENTREGADO', 'CANCELADO'].includes(i.status),
-                      );
-                      const readyItemCount = order.items.filter((i) => i.status === 'LISTO').length;
-                      const totalBatchItems = order.items.length;
+                      const totalBatchUnits = order.items.reduce((sum, item) => sum + item.quantity, 0);
                       const isBatchAllReady =
                         order.status === 'LISTO' ||
-                        (pendingCortesias.length === 0 && pendingAdicionales.length === 0);
+                        order.items.every((item) =>
+                          item.preparedRegularQuantity === item.quantity - item.upsizeQuantity &&
+                          item.preparedUpsizeQuantity === item.upsizeQuantity,
+                        );
 
                       return (
                         <div
@@ -595,10 +594,10 @@ export default function KitchenDashboardPage() {
                                 Listo
                               </span>
                             </div>
-                          ) : readyItemCount > 0 ? (
+                          ) : preparedUnitCount > 0 ? (
                             <div className="flex items-center justify-between bg-sky-500/10 border-b border-sky-500/20 px-3.5 py-1.5 text-[11px] font-bold text-sky-300">
-                              <span>{readyItemCount}/{totalBatchItems} preparados</span>
-                              <span className="text-[10px] text-slate-400">({totalBatchItems - readyItemCount} por preparar)</span>
+                              <span>{preparedUnitCount}/{totalBatchUnits} unidades preparadas</span>
+                              <span className="text-[10px] text-slate-400">({totalBatchUnits - preparedUnitCount} por preparar)</span>
                             </div>
                           ) : null}
 
@@ -654,31 +653,19 @@ export default function KitchenDashboardPage() {
                                       {cortesias.length}
                                     </span>
                                   </div>
-                                  {pendingCortesias.length > 0 && (
-                                    <button
-                                      type="button"
-                                      onClick={() => selectAllOfType(order, 'cortesia')}
-                                      className="flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-semibold text-pink-400 hover:bg-pink-500/10 transition"
-                                    >
-                                      <CheckSquare className="h-3 w-3" /> Sel. cortesías
-                                    </button>
-                                  )}
                                 </div>
 
-                                {cortesias.map((item) => {
-                                  const isDone = ['LISTO', 'ENTREGADO', 'CANCELADO'].includes(item.status);
-                                  const isSelected = selectedItemIds.has(item.id);
-                                  return (
-                                    <ItemRow
-                                      key={item.id}
-                                      item={item}
-                                      isDone={isDone}
-                                      isSelected={isSelected}
-                                      onToggle={() => !isDone && toggleItem(item.id)}
-                                      colorClass="pink"
-                                    />
-                                  );
-                                })}
+                                {cortesias.map((item) => (
+                                  <ItemRow
+                                    key={item.id}
+                                    item={item}
+                                    preparation={getPreparationDraft(item)}
+                                    isConfirming={confirmingOrderId === item.id}
+                                    onPreparationChange={(field, value) => updatePreparationDraft(item, field, value)}
+                                    onConfirm={() => handleConfirmPrepared(order, item)}
+                                    colorClass="pink"
+                                  />
+                                ))}
                               </div>
                             )}
 
@@ -695,62 +682,21 @@ export default function KitchenDashboardPage() {
                                       {adicionales.length}
                                     </span>
                                   </div>
-                                  {pendingAdicionales.length > 0 && (
-                                    <button
-                                      type="button"
-                                      onClick={() => selectAllOfType(order, 'adicional')}
-                                      className="flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-semibold text-sky-400 hover:bg-sky-500/10 transition"
-                                    >
-                                      <CheckSquare className="h-3 w-3" /> Sel. adicionales
-                                    </button>
-                                  )}
                                 </div>
 
-                                {adicionales.map((item) => {
-                                  const isDone = ['LISTO', 'ENTREGADO', 'CANCELADO'].includes(item.status);
-                                  const isSelected = selectedItemIds.has(item.id);
-                                  return (
-                                    <ItemRow
-                                      key={item.id}
-                                      item={item}
-                                      isDone={isDone}
-                                      isSelected={isSelected}
-                                      onToggle={() => !isDone && toggleItem(item.id)}
-                                      colorClass="sky"
-                                    />
-                                  );
-                                })}
+                                {adicionales.map((item) => (
+                                  <ItemRow
+                                    key={item.id}
+                                    item={item}
+                                    preparation={getPreparationDraft(item)}
+                                    isConfirming={confirmingOrderId === item.id}
+                                    onPreparationChange={(field, value) => updatePreparationDraft(item, field, value)}
+                                    onConfirm={() => handleConfirmPrepared(order, item)}
+                                    colorClass="sky"
+                                  />
+                                ))}
                               </div>
                             )}
-                          </div>
-
-                          {/* ─ Barra de acciones ─ */}
-                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/8 bg-white/2 px-3.5 py-2.5">
-                            {orderSelectedIds.length > 0 ? (
-                              <button
-                                type="button"
-                                onClick={() => deselectAll(order)}
-                                className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-400 hover:bg-white/8 hover:text-slate-200 transition"
-                              >
-                                <Square className="h-3 w-3" /> Deseleccionar
-                              </button>
-                            ) : (
-                              <span className="text-[10px] text-slate-600 italic">
-                                Selecciona para confirmar
-                              </span>
-                            )}
-
-                            <button
-                              type="button"
-                              onClick={() => handleConfirmBatchReady(order)}
-                              disabled={orderSelectedIds.length === 0 || isConfirming}
-                              className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#C659A2] to-[#7c5cff] px-3 py-1.5 text-xs font-black text-white shadow-md shadow-[#C659A2]/20 transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-30"
-                            >
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              {isConfirming
-                                ? 'Confirmando…'
-                                : `Confirmar ${orderSelectedIds.length > 0 ? orderSelectedIds.length : ''} listo${orderSelectedIds.length !== 1 ? 's' : ''}`}
-                            </button>
                           </div>
 
                           {/* Notas del pedido */}
@@ -789,46 +735,77 @@ export default function KitchenDashboardPage() {
 
 interface ItemRowProps {
   item: OrderItemData;
-  isDone: boolean;
-  isSelected: boolean;
-  onToggle: () => void;
+  preparation: { regular: number; upsize: number };
+  isConfirming: boolean;
+  onPreparationChange: (field: 'regular' | 'upsize', value: number) => void;
+  onConfirm: () => void;
   colorClass: 'pink' | 'sky';
 }
 
-function ItemRow({ item, isDone, isSelected, onToggle, colorClass }: ItemRowProps) {
-  const baseCheck = colorClass === 'pink'
-    ? 'text-pink-400 border-pink-500/50'
-    : 'text-sky-400 border-sky-500/50';
+function ItemRow({ item, preparation, isConfirming, onPreparationChange, onConfirm, colorClass }: ItemRowProps) {
   const selectedBg = colorClass === 'pink'
     ? 'bg-pink-500/10 border-pink-500/25'
     : 'bg-sky-500/10 border-sky-500/25';
+  const requestedRegular = item.quantity - item.upsizeQuantity;
+  const fullyPrepared =
+    preparation.regular === requestedRegular && preparation.upsize === item.upsizeQuantity;
+  const fullyDelivered =
+    item.deliveredRegularQuantity === requestedRegular &&
+    item.deliveredUpsizeQuantity === item.upsizeQuantity;
+  const changed =
+    preparation.regular !== item.preparedRegularQuantity ||
+    preparation.upsize !== item.preparedUpsizeQuantity;
+
+  const QuantityControl = ({
+    label,
+    value,
+    requested,
+    delivered,
+    onChange,
+  }: {
+    label: string;
+    value: number;
+    requested: number;
+    delivered: number;
+    onChange: (next: number) => void;
+  }) => (
+    <div className="flex items-center justify-between gap-2 rounded-lg bg-black/15 px-2 py-1.5">
+      <span className="text-[10px] font-bold text-slate-300">{label}</span>
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          disabled={value <= delivered || isConfirming}
+          onClick={(event) => { event.stopPropagation(); onChange(value - 1); }}
+          className="flex h-5 w-5 items-center justify-center rounded-md bg-white/8 text-slate-300 transition hover:bg-white/15 disabled:opacity-30"
+          aria-label={`Restar ${label.toLowerCase()} preparados`}
+        >
+          <Minus className="h-3 w-3" />
+        </button>
+        <span className="min-w-9 text-center text-[11px] font-black text-white">{value} / {requested}</span>
+        <button
+          type="button"
+          disabled={value >= requested || isConfirming}
+          onClick={(event) => { event.stopPropagation(); onChange(value + 1); }}
+          className="flex h-5 w-5 items-center justify-center rounded-md bg-white/8 text-slate-300 transition hover:bg-white/15 disabled:opacity-30"
+          aria-label={`Sumar ${label.toLowerCase()} preparados`}
+        >
+          <Plus className="h-3 w-3" />
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <div
-      className={`flex items-start gap-3 rounded-xl border px-3 py-2.5 mb-1.5 cursor-pointer transition ${
-        isDone
-          ? 'border-transparent bg-transparent opacity-40 cursor-default'
-          : isSelected
-          ? `border ${selectedBg}`
-          : 'border-transparent bg-white/3 hover:bg-white/6'
+      className={`rounded-xl border px-3 py-2.5 mb-1.5 transition ${
+        fullyDelivered
+          ? 'border-transparent bg-transparent opacity-50'
+          : `border ${selectedBg}`
       }`}
-      onClick={onToggle}
     >
-      {/* Checkbox */}
-      <div className="mt-0.5 flex-shrink-0">
-        {isDone ? (
-          <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-        ) : isSelected ? (
-          <CheckSquare className={`h-4 w-4 ${baseCheck}`} />
-        ) : (
-          <Square className="h-4 w-4 text-slate-600" />
-        )}
-      </div>
-
-      {/* Info del ítem */}
-      <div className="flex-1 min-w-0">
+      <div className="min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className={`font-bold text-sm ${isDone ? 'line-through text-slate-500' : 'text-white'}`}>
+          <span className={`font-bold text-sm ${fullyDelivered ? 'line-through text-slate-500' : 'text-white'}`}>
             {item.menuItem.name}
           </span>
           {item.quantity > 1 && (
@@ -836,17 +813,56 @@ function ItemRow({ item, isDone, isSelected, onToggle, colorClass }: ItemRowProp
               ×{item.quantity}
             </span>
           )}
-          <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold ${STATUS_BADGE[item.status]?.cls ?? ''}`}>
-            {STATUS_BADGE[item.status]?.label ?? item.status}
+          <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
+            fullyDelivered
+              ? STATUS_BADGE.ENTREGADO.cls
+              : fullyPrepared
+                ? STATUS_BADGE.LISTO.cls
+                : preparation.regular + preparation.upsize > 0
+                  ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                  : STATUS_BADGE.EN_PREPARACION.cls
+          }`}>
+            {fullyDelivered ? 'Entregado' : fullyPrepared ? 'Listo ✓' : preparation.regular + preparation.upsize > 0 ? 'Parcialmente listo' : 'En preparación'}
           </span>
         </div>
-        {item.variant && (
-          <p className="text-[11px] text-slate-400 mt-0.5">Variante: {item.variant}</p>
-        )}
+        {item.upsizeQuantity > 0 && <p className="text-[11px] font-bold text-[#fcd34d] mt-0.5">{item.upsizeQuantity} agrandado{item.upsizeQuantity !== 1 ? 's' : ''}</p>}
         {item.notes && (
           <p className="text-[11px] text-yellow-400/80 mt-0.5">📝 {item.notes}</p>
         )}
       </div>
+
+      {!fullyDelivered && (
+        <div className="mt-2 grid gap-1.5">
+          {requestedRegular > 0 && (
+            <QuantityControl
+              label="Normales preparados"
+              value={preparation.regular}
+              requested={requestedRegular}
+              delivered={item.deliveredRegularQuantity}
+              onChange={(next) => onPreparationChange('regular', next)}
+            />
+          )}
+          {item.upsizeQuantity > 0 && (
+            <QuantityControl
+              label="Agrandados preparados"
+              value={preparation.upsize}
+              requested={item.upsizeQuantity}
+              delivered={item.deliveredUpsizeQuantity}
+              onChange={(next) => onPreparationChange('upsize', next)}
+            />
+          )}
+          <div className="mt-0.5 flex justify-end">
+            <button
+              type="button"
+              onClick={onConfirm}
+              disabled={!changed || isConfirming}
+              className="flex items-center gap-1 rounded-lg bg-gradient-to-r from-[#C659A2] to-[#7c5cff] px-2.5 py-1 text-[10px] font-black text-white shadow transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-35"
+            >
+              <CheckCircle2 className="h-3 w-3" /> {isConfirming ? 'Confirmando…' : 'Confirmar preparación'}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

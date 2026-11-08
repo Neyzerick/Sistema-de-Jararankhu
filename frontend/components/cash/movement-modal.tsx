@@ -6,6 +6,8 @@ import { getErrorMessage } from '@/lib/errors';
 
 interface MovementModalProps {
   shiftId: string;
+  availableCash: number;
+  availableQr: number;
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
@@ -14,6 +16,8 @@ interface MovementModalProps {
 
 export function MovementModal({
   shiftId,
+  availableCash,
+  availableQr,
   isOpen,
   onClose,
   onSuccess,
@@ -40,6 +44,17 @@ export function MovementModal({
 
     if (!reason.trim()) {
       setError('El concepto o motivo del movimiento es obligatorio');
+      return;
+    }
+
+    if (!Number.isInteger(parsedAmount * 100)) {
+      setError('El monto debe tener como máximo dos decimales');
+      return;
+    }
+
+    const available = method === 'QR' ? availableQr : availableCash;
+    if (type === 'EGRESO' && parsedAmount > available) {
+      setError(`El egreso supera el saldo disponible en ${method === 'QR' ? 'QR' : 'efectivo'}: Bs ${available.toFixed(2)}`);
       return;
     }
 
@@ -82,7 +97,7 @@ export function MovementModal({
               )}
             </h3>
             <p className="text-xs text-slate-400">
-              Movimiento de caja chica durante el turno
+              Registro de ingresos y egresos durante el turno
             </p>
           </div>
           <button
@@ -176,8 +191,8 @@ export function MovementModal({
               </span>
               <input
                 type="number"
-                step="0.10"
-                min="0.10"
+                step="0.01"
+                min="0.01"
                 required
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
@@ -185,6 +200,11 @@ export function MovementModal({
                 className="w-full rounded-xl border border-white/10 bg-[#0b1220] py-2.5 pl-10 pr-3 text-sm font-black text-white outline-none placeholder:text-slate-500 focus:border-[#7c5cff] focus:ring-2 focus:ring-[#7c5cff]/25"
               />
             </div>
+          </div>
+
+          <div className="rounded-xl border border-[#38bdf8]/20 bg-[#0387C0]/8 px-3 py-2 text-[11px] text-slate-300">
+            Saldo disponible en {method === 'QR' ? 'QR' : 'efectivo'}:{' '}
+            <strong className="text-[#7dd3fc]">Bs {(method === 'QR' ? availableQr : availableCash).toFixed(2)}</strong>
           </div>
 
           {/* Motivo / Concepto */}

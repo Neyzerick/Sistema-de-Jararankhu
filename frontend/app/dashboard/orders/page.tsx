@@ -52,7 +52,12 @@ interface OrderItemData {
   orderId: string;
   menuItemId: number;
   quantity: number;
-  variant?: string;
+  upsizeQuantity: number;
+  upsizeUnitPrice: number;
+  preparedRegularQuantity: number;
+  preparedUpsizeQuantity: number;
+  deliveredRegularQuantity: number;
+  deliveredUpsizeQuantity: number;
   notes?: string;
   isComplimentary: boolean;
   status: string;
@@ -137,6 +142,23 @@ const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   CANCELADO: { label: 'Cancelado', cls: 'bg-[#F86A7B]/15 text-[#fda4af] border border-[#fb7185]/35' },
 };
 
+function getItemFulfillment(item: OrderItemData) {
+  const requestedRegular = item.quantity - item.upsizeQuantity;
+  const prepared = item.preparedRegularQuantity + item.preparedUpsizeQuantity;
+  const delivered = item.deliveredRegularQuantity + item.deliveredUpsizeQuantity;
+  const readyToDeliver = Math.max(0, prepared - delivered);
+  const total = item.quantity;
+  return {
+    requestedRegular,
+    prepared,
+    delivered,
+    readyToDeliver,
+    total,
+    isFullyPrepared: prepared === total,
+    isFullyDelivered: delivered === total,
+  };
+}
+
 function formatStrict24h(dateStr?: string, fallback = '') {
   if (!dateStr) return fallback;
   try {
@@ -177,7 +199,7 @@ export default function OrdersPage() {
 
   // Modal de edición de ítem
   const [editingItem, setEditingItem] = useState<OrderItemData | null>(null);
-  const [editForm, setEditForm] = useState({ quantity: 1, variant: '', notes: '' });
+  const [editForm, setEditForm] = useState({ quantity: 1, upsizeQuantity: 0, notes: '' });
 
   // Orden activa search en grupos
   const [groupSearch, setGroupSearch] = useState('');
@@ -391,7 +413,7 @@ export default function OrdersPage() {
     setEditingItem(item);
     setEditForm({
       quantity: item.quantity,
-      variant: item.variant || '',
+      upsizeQuantity: item.upsizeQuantity || 0,
       notes: item.notes || '',
     });
   };
@@ -405,7 +427,7 @@ export default function OrdersPage() {
           method: 'PATCH',
           body: JSON.stringify({
             quantity: editForm.quantity,
-            variant: editForm.variant || undefined,
+            upsizeQuantity: editForm.upsizeQuantity,
             notes: editForm.notes || undefined,
           }),
         },
@@ -518,6 +540,57 @@ export default function OrdersPage() {
       loadData(true);
     } catch (err) {
       setFeedback({ type: 'error', message: getErrorMessage(err, 'Error al entregar producto') });
+    }
+  };
+
+  const handleDeliverPreparedUnits = async (order: OrderData, item: OrderItemData) => {
+    const fulfillment = getItemFulfillment(item);
+    if (fulfillment.readyToDeliver === 0) return;
+
+    try {
+      await apiFetch<OrderData>(`/orders/${order.id}/items/${item.id}/fulfillment`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          preparedRegularQuantity: item.preparedRegularQuantity,
+          preparedUpsizeQuantity: item.preparedUpsizeQuantity,
+          deliveredRegularQuantity: item.preparedRegularQuantity,
+          deliveredUpsizeQuantity: item.preparedUpsizeQuantity,
+        }),
+      });
+      setFeedback({
+        type: 'success',
+        message: `¡${fulfillment.readyToDeliver} ${fulfillment.readyToDeliver === 1 ? 'unidad entregada' : 'unidades entregadas'} de ${item.menuItem.name}!`,
+      });
+      await loadData(true);
+    } catch (err) {
+      setFeedback({ type: 'error', message: getErrorMessage(err, 'Error al entregar las unidades preparadas') });
+    }
+  };
+
+  const handleDeliverAllPreparedUnits = async (order: OrderData) => {
+    const itemsReadyForDelivery = order.items.filter((item) => getItemFulfillment(item).readyToDeliver > 0);
+    if (itemsReadyForDelivery.length === 0) return;
+
+    try {
+      await Promise.all(itemsReadyForDelivery.map((item) =>
+        apiFetch<OrderData>(`/orders/${order.id}/items/${item.id}/fulfillment`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            preparedRegularQuantity: item.preparedRegularQuantity,
+            preparedUpsizeQuantity: item.preparedUpsizeQuantity,
+            deliveredRegularQuantity: item.preparedRegularQuantity,
+            deliveredUpsizeQuantity: item.preparedUpsizeQuantity,
+          }),
+        }),
+      ));
+      const totalDelivered = itemsReadyForDelivery.reduce(
+        (sum, item) => sum + getItemFulfillment(item).readyToDeliver,
+        0,
+      );
+      setFeedback({ type: 'success', message: `¡${totalDelivered} unidades preparadas entregadas a la mesa!` });
+      await loadData(true);
+    } catch (err) {
+      setFeedback({ type: 'error', message: getErrorMessage(err, 'Error al entregar los productos preparados') });
     }
   };
 
@@ -747,6 +820,7 @@ export default function OrdersPage() {
                 Ver Pedido →
               </button>
             </div>
+
           ) : (
             <div className="mb-3 rounded-xl bg-amber-500/10 border border-amber-500/25 px-3 py-2 text-xs text-amber-300 font-semibold flex items-center justify-between">
               <span>👉 Selecciona o despliega un grupo a la derecha para cargar bebidas a su orden.</span>
@@ -1191,15 +1265,25 @@ export default function OrdersPage() {
                   .sort((a, b) => a.batchNumber - b.batchNumber);
 
                 // Batches con ítems LISTO (para el botón de entregar)
-                const readyBatches = sentBatches.filter((o) =>
-                  o.status === 'LISTO' ||
-                  o.items.some((i) => i.status === 'LISTO'),
+                const readyBatches = sentBatches.filter((order) =>
+                  order.items.some((item) => getItemFulfillment(item).readyToDeliver > 0),
                 );
                 const hasReadyItems = readyBatches.length > 0;
 
                 // Batches entregados (colapsables)
                 const deliveredBatches = sentBatches.filter((o) => o.status === 'ENTREGADO');
                 const activeBatches = sentBatches.filter((o) => o.status !== 'ENTREGADO');
+                const deliveredProducts = Array.from(
+                  deliveredBatches.flatMap((batch) => batch.items)
+                    .filter((item) => item.status === 'ENTREGADO')
+                    .reduce((acc, item) => {
+                      const key = String(item.menuItemId);
+                      const current = acc.get(key) || { name: item.menuItem.name, quantity: 0 };
+                      current.quantity += item.quantity;
+                      acc.set(key, current);
+                      return acc;
+                    }, new Map<string, { name: string; quantity: number }>()),
+                );
 
                 return (
                   <div
@@ -1272,10 +1356,21 @@ export default function OrdersPage() {
 
                       {/* ── PEDIDOS ACTIVOS (EN_PREPARACION / LISTO) ── */}
                       {activeBatches.map((batch) => {
-                        const batchReadyItems = batch.items.filter((i) => i.status === 'LISTO');
-                        const batchCooking = batch.items.filter((i) => i.status === 'EN_PREPARACION' || i.status === 'PENDIENTE');
-                        const isFullyReady = batchReadyItems.length > 0 && batchCooking.length === 0;
-                        const isPartiallyReady = batchReadyItems.length > 0 && batchCooking.length > 0;
+                        const batchTotals = batch.items.reduce(
+                          (totals, item) => {
+                            const fulfillment = getItemFulfillment(item);
+                            return {
+                              total: totals.total + fulfillment.total,
+                              prepared: totals.prepared + fulfillment.prepared,
+                              delivered: totals.delivered + fulfillment.delivered,
+                              readyToDeliver: totals.readyToDeliver + fulfillment.readyToDeliver,
+                            };
+                          },
+                          { total: 0, prepared: 0, delivered: 0, readyToDeliver: 0 },
+                        );
+                        const unitsStillCooking = batchTotals.total - batchTotals.prepared;
+                        const isFullyReady = batchTotals.prepared === batchTotals.total && batchTotals.delivered < batchTotals.total;
+                        const isPartiallyReady = batchTotals.readyToDeliver > 0 && unitsStillCooking > 0;
                         return (
                           <div
                             key={batch.id}
@@ -1301,32 +1396,32 @@ export default function OrdersPage() {
                                 </span>
                                 <div className="text-[10px] font-bold">
                                   {isFullyReady ? (
-                                    <span className="text-emerald-300 flex items-center gap-1">
-                                      <CheckCircle2 className="h-3 w-3" /> ¡Todo preparado ({batchReadyItems.length})!
+                                  <span className="text-emerald-300 flex items-center gap-1">
+                                      <CheckCircle2 className="h-3 w-3" /> ¡Todo preparado ({batchTotals.readyToDeliver})!
                                     </span>
                                   ) : isPartiallyReady ? (
                                     <span className="text-amber-300 flex items-center gap-1.5 flex-wrap">
-                                      <span className="text-emerald-300 font-black">✓ {batchReadyItems.length} preparado(s)</span>
+                                      <span className="text-emerald-300 font-black">✓ {batchTotals.readyToDeliver} listo(s)</span>
                                       <span>·</span>
-                                      <span className="text-sky-300">⏳ {batchCooking.length} en preparación</span>
+                                      <span className="text-sky-300">⏳ {unitsStillCooking} en preparación</span>
                                     </span>
                                   ) : (
                                     <span className="text-sky-400 flex items-center gap-1">
-                                      <ChefHat className="h-3 w-3" /> En cocina ({batchCooking.length} en preparación)
+                                      <ChefHat className="h-3 w-3" /> En cocina ({unitsStillCooking} en preparación)
                                     </span>
                                   )}
                                 </div>
                               </div>
                               {/* Botón entregar preparados de este pedido */}
-                              {batchReadyItems.length > 0 && (
+                              {batchTotals.readyToDeliver > 0 && (
                                 <button
                                   type="button"
-                                  onClick={() => handleMarkOrderDelivered(batch.id)}
+                                  onClick={() => handleDeliverAllPreparedUnits(batch)}
                                   className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 px-3 py-1.5 text-[11px] font-black text-white shadow transition hover:brightness-110 active:scale-95"
                                   title="Entregar únicamente los ítems preparados a la mesa"
                                 >
                                   <CheckCircle2 className="h-3.5 w-3.5" />
-                                  <span>{isFullyReady ? 'Entregar Pedido' : `Entregar listos (${batchReadyItems.length})`}</span>
+                                  <span>{isFullyReady ? 'Entregar pedido' : `Entregar listos (${batchTotals.readyToDeliver})`}</span>
                                 </button>
                               )}
                             </div>
@@ -1342,7 +1437,7 @@ export default function OrdersPage() {
                                     <BatchItemRow
                                       key={item.id}
                                       item={item}
-                                      onDeliver={item.status === 'LISTO' ? () => handleDeliverItem(batch.id, item.id, item.menuItem.name) : undefined}
+                                      onDeliver={getItemFulfillment(item).readyToDeliver > 0 ? () => handleDeliverPreparedUnits(batch, item) : undefined}
                                     />
                                   ))}
                                 </div>
@@ -1356,7 +1451,7 @@ export default function OrdersPage() {
                                     <BatchItemRow
                                       key={item.id}
                                       item={item}
-                                      onDeliver={item.status === 'LISTO' ? () => handleDeliverItem(batch.id, item.id, item.menuItem.name) : undefined}
+                                      onDeliver={getItemFulfillment(item).readyToDeliver > 0 ? () => handleDeliverPreparedUnits(batch, item) : undefined}
                                     />
                                   ))}
                                 </div>
@@ -1376,6 +1471,14 @@ export default function OrdersPage() {
                             <span className="ml-auto text-[9px] text-slate-600 hidden group-open:inline">▲ ocultar</span>
                           </summary>
                           <div className="mt-1 space-y-1.5 pl-2">
+                            {deliveredProducts.length > 0 && (
+                              <div className="rounded-lg border border-emerald-500/15 bg-emerald-500/5 px-3 py-2 text-[10px]">
+                                <p className="mb-1 font-black uppercase tracking-wide text-emerald-400">Productos entregados</p>
+                                {deliveredProducts.map(([, item]) => (
+                                  <div key={item.name} className="flex justify-between text-slate-300"><span>{item.name}</span><span className="font-black text-emerald-300">×{item.quantity}</span></div>
+                                ))}
+                              </div>
+                            )}
                             {deliveredBatches.map((batch) => (
                               <div key={batch.id} className="rounded-lg border border-white/5 bg-white/2 px-3 py-2 opacity-60">
                                 <p className="text-[10px] font-bold text-slate-400">
@@ -1397,7 +1500,7 @@ export default function OrdersPage() {
                         {currentOrder && currentOrder.items.length > 0 && (
                           <div className="flex items-center justify-between text-xs mb-2">
                             <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${STATUS_BADGE[currentOrder.status]?.cls || ''}`}>
-                              {STATUS_BADGE[currentOrder.status]?.label || currentOrder.status}
+                              {currentOrder.sentAt ? (STATUS_BADGE[currentOrder.status]?.label || currentOrder.status) : 'Por confirmar'}
                             </span>
                             <span className="text-[11px] text-slate-400 font-semibold">
                               Comanda por: @{currentOrder.user.username}
@@ -1437,6 +1540,7 @@ export default function OrdersPage() {
                                     <OrderItemCard
                                       key={item.id}
                                       item={item}
+                                      isAwaitingConfirmation={!currentOrder.sentAt}
                                       onEdit={() => handleOpenEdit(item)}
                                       onRemove={() => handleRemoveItem(item.id)}
                                     />
@@ -1456,6 +1560,7 @@ export default function OrdersPage() {
                                     <OrderItemCard
                                       key={item.id}
                                       item={item}
+                                      isAwaitingConfirmation={!currentOrder.sentAt}
                                       onEdit={() => handleOpenEdit(item)}
                                       onRemove={() => handleRemoveItem(item.id)}
                                     />
@@ -1504,6 +1609,12 @@ export default function OrdersPage() {
               // ── Caso 2: GRUPO CONTRAÍDO / COLAPSADO (fila estándar) ──
               const allGroupOrders = group.orders || [];
               const allItems = allGroupOrders.flatMap((o) => o.items);
+              // Una comanda creada pero sin sentAt aún no llegó a cocina. Debe
+              // tener prioridad visual sobre los estados de preparación, para
+              // que el mesero no crea que el chef ya recibió el pedido.
+              const hasOrderAwaitingConfirmation = allGroupOrders.some(
+                (order) => !order.sentAt && order.items.length > 0,
+              );
               const totalReadyItems = allItems.filter((i) => i.status === 'LISTO').length;
               const totalCookingItems = allItems.filter((i) => i.status === 'EN_PREPARACION' || i.status === 'PENDIENTE').length;
               const isOrderPartiallyReady = totalReadyItems > 0 && totalCookingItems > 0;
@@ -1535,7 +1646,11 @@ export default function OrdersPage() {
 
                     <div className="shrink-0 flex items-center gap-2">
                       <div className="flex flex-col items-end gap-1">
-                        {isOrderFullyReady ? (
+                        {hasOrderAwaitingConfirmation ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                            <Clock3 className="h-3 w-3" /> Por confirmar
+                          </span>
+                        ) : isOrderFullyReady ? (
                           <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 animate-pulse">
                             <Bell className="h-3 w-3 animate-bounce" /> ¡Todo Listo ({totalReadyItems})!
                           </span>
@@ -1636,19 +1751,19 @@ export default function OrdersPage() {
               </div>
             </div>
 
-            {/* Variante */}
-            <div>
-              <label className="block text-xs font-bold text-slate-400 mb-1">
-                Variante / Especificación (opcional)
-              </label>
-              <input
-                type="text"
-                placeholder="Ej: con limón, sin azúcar, extra frío..."
-                value={editForm.variant}
-                onChange={(e) => setEditForm((f) => ({ ...f, variant: e.target.value }))}
-                className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-[#086CA2]/40"
-              />
-            </div>
+            {['FRAPPE', 'BEBIDA_FRIA'].includes(editingItem.menuItem.category) && (
+              <div>
+                <label className="block text-xs font-bold text-slate-400 mb-1.5">
+                  Agrandados <span className="text-[#fcd34d]">(+ Bs {Number(editingItem.upsizeUnitPrice || 4).toFixed(2)} c/u)</span>
+                </label>
+                <div className="flex items-center gap-3">
+                  <button type="button" onClick={() => setEditForm((f) => ({ ...f, upsizeQuantity: Math.max(0, f.upsizeQuantity - 1) }))} className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/8 text-white transition hover:bg-white/15" aria-label="Restar agrandado"><Minus className="h-4 w-4" /></button>
+                  <span className="text-xl font-black text-[#fcd34d] w-8 text-center">{editForm.upsizeQuantity}</span>
+                  <button type="button" onClick={() => setEditForm((f) => ({ ...f, upsizeQuantity: Math.min(f.quantity, f.upsizeQuantity + 1) }))} className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#fbbf24]/15 text-[#fcd34d] transition hover:bg-[#fbbf24]/25" aria-label="Sumar agrandado"><Plus className="h-4 w-4" /></button>
+                  <span className="text-[10px] text-slate-500">de {editForm.quantity} bebida(s)</span>
+                </div>
+              </div>
+            )}
 
             {/* Notas */}
             <div>
@@ -1694,10 +1809,12 @@ function OrderItemCard({
   item,
   onEdit,
   onRemove,
+  isAwaitingConfirmation = false,
 }: {
   item: OrderItemData;
   onEdit: () => void;
   onRemove: () => void;
+  isAwaitingConfirmation?: boolean;
 }) {
   const canEdit = item.status === 'PENDIENTE';
   const badge = STATUS_BADGE[item.status] || STATUS_BADGE['PENDIENTE'];
@@ -1712,11 +1829,11 @@ function OrderItemCard({
           <span className="shrink-0 text-[10px] font-black text-slate-400">×{item.quantity}</span>
         </div>
 
-        {item.variant && (
-          <p className="text-[11px] text-[#C659A2] font-semibold mt-0.5">{item.variant}</p>
-        )}
         {item.notes && (
           <p className="text-[11px] text-slate-500 italic mt-0.5">{item.notes}</p>
+        )}
+        {item.upsizeQuantity > 0 && (
+          <p className="text-[10px] font-bold text-[#fcd34d] mt-0.5">{item.upsizeQuantity} agrandado{item.upsizeQuantity !== 1 ? 's' : ''}</p>
         )}
 
         <div className="flex items-center gap-1.5 mt-1.5">
@@ -1725,8 +1842,8 @@ function OrderItemCard({
               Cortesía
             </span>
           )}
-          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${badge.cls}`}>
-            {badge.label}
+          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${isAwaitingConfirmation ? 'bg-[#EBB744]/15 text-[#fcd34d] border border-[#fbbf24]/35' : badge.cls}`}>
+            {isAwaitingConfirmation ? 'Por confirmar' : badge.label}
           </span>
         </div>
       </div>
@@ -1764,9 +1881,11 @@ function BatchItemRow({
   item: OrderItemData;
   onDeliver?: () => void;
 }) {
-  const isReady = item.status === 'LISTO';
-  const isDelivered = item.status === 'ENTREGADO';
-  const isCooking = item.status === 'EN_PREPARACION' || item.status === 'PENDIENTE';
+  const fulfillment = getItemFulfillment(item);
+  const isReady = fulfillment.readyToDeliver > 0;
+  const isDelivered = fulfillment.isFullyDelivered;
+  const isCooking = !fulfillment.isFullyPrepared;
+  const isPartiallyDelivered = fulfillment.delivered > 0 && !fulfillment.isFullyDelivered;
   const badge = STATUS_BADGE[item.status] || STATUS_BADGE['EN_PREPARACION'];
 
   return (
@@ -1786,8 +1905,16 @@ function BatchItemRow({
         {item.quantity > 1 && (
           <span className="text-[10px] font-extrabold text-slate-400">×{item.quantity}</span>
         )}
-        {item.variant && (
-          <span className="text-[10px] text-pink-300 font-medium truncate">({item.variant})</span>
+        {item.upsizeQuantity > 0 && <span className="text-[10px] font-bold text-[#fcd34d]">· {item.upsizeQuantity} agrandado{item.upsizeQuantity !== 1 ? 's' : ''}</span>}
+        {item.notes && <span className="text-[10px] italic text-yellow-300 truncate">· {item.notes}</span>}
+      </div>
+
+      <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[9px] font-bold">
+        {fulfillment.requestedRegular > 0 && (
+          <span className="text-slate-400">Normal: {item.preparedRegularQuantity - item.deliveredRegularQuantity} listo(s) · {item.deliveredRegularQuantity} entregado(s) / {fulfillment.requestedRegular}</span>
+        )}
+        {item.upsizeQuantity > 0 && (
+          <span className="text-[#fcd34d]">Agrandado: {item.preparedUpsizeQuantity - item.deliveredUpsizeQuantity} listo(s) · {item.deliveredUpsizeQuantity} entregado(s) / {item.upsizeQuantity}</span>
         )}
       </div>
 
@@ -1801,12 +1928,22 @@ function BatchItemRow({
           className={`text-[9px] font-black px-1.5 py-0.5 rounded-full ${
             isReady
               ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35'
+              : isPartiallyDelivered
+                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/35'
               : isCooking
                 ? 'bg-sky-500/20 text-sky-300 border border-sky-500/35'
                 : badge.cls
           }`}
         >
-          {isReady ? '✓ Preparado' : isCooking ? '⏳ En preparación' : isDelivered ? '✓ Entregado' : badge.label}
+          {isDelivered
+            ? '✓ Entregado'
+            : isPartiallyDelivered
+              ? 'Entrega parcial'
+              : isReady
+                ? `✓ ${fulfillment.readyToDeliver} listo${fulfillment.readyToDeliver !== 1 ? 's' : ''}`
+                : isCooking
+                  ? '⏳ En preparación'
+                  : badge.label}
         </span>
         {isReady && onDeliver && (
           <button
@@ -1819,7 +1956,7 @@ function BatchItemRow({
             title="Entregar este producto a la mesa"
           >
             <CheckCircle2 className="h-3 w-3" />
-            <span>Entregar</span>
+            <span>Entregar {fulfillment.readyToDeliver}</span>
           </button>
         )}
       </div>

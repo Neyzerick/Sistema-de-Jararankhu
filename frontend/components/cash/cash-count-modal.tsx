@@ -74,6 +74,11 @@ export function CashCountModal({
     return Number((physicalCashTotal - shift.expectedCash).toFixed(2));
   }, [physicalCashTotal, shift.expectedCash]);
 
+  const qrBalance = useMemo(
+    () => Number((shift.totalQrSales + shift.totalQrIn - shift.totalQrOut).toFixed(2)),
+    [shift.totalQrSales, shift.totalQrIn, shift.totalQrOut],
+  );
+
   if (!isOpen) return null;
 
   const handleCountChange = (valueStr: string, delta: number) => {
@@ -95,6 +100,11 @@ export function CashCountModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    if (difference !== 0 && notes.trim().length < 10) {
+      setError('Registra una observación de al menos 10 caracteres para justificar el faltante o sobrante.');
+      return;
+    }
 
     try {
       setIsSubmitting(true);
@@ -247,18 +257,18 @@ export function CashCountModal({
                     </tr>
                     <tr className="border-t border-white/10 bg-white/5">
                       <td colSpan={2} className="px-3 py-2 uppercase text-slate-400">
-                        Sub Total QR (Ventas + Cobros):
+                        Saldo QR esperado (Ventas + Ingresos − Egresos):
                       </td>
                       <td className="px-3 py-2 text-right text-xs text-slate-300">
-                        Bs {shift.totalQrSales.toFixed(2)}
+                        Bs {qrBalance.toFixed(2)}
                       </td>
                     </tr>
                     <tr className="border-t border-white/10 bg-[#7c5cff]/15 text-white">
                       <td colSpan={2} className="px-3 py-2.5 text-[11px] uppercase tracking-wider">
-                        TOTAL FÍSICO + QR:
+                        TOTAL EFECTIVO FÍSICO + QR:
                       </td>
                       <td className="px-3 py-2.5 text-right text-sm font-black text-[#FDD263]">
-                        Bs {(physicalCashTotal + shift.totalQrSales).toFixed(2)}
+                        Bs {(physicalCashTotal + qrBalance).toFixed(2)}
                       </td>
                     </tr>
                   </tfoot>
@@ -290,7 +300,7 @@ export function CashCountModal({
 
                 {shift.totalCashIn > 0 && (
                   <div className="flex items-center justify-between border-t border-white/10 py-1 text-[#6ee7b7]">
-                    <span className="font-bold">(+) INGRESOS CAJA CHICA:</span>
+                    <span className="font-bold">(+) INGRESOS EFECTIVO:</span>
                     <span className="font-black">
                       +Bs {shift.totalCashIn.toFixed(2)}
                     </span>
@@ -298,7 +308,7 @@ export function CashCountModal({
                 )}
 
                 <div className="flex items-center justify-between border-t border-white/10 py-1 text-[#fda4af]">
-                  <span className="font-bold">(-) TOTAL GASTOS (Egresos):</span>
+                  <span className="font-bold">(-) EGRESOS EFECTIVO:</span>
                   <span className="font-black">
                     -Bs {shift.totalCashOut.toFixed(2)}
                   </span>
@@ -351,7 +361,7 @@ export function CashCountModal({
               {/* Observaciones */}
               <div>
                 <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-300">
-                  Observaciones de Cierre (Opcional)
+                  Observaciones de Cierre {difference !== 0 ? '(Obligatorio por diferencia)' : '(Opcional)'}
                 </label>
                 <textarea
                   rows={3}

@@ -85,6 +85,25 @@ describe('Auth & Users Module (e2e)', () => {
     });
   });
 
+  describe('POST /auth/refresh', () => {
+    it('debe renovar un token válido sin cambiar el usuario autenticado', async () => {
+      const refreshRes = await request(app.getHttpServer())
+        .post('/auth/refresh')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(201);
+
+      expect(refreshRes.body.access_token).toBeDefined();
+      expect(typeof refreshRes.body.access_token).toBe('string');
+
+      const profileRes = await request(app.getHttpServer())
+        .get('/auth/profile')
+        .set('Authorization', `Bearer ${refreshRes.body.access_token}`)
+        .expect(200);
+
+      expect(profileRes.body.username).toBe('admin');
+    });
+  });
+
   describe('Flujo de Creación y Primer Acceso de Usuarios', () => {
     const timestamp = Date.now();
     testUsername = `mesero_${timestamp}`;

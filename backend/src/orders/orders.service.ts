@@ -8,6 +8,8 @@ import { AuditService } from '../audit/audit.service.js';
 import { AddOrderItemDto } from './dto/add-order-item.dto.js';
 import { UpdateOrderItemDto } from './dto/update-order-item.dto.js';
 import { UpdateOrderNotesDto } from './dto/update-order-notes.dto.js';
+import { UpdateItemFulfillmentDto } from './dto/update-item-fulfillment.dto.js';
+import { PricingService } from '../settings/pricing.service.js';
 
 // Incluye relaciones completas para respuesta al frontend
 const ORDER_INCLUDE = {
@@ -36,6 +38,7 @@ export class OrdersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
+    private readonly pricingService: PricingService,
   ) {}
 
   // ─── MENÚ ─────────────────────────────────────────────────────────────────
@@ -186,7 +189,22 @@ export class OrdersService {
     }
 
     const quantity = dto.quantity ?? 1;
+    const upsizeQuantity = dto.upsizeQuantity ?? 0;
     const isComplimentary = dto.isComplimentary ?? false;
+
+    if (upsizeQuantity > quantity) {
+      throw new BadRequestException('Los agrandados no pueden superar la cantidad pedida');
+    }
+
+    const canUpsize = ['FRAPPE', 'BEBIDA_FRIA'].includes(menuItem.category);
+    if (upsizeQuantity > 0 && !canUpsize) {
+      throw new BadRequestException('Solo los frappés y bebidas frías pueden agrandarse');
+    }
+
+    const activePricing = upsizeQuantity > 0
+      ? await this.pricingService.getActivePricingScheme()
+      : null;
+    const upsizeUnitPrice = activePricing ? Number(activePricing.upsizePrice) : 0;
 
     // Validación de bebida de cortesía: máx. 1 por persona (contando TODOS los batches)
     if (isComplimentary) {
@@ -206,18 +224,44 @@ export class OrdersService {
       }
     }
 
-    const item = await this.prisma.orderItem.create({
-      data: {
+    // Una línea pendiente representa un producto homogéneo. Acumular aquí
+    // evita que Mesero y Cocina reciban cinco tarjetas para el mismo café.
+    const existingItem = await this.prisma.orderItem.findFirst({
+      where: {
         orderId,
         menuItemId: dto.menuItemId,
-        quantity,
-        variant: dto.variant,
-        notes: dto.notes,
         isComplimentary,
+        notes: dto.notes ?? null,
         status: 'PENDIENTE',
       },
-      include: { menuItem: true },
     });
+
+    if (existingItem && existingItem.quantity + quantity > 20) {
+      throw new BadRequestException('La cantidad máxima por producto es 20');
+    }
+
+    const item = existingItem
+      ? await this.prisma.orderItem.update({
+          where: { id: existingItem.id },
+          data: {
+            quantity: existingItem.quantity + quantity,
+            upsizeQuantity: existingItem.upsizeQuantity + upsizeQuantity,
+          },
+          include: { menuItem: true },
+        })
+      : await this.prisma.orderItem.create({
+          data: {
+            orderId,
+            menuItemId: dto.menuItemId,
+            quantity,
+            upsizeQuantity,
+            upsizeUnitPrice,
+            notes: dto.notes,
+            isComplimentary,
+            status: 'PENDIENTE',
+          },
+          include: { menuItem: true },
+        });
 
     await this.auditService.log({
       action: 'ORDER_ITEM_ADDED',
@@ -228,7 +272,8 @@ export class OrdersService {
         orderId,
         menuItemName: menuItem.name,
         quantity,
-        variant: dto.variant,
+        upsizeQuantity,
+        upsizeUnitPrice,
         isComplimentary,
       },
     });
@@ -244,7 +289,7 @@ export class OrdersService {
   ) {
     const item = await this.prisma.orderItem.findUnique({
       where: { id: itemId },
-      include: { order: { include: { stay: true } } },
+      include: { order: { include: { stay: true } }, menuItem: true },
     });
 
     if (!item || item.orderId !== orderId) {
@@ -259,11 +304,20 @@ export class OrdersService {
       throw new BadRequestException('Solo se pueden editar ítems en estado PENDIENTE');
     }
 
+    const nextQuantity = dto.quantity ?? item.quantity;
+    const nextUpsizeQuantity = dto.upsizeQuantity ?? item.upsizeQuantity;
+    if (nextUpsizeQuantity > nextQuantity) {
+      throw new BadRequestException('Los agrandados no pueden superar la cantidad pedida');
+    }
+    if (nextUpsizeQuantity > 0 && !['FRAPPE', 'BEBIDA_FRIA'].includes(item.menuItem.category)) {
+      throw new BadRequestException('Solo los frappés y bebidas frías pueden agrandarse');
+    }
+
     await this.prisma.orderItem.update({
       where: { id: itemId },
       data: {
-        quantity: dto.quantity ?? item.quantity,
-        variant: dto.variant !== undefined ? dto.variant : item.variant,
+        quantity: nextQuantity,
+        upsizeQuantity: nextUpsizeQuantity,
         notes: dto.notes !== undefined ? dto.notes : item.notes,
       },
     });
@@ -450,25 +504,28 @@ export class OrdersService {
       throw new BadRequestException('Debes seleccionar al menos un ítem para confirmar');
     }
 
-    // Actualizar solo los ítems seleccionados
-    await this.prisma.orderItem.updateMany({
+    const selectedItems = await this.prisma.orderItem.findMany({
       where: { id: { in: itemIds }, orderId },
-      data: { status: 'LISTO' },
     });
-
-    // Sincronizar estado de la orden
-    const allItems = await this.prisma.orderItem.findMany({ where: { orderId } });
-    const allListo = allItems.length > 0 && allItems.every((i) => i.status === 'LISTO');
-    const allDone =
-      allItems.length > 0 &&
-      allItems.every((i) => ['LISTO', 'ENTREGADO', 'CANCELADO'].includes(i.status));
-
-    if (allListo || allDone) {
-      await this.prisma.order.update({
-        where: { id: orderId },
-        data: { status: 'LISTO' },
-      });
+    if (selectedItems.length !== itemIds.length) {
+      throw new BadRequestException('Uno o más ítems no pertenecen a este pedido');
     }
+
+    // Compatibilidad con la acción antigua de selección: al confirmar un ítem
+    // completo, también se registran sus unidades preparadas.
+    await this.prisma.$transaction(
+      selectedItems.map((item) =>
+        this.prisma.orderItem.update({
+          where: { id: item.id },
+          data: {
+            status: 'LISTO',
+            preparedRegularQuantity: item.quantity - item.upsizeQuantity,
+            preparedUpsizeQuantity: item.upsizeQuantity,
+          },
+        }),
+      ),
+    );
+    await this.syncOrderStatusFromFulfillment(orderId);
 
     await this.auditService.log({
       action: 'ORDER_ITEMS_BATCH_READY',
@@ -492,16 +549,22 @@ export class OrdersService {
 
     if (!order) throw new NotFoundException('Pedido no encontrado');
 
-    await this.prisma.$transaction([
-      this.prisma.order.update({
-        where: { id: orderId },
-        data: { status: 'LISTO' },
-      }),
-      this.prisma.orderItem.updateMany({
-        where: { orderId, status: { in: ['PENDIENTE', 'EN_PREPARACION'] } },
-        data: { status: 'LISTO' },
-      }),
-    ]);
+    const pendingItems = order.items.filter((item) =>
+      ['PENDIENTE', 'EN_PREPARACION'].includes(item.status),
+    );
+    await this.prisma.$transaction(
+      pendingItems.map((item) =>
+        this.prisma.orderItem.update({
+          where: { id: item.id },
+          data: {
+            status: 'LISTO',
+            preparedRegularQuantity: item.quantity - item.upsizeQuantity,
+            preparedUpsizeQuantity: item.upsizeQuantity,
+          },
+        }),
+      ),
+    );
+    await this.syncOrderStatusFromFulfillment(orderId);
 
     await this.auditService.log({
       action: 'ORDER_MARKED_READY',
@@ -531,32 +594,22 @@ export class OrdersService {
       throw new BadRequestException('No hay ítems en estado LISTO para entregar en este pedido');
     }
 
-    // Actualizar ÚNICAMENTE los ítems que están LISTO a ENTREGADO
-    await this.prisma.orderItem.updateMany({
-      where: { orderId, status: 'LISTO' },
-      data: { status: 'ENTREGADO' },
-    });
-
-    // Recalcular estado de la orden
+    // Actualizar únicamente lo que está listo. Las cantidades entregadas se
+    // guardan por separado para conservar una entrega parcial del mismo ítem.
+    await this.prisma.$transaction(
+      readyItems.map((item) =>
+        this.prisma.orderItem.update({
+          where: { id: item.id },
+          data: {
+            status: 'ENTREGADO',
+            deliveredRegularQuantity: item.preparedRegularQuantity,
+            deliveredUpsizeQuantity: item.preparedUpsizeQuantity,
+          },
+        }),
+      ),
+    );
     const allItems = await this.prisma.orderItem.findMany({ where: { orderId } });
-    const activeItems = allItems.filter((i) => i.status !== 'CANCELADO');
-    const allDelivered = activeItems.length > 0 && activeItems.every((i) => i.status === 'ENTREGADO');
-    const allReady = activeItems.length > 0 && activeItems.every((i) => i.status === 'LISTO');
-    const hasCooking = activeItems.some((i) => i.status === 'EN_PREPARACION' || i.status === 'PENDIENTE');
-
-    let newStatus = order.status;
-    if (allDelivered) {
-      newStatus = 'ENTREGADO';
-    } else if (allReady) {
-      newStatus = 'LISTO';
-    } else if (hasCooking) {
-      newStatus = 'EN_PREPARACION';
-    }
-
-    await this.prisma.order.update({
-      where: { id: orderId },
-      data: { status: newStatus },
-    });
+    await this.syncOrderStatusFromFulfillment(orderId);
 
     await this.auditService.log({
       action: 'ORDER_DELIVERED',
@@ -592,34 +645,28 @@ export class OrdersService {
       throw new NotFoundException('Ítem no encontrado en este pedido');
     }
 
+    const fullRegularQuantity = item.quantity - item.upsizeQuantity;
+    const fulfillmentData = status === 'ENTREGADO'
+      ? {
+          status,
+          preparedRegularQuantity: fullRegularQuantity,
+          preparedUpsizeQuantity: item.upsizeQuantity,
+          deliveredRegularQuantity: fullRegularQuantity,
+          deliveredUpsizeQuantity: item.upsizeQuantity,
+        }
+      : status === 'LISTO'
+        ? {
+            status,
+            preparedRegularQuantity: fullRegularQuantity,
+            preparedUpsizeQuantity: item.upsizeQuantity,
+          }
+        : { status };
     await this.prisma.orderItem.update({
       where: { id: itemId },
-      data: { status },
+      data: fulfillmentData,
     });
 
-    // Sincronizar estado global de la orden
-    const allItems = await this.prisma.orderItem.findMany({
-      where: { orderId },
-    });
-
-    const activeItems = allItems.filter((i) => i.status !== 'CANCELADO');
-    const allDelivered = activeItems.length > 0 && activeItems.every((i) => i.status === 'ENTREGADO');
-    const allReady = activeItems.length > 0 && activeItems.every((i) => i.status === 'LISTO');
-    const hasCooking = activeItems.some((i) => i.status === 'EN_PREPARACION' || i.status === 'PENDIENTE');
-
-    let newStatus = item.order.status;
-    if (allDelivered) {
-      newStatus = 'ENTREGADO';
-    } else if (allReady) {
-      newStatus = 'LISTO';
-    } else if (hasCooking) {
-      newStatus = 'EN_PREPARACION';
-    }
-
-    await this.prisma.order.update({
-      where: { id: orderId },
-      data: { status: newStatus },
-    });
+    await this.syncOrderStatusFromFulfillment(orderId);
 
     await this.auditService.log({
       action: 'ORDER_ITEM_STATUS_UPDATED',
@@ -630,5 +677,54 @@ export class OrdersService {
     });
 
     return this.getOrderById(orderId);
+  }
+
+  async updateItemFulfillment(orderId: string, itemId: string, dto: UpdateItemFulfillmentDto, userId: string) {
+    const item = await this.prisma.orderItem.findUnique({ where: { id: itemId } });
+    if (!item || item.orderId !== orderId) throw new NotFoundException('Ítem no encontrado en este pedido');
+
+    const regularTotal = item.quantity - item.upsizeQuantity;
+    if (
+      dto.preparedRegularQuantity > regularTotal ||
+      dto.preparedUpsizeQuantity > item.upsizeQuantity ||
+      dto.deliveredRegularQuantity > dto.preparedRegularQuantity ||
+      dto.deliveredUpsizeQuantity > dto.preparedUpsizeQuantity
+    ) {
+      throw new BadRequestException('Las cantidades entregadas deben estar preparadas y no superar lo solicitado');
+    }
+
+    const allPrepared = dto.preparedRegularQuantity === regularTotal && dto.preparedUpsizeQuantity === item.upsizeQuantity;
+    const allDelivered = dto.deliveredRegularQuantity === regularTotal && dto.deliveredUpsizeQuantity === item.upsizeQuantity;
+    const status = allDelivered ? 'ENTREGADO' : allPrepared ? 'LISTO' : 'EN_PREPARACION';
+
+    await this.prisma.orderItem.update({
+      where: { id: itemId },
+      data: { ...dto, status },
+    });
+    await this.syncOrderStatusFromFulfillment(orderId);
+    await this.auditService.log({ action: 'ORDER_ITEM_FULFILLMENT_UPDATED', entity: 'OrderItem', entityId: itemId, userId, details: { orderId, ...dto } });
+    return this.getOrderById(orderId);
+  }
+
+  /** Calcula el estado persistido sin perder el detalle de unidades parciales. */
+  private async syncOrderStatusFromFulfillment(orderId: string) {
+    const allItems = await this.prisma.orderItem.findMany({ where: { orderId } });
+    const activeItems = allItems.filter((item) => item.status !== 'CANCELADO');
+    if (activeItems.length === 0) return;
+
+    const isFullyPrepared = (item: typeof activeItems[number]) =>
+      item.preparedRegularQuantity === item.quantity - item.upsizeQuantity &&
+      item.preparedUpsizeQuantity === item.upsizeQuantity;
+    const isFullyDelivered = (item: typeof activeItems[number]) =>
+      item.deliveredRegularQuantity === item.quantity - item.upsizeQuantity &&
+      item.deliveredUpsizeQuantity === item.upsizeQuantity;
+
+    const status = activeItems.every(isFullyDelivered)
+      ? 'ENTREGADO'
+      : activeItems.every(isFullyPrepared)
+        ? 'LISTO'
+        : 'EN_PREPARACION';
+
+    await this.prisma.order.update({ where: { id: orderId }, data: { status } });
   }
 }

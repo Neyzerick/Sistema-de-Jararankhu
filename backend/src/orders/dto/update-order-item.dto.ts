@@ -8,9 +8,10 @@ export class UpdateOrderItemDto {
   quantity?: number;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(100)
-  variant?: string;
+  @IsInt()
+  @Min(0)
+  @Max(20)
+  upsizeQuantity?: number;
 
   @IsOptional()
   @IsString()

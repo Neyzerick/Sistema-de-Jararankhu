@@ -31,7 +31,7 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
       },
       stay: {
         findUnique: vi.fn(),
-        update: vi.fn(),
+        update: vi.fn().mockResolvedValue({}),
         findMany: vi.fn(),
       },
       stayMember: {
@@ -43,6 +43,7 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
       orderItem: {
         findMany: vi.fn(),
         update: vi.fn(),
+        count: vi.fn().mockResolvedValue(0),
       },
       payment: {
         findFirst: vi.fn().mockResolvedValue({ paymentNumber: 5 }),
@@ -184,5 +185,157 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
     expect(historicalPayment.pricingVersionName).toBe('Tarifario Octubre 2026');
     expect(historicalPayment.details[0].unitPrice).toBe(6);
     expect(historicalPayment.details[0].description).toContain('Tarifario Octubre 2026');
+  });
+
+  it('al cobrar con monto reducido y justificación autorizada, debe liquidar integrantes y marcar la estadía como FINALIZADA y PAGADO', async () => {
+    const stayId = 'stay-reduced-1';
+    const memberId = 'member-reduced-1';
+
+    mockPrisma.stayMember.findMany.mockResolvedValue([
+      {
+        id: memberId,
+        stayId,
+        name: 'Ana',
+        startTime: new Date(Date.now() - 40 * 60000),
+        status: 'ACTIVO',
+        paymentStatus: 'PENDIENTE',
+        totalMinutes: null,
+        timeCost: null,
+        stay: { id: stayId, clientName: 'Grupo Ana', status: 'ACTIVA', paidAmount: 0 },
+      },
+    ]);
+
+    mockPrisma.stayMember.count.mockResolvedValue(0);
+    mockPrisma.orderItem.count.mockResolvedValue(0);
+
+    mockPrisma.payment.create.mockImplementation((args: any) => ({
+      id: 'pay-reduced-1',
+      ...args.data,
+    }));
+
+    mockPrisma.payment.findUniqueOrThrow.mockResolvedValue({
+      id: 'pay-reduced-1',
+      paymentNumber: 7,
+      pricingSchemeId: activePricingScheme.id,
+      pricingVersionName: activePricingScheme.name,
+      amount: 4, // Precio calculado normal sería 6 Bs, pero con descuento autorizado paga 4 Bs
+      method: 'EFECTIVO',
+      stay: null,
+      stayMember: null,
+      details: [],
+    });
+
+    await paymentsService.processPayment(
+      {
+        stayMemberIds: [memberId],
+        amount: 4,
+        isAmountModified: true,
+        modificationReason: 'Descuento autorizado por administración',
+        method: 'EFECTIVO' as any,
+      },
+      'cashier-user',
+    );
+
+    // Integrante debe quedar liquidado
+    expect(mockPrisma.stayMember.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: memberId },
+        data: expect.objectContaining({
+          status: 'FINALIZADO',
+          paymentStatus: 'PAGADO',
+        }),
+      }),
+    );
+
+    // Estadía debe quedar FINALIZADA y PAGADO (desapareciendo de cobros pendientes)
+    expect(mockPrisma.stay.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: stayId },
+        data: expect.objectContaining({
+          paymentStatus: 'PAGADO',
+          status: 'FINALIZADA',
+        }),
+      }),
+    );
+  });
+
+  it('getPendingStays debe excluir estadías con paymentStatus PAGADO o donde todos los integrantes están saldados y no hay saldo pendiente', async () => {
+    mockPrisma.stay.findMany.mockResolvedValue([
+      {
+        id: 'stay-settled',
+        clientName: 'Grupo Saldado',
+        peopleCount: 1,
+        startTime: new Date(Date.now() - 60 * 60000),
+        endTime: new Date(),
+        status: 'ACTIVA',
+        paymentStatus: 'PENDIENTE',
+        totalMinutes: 60,
+        timeCost: 6,
+        paidAmount: 6,
+        members: [
+          {
+            id: 'm-settled',
+            stayId: 'stay-settled',
+            name: 'Juan',
+            startTime: new Date(Date.now() - 60 * 60000),
+            endTime: new Date(),
+            totalMinutes: 60,
+            timeCost: 6,
+            paidAmount: 6,
+            status: 'FINALIZADO',
+            paymentStatus: 'PAGADO',
+          },
+        ],
+        orders: [],
+        user: { id: 'u1', username: 'cajero' },
+        createdAt: new Date(),
+      },
+      {
+        id: 'stay-active-unpaid',
+        clientName: 'Grupo Pendiente',
+        peopleCount: 1,
+        startTime: new Date(Date.now() - 30 * 60000),
+        endTime: null,
+        status: 'ACTIVA',
+        paymentStatus: 'PENDIENTE',
+        totalMinutes: null,
+        timeCost: null,
+        paidAmount: 0,
+        members: [
+          {
+            id: 'm-unpaid',
+            stayId: 'stay-active-unpaid',
+            name: 'Pedro',
+            startTime: new Date(Date.now() - 30 * 60000),
+            endTime: null,
+            totalMinutes: null,
+            timeCost: null,
+            paidAmount: 0,
+            status: 'ACTIVO',
+            paymentStatus: 'PENDIENTE',
+          },
+        ],
+        orders: [],
+        user: { id: 'u1', username: 'cajero' },
+        createdAt: new Date(),
+      },
+    ]);
+
+    const pendingStays = await paymentsService.getPendingStays();
+
+    // Solo debe devolver el grupo pendiente, excluyendo el grupo ya saldado
+    expect(pendingStays).toHaveLength(1);
+    expect(pendingStays[0].id).toBe('stay-active-unpaid');
+
+    // Debe auto-sanar el grupo saldado en BD
+    expect(mockPrisma.stay.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'stay-settled' },
+        data: expect.objectContaining({
+          status: 'FINALIZADA',
+          paymentStatus: 'PAGADO',
+        }),
+      }),
+    );
   });
 });

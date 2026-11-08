@@ -30,6 +30,18 @@ export class AuthController {
     return this.authService.logout(userId);
   }
 
+  @Post('refresh')
+  @UseGuards(JwtAuthGuard)
+  async refresh(@CurrentUser() user: {
+    sub: string;
+    username: string;
+    email: string;
+    roles: string[];
+    sessionStartedAt: number;
+  }) {
+    return this.authService.refreshSession(user);
+  }
+
   @Get('profile')
   @UseGuards(JwtAuthGuard)
   async getProfile(@CurrentUser('sub') userId: string) {

@@ -25,7 +25,7 @@ export class CreateMovementDto {
   })
   type: CashMovementTypeEnum;
 
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 2 }, { message: 'El monto debe tener como máximo dos decimales' })
   @Min(0.01, { message: 'El monto debe ser mayor a 0' })
   @Max(1000000, { message: 'El monto excede el máximo permitido' })
   amount: number;

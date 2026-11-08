@@ -10,6 +10,42 @@ const COOKIE_SECURE =
   (process.env.COOKIE_SECURE !== 'false' && process.env.NODE_ENV === 'production');
 
 /**
+ * La cookie no define su propio reloj: toma la duración directamente del `exp`
+ * firmado por el backend. Así no puede quedar desalineada del JWT.
+ */
+function getTokenMaxAge(accessToken: string): number | null {
+  try {
+    const payload = accessToken.split('.')[1];
+    if (!payload) return null;
+
+    const { exp } = JSON.parse(
+      Buffer.from(payload, 'base64url').toString('utf8'),
+    ) as { exp?: unknown };
+
+    if (typeof exp !== 'number') return null;
+    const remainingSeconds = Math.floor(exp - Date.now() / 1000);
+    return remainingSeconds > 0 ? remainingSeconds : null;
+  } catch {
+    return null;
+  }
+}
+
+function setSessionCookie(response: NextResponse, accessToken: string) {
+  const maxAge = getTokenMaxAge(accessToken);
+  if (!maxAge) {
+    throw new Error('El backend devolvió un token de sesión sin vencimiento válido');
+  }
+
+  response.cookies.set('session_token', accessToken, {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    maxAge,
+    secure: COOKIE_SECURE,
+  });
+}
+
+/**
  * BFF Proxy: Intercepta todas las peticiones /api/* del frontend,
  * lee la cookie HttpOnly `session_token` y reenvía al backend NestJS
  * con Authorization: Bearer. El token JWT nunca llega al JavaScript del navegador.
@@ -21,8 +57,48 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
   const search = request.nextUrl.search || '';
   const backendUrl = `${BACKEND_URL}${backendPath}${search}`;
 
+  // Este endpoint solo es de uso interno del BFF. Exponer su respuesta al
+  // navegador entregaría el JWT a JavaScript y anularía el uso de HttpOnly.
+  if (pathString === 'auth/refresh') {
+    return NextResponse.json({ message: 'No encontrado' }, { status: 404 });
+  }
+
   // Leer token desde cookie HttpOnly
   const sessionToken = request.cookies.get('session_token')?.value;
+
+  // El cliente llama a esta ruta únicamente tras actividad humana detectada
+  // (clic, teclado, toque o desplazamiento). No se reenvía el JWT al navegador.
+  // Así, los sondeos automáticos de pantallas operativas no alargan una sesión
+  // abandonada.
+  if (pathString === 'auth/session-activity' && request.method === 'POST') {
+    if (!sessionToken) {
+      return NextResponse.json({ message: 'No autenticado' }, { status: 401 });
+    }
+
+    try {
+      const refreshResponse = await fetch(`${BACKEND_URL}/api/auth/refresh`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sessionToken}`,
+        },
+      });
+      const refreshData = await refreshResponse.json().catch(() => null);
+
+      if (!refreshResponse.ok || !refreshData?.access_token) {
+        return NextResponse.json(refreshData, { status: refreshResponse.status });
+      }
+
+      const response = NextResponse.json({ message: 'Sesión renovada' });
+      setSessionCookie(response, refreshData.access_token);
+      return response;
+    } catch {
+      return NextResponse.json(
+        { message: 'No se pudo renovar la sesión' },
+        { status: 503 },
+      );
+    }
+  }
 
   // Optimización: Si se solicita el perfil sin cookie de sesión, sabemos que no hay usuario activo.
   // Retornamos 401 directo para evitar peticiones de red innecesarias y ruidos de consola.
@@ -46,6 +122,9 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
   const fetchOptions: RequestInit = {
     method: request.method,
     headers,
+    // Los estados de pedidos/cocina son operativos y no deben reutilizar una
+    // respuesta anterior: un borrador nunca puede verse como enviado.
+    cache: 'no-store',
   };
 
   // Incluir body para métodos que lo soportan
@@ -100,14 +179,15 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
 
     const response = NextResponse.json(safeData, { status: backendResponse.status });
 
-    // Establecer cookie HttpOnly segura
-    response.cookies.set('session_token', access_token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 7200, // 2 horas (alineado con JWT_EXPIRATION)
-      secure: COOKIE_SECURE,
-    });
+    // Establecer cookie HttpOnly con la misma vigencia que el JWT firmado.
+    try {
+      setSessionCookie(response, access_token);
+    } catch {
+      return NextResponse.json(
+        { message: 'No se pudo establecer una sesión válida' },
+        { status: 502 },
+      );
+    }
 
     return response;
   }
@@ -135,7 +215,9 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
   }
 
   // ─── Caso general: Reenviar respuesta tal cual ───
-  return NextResponse.json(data, { status: backendResponse.status });
+  const response = NextResponse.json(data, { status: backendResponse.status });
+
+  return response;
 }
 
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { User, getDefaultRouteForUser, isRouteAllowedForUser } from '../lib/auth';
 import { apiFetch } from '../lib/api';
@@ -22,6 +22,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // El token se gestiona en una cookie HttpOnly; el cliente no lo manipula.
   const token: string | null = null;
   const [isLoading, setIsLoading] = useState(true);
+  const lastUserActivityRef = useRef(0);
+  const lastRenewalRef = useRef(0);
   const router = useRouter();
   const pathname = usePathname();
 
@@ -50,6 +52,58 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isMounted = false;
     };
   }, []);
+
+  // Renovar solamente a partir de actividad humana. Esto distingue una sesión
+  // usada de las peticiones automáticas de actualización de Pedidos/Cocina.
+  useEffect(() => {
+    if (!user) return;
+
+    if (lastUserActivityRef.current === 0) {
+      lastUserActivityRef.current = Date.now();
+    }
+
+    const markUserActivity = () => {
+      lastUserActivityRef.current = Date.now();
+    };
+    const events: (keyof WindowEventMap)[] = [
+      'pointerdown',
+      'keydown',
+      'touchstart',
+      'scroll',
+    ];
+    events.forEach((event) => window.addEventListener(event, markUserActivity, { passive: true }));
+
+    const heartbeat = window.setInterval(() => {
+      const now = Date.now();
+      const idleForMs = now - lastUserActivityRef.current;
+      const oneHour = 60 * 60 * 1000;
+      const renewalInterval = 5 * 60 * 1000;
+
+      if (idleForMs >= oneHour) {
+        // La cookie ya venció (o está por vencer); reflejarlo de inmediato en
+        // la interfaz, sin esperar a que el usuario haga otra operación.
+        apiFetch('/auth/logout', { method: 'POST' }).catch(() => { });
+        setUser(null);
+        router.replace('/login');
+        return;
+      }
+
+      if (now - lastRenewalRef.current < renewalInterval) {
+        return;
+      }
+
+      lastRenewalRef.current = now;
+      apiFetch('/auth/session-activity', { method: 'POST' }).catch(() => {
+        // No se fuerza logout ante un corte de red transitorio. La próxima
+        // operación autenticada recibirá la respuesta real del servidor.
+      });
+    }, 60 * 1000);
+
+    return () => {
+      events.forEach((event) => window.removeEventListener(event, markUserActivity));
+      window.clearInterval(heartbeat);
+    };
+  }, [router, user]);
 
   // Guardia de rutas:
   // 1. Si no hay usuario y está en /dashboard, redirige a /login
@@ -81,6 +135,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       body: JSON.stringify({ username, password }),
     });
 
+    lastUserActivityRef.current = Date.now();
+    lastRenewalRef.current = Date.now();
     setUser(res.user);
 
     if (res.user.mustChangePassword) {

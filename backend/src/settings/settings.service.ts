@@ -274,6 +274,7 @@ export class SettingsService {
     return schemes.map((s) => ({
       ...s,
       allDayRate: Number(s.allDayRate),
+      upsizePrice: Number(s.upsizePrice),
       tiers: s.tiers.map((t) => ({
         ...t,
         price: Number(t.price),
@@ -308,6 +309,7 @@ export class SettingsService {
         startDate: new Date(),
         allDayRate: dto.allDayRate ?? 30.0,
         drinksPerPerson: dto.drinksPerPerson ?? 1,
+        upsizePrice: dto.upsizePrice ?? 4,
         createdById: userId,
         tiers: {
           create: dto.tiers.map((t, index) => ({
@@ -341,6 +343,7 @@ export class SettingsService {
         name: created.name,
         isActive: created.isActive,
         allDayRate: created.allDayRate,
+      upsizePrice: created.upsizePrice,
         tiersCount: created.tiers.length,
       },
     });
@@ -348,6 +351,7 @@ export class SettingsService {
     return {
       ...created,
       allDayRate: Number(created.allDayRate),
+      upsizePrice: Number(created.upsizePrice),
       tiers: created.tiers.map((t) => ({
         ...t,
         price: Number(t.price),
@@ -405,6 +409,7 @@ export class SettingsService {
     return {
       ...updated,
       allDayRate: Number(updated.allDayRate),
+      upsizePrice: Number(updated.upsizePrice),
       tiers: updated.tiers.map((t) => ({
         ...t,
         price: Number(t.price),

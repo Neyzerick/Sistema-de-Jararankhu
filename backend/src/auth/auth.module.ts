@@ -23,7 +23,10 @@ import { AUTH_CONSTANTS } from './auth.constants.js';
           secret,
           signOptions: {
             algorithm: AUTH_CONSTANTS.JWT_ALGORITHM,
-            expiresIn: (configService.get<string>('JWT_EXPIRATION') || '8h') as any,
+            // Cada JWT representa la ventana máxima de inactividad. El BFF lo
+            // renueva tras actividad autenticada, por lo que no se duplica esta
+            // duración en el frontend.
+            expiresIn: (configService.get<string>('SESSION_IDLE_TIMEOUT') || '1h') as any,
           },
         };
       },

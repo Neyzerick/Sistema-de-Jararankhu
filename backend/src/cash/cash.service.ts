@@ -16,6 +16,90 @@ export class CashService {
     private readonly auditService: AuditService,
   ) {}
 
+  private readonly cashDenominations = new Set(['200', '100', '50', '20', '10', '5', '2', '1', '0.5', '0.2', '0.1']);
+
+  private assertCurrencyAmount(amount: number, label: string) {
+    if (!Number.isFinite(amount) || Math.round(amount * 100) !== amount * 100) {
+      throw new BadRequestException(`${label} debe ser un monto válido con máximo dos decimales`);
+    }
+  }
+
+  /** Mantiene efectivo y QR como libros separados; tarjeta no es un medio operativo. */
+  private calculateBalances(
+    initialCash: number,
+    payments: Array<{ method: string; amount: unknown; amountCash?: unknown; amountQr?: unknown }>,
+    movements: Array<{ type: string; method: string; amount: unknown }>,
+  ) {
+    let totalCashSales = 0;
+    let totalQrSales = 0;
+    let totalCashIn = 0;
+    let totalCashOut = 0;
+    let totalQrIn = 0;
+    let totalQrOut = 0;
+
+    for (const payment of payments) {
+      const amount = Number(payment.amount);
+      if (payment.method === 'MIXTO') {
+        totalCashSales += Number(payment.amountCash || 0);
+        totalQrSales += Number(payment.amountQr || 0);
+      } else if (payment.method === 'EFECTIVO') {
+        totalCashSales += amount;
+      } else if (payment.method === 'QR' || payment.method === 'TRANSFERENCIA') {
+        // TRANSFERENCIA solo se mantiene para visualizar registros históricos
+        // como saldo digital; no puede crearse en nuevos cobros.
+        totalQrSales += amount;
+      }
+    }
+
+    for (const movement of movements) {
+      const amount = Number(movement.amount);
+      const isQr = movement.method === 'QR';
+      if (movement.type === 'INGRESO') {
+        if (isQr) totalQrIn += amount;
+        else totalCashIn += amount;
+      } else if (movement.type === 'EGRESO') {
+        if (isQr) totalQrOut += amount;
+        else totalCashOut += amount;
+      }
+    }
+
+    const expectedCash = Number((initialCash + totalCashSales + totalCashIn - totalCashOut).toFixed(2));
+    const qrBalance = Number((totalQrSales + totalQrIn - totalQrOut).toFixed(2));
+    return {
+      totalCashSales: Number(totalCashSales.toFixed(2)),
+      totalQrSales: Number(totalQrSales.toFixed(2)),
+      totalCashIn: Number(totalCashIn.toFixed(2)),
+      totalCashOut: Number(totalCashOut.toFixed(2)),
+      totalQrIn: Number(totalQrIn.toFixed(2)),
+      totalQrOut: Number(totalQrOut.toFixed(2)),
+      expectedCash,
+      qrBalance,
+      totalSales: Number((totalCashSales + totalQrSales).toFixed(2)),
+      totalIngresos: Number((totalCashSales + totalQrSales + totalCashIn + totalQrIn).toFixed(2)),
+      totalEgresos: Number((totalCashOut + totalQrOut).toFixed(2)),
+    };
+  }
+
+  private validateCashCount(actualCash: number, details?: Record<string, number>) {
+    this.assertCurrencyAmount(actualCash, 'El efectivo contado');
+    if (!details) return;
+
+    let calculatedCash = 0;
+    for (const [denomination, count] of Object.entries(details)) {
+      if (!this.cashDenominations.has(denomination)) {
+        throw new BadRequestException(`La denominación ${denomination} no es válida para el arqueo`);
+      }
+      if (!Number.isInteger(count) || count < 0 || count > 10000) {
+        throw new BadRequestException(`El desglose de efectivo contiene un valor inválido para la denominación ${denomination}`);
+      }
+      calculatedCash += Number(denomination) * count;
+    }
+    calculatedCash = Number(calculatedCash.toFixed(2));
+    if (calculatedCash !== actualCash) {
+      throw new BadRequestException('El efectivo declarado debe coincidir exactamente con el desglose de billetes y monedas');
+    }
+  }
+
   async getCurrentShift() {
     const shift = await this.prisma.cashShift.findFirst({
       where: { status: 'ABIERTO' },
@@ -79,68 +163,15 @@ export class CashService {
 
     const initialCash = Number(shift.initialCash);
 
-    let totalCashSales = 0;
-    let totalQrSales = 0;
-    let totalCardSales = 0;
-
-    for (const payment of shift.payments) {
-      const amount = Number(payment.amount);
-      if (payment.method === 'MIXTO') {
-        totalCashSales += Number(payment.amountCash || 0);
-        totalQrSales += Number(payment.amountQr || 0);
-      } else if (payment.method === 'EFECTIVO') {
-        totalCashSales += amount;
-      } else if (payment.method === 'QR' || payment.method === 'TRANSFERENCIA') {
-        totalQrSales += amount;
-      } else if (payment.method === 'TARJETA') {
-        totalCardSales += amount;
-      }
-    }
-
-    const totalSales = Number((totalCashSales + totalQrSales + totalCardSales).toFixed(2));
-
-    let totalCashIn = 0;
-    let totalCashOut = 0;
-    let totalQrIn = 0;
-    let totalQrOut = 0;
-
-    for (const movement of shift.movements) {
-      const amount = Number(movement.amount);
-      const isQr = movement.method === 'QR';
-      if (movement.type === 'INGRESO') {
-        if (isQr) totalQrIn += amount;
-        else totalCashIn += amount;
-      } else if (movement.type === 'EGRESO') {
-        if (isQr) totalQrOut += amount;
-        else totalCashOut += amount;
-      }
-    }
-
-    const totalIngresos = Number((totalSales + totalCashIn + totalQrIn).toFixed(2));
-    const totalGastos = Number((totalCashOut + totalQrOut).toFixed(2));
-
-    // Fórmula oficial Jararankhu:
-    // SALDO CIERRE = SALDO ANTERIOR + TOTAL INGRESOS EFECTIVO - TOTAL GASTOS EFECTIVO
-    const expectedCash = Number(
-      (initialCash + totalCashSales + totalCashIn - totalCashOut).toFixed(2),
-    );
+    const balances = this.calculateBalances(initialCash, shift.payments, shift.movements);
 
     return {
       ...shift,
       initialCash,
-      expectedCash,
+      canEditInitialCash: shift.payments.length === 0,
       actualCash: shift.actualCash ? Number(shift.actualCash) : null,
       difference: shift.difference ? Number(shift.difference) : null,
-      totalSales,
-      totalCashSales: Number(totalCashSales.toFixed(2)),
-      totalQrSales: Number(totalQrSales.toFixed(2)),
-      totalCardSales: Number(totalCardSales.toFixed(2)),
-      totalCashIn: Number(totalCashIn.toFixed(2)),
-      totalCashOut: Number(totalCashOut.toFixed(2)),
-      totalQrIn: Number(totalQrIn.toFixed(2)),
-      totalQrOut: Number(totalQrOut.toFixed(2)),
-      totalIngresos,
-      totalGastos,
+      ...balances,
       movements: shift.movements.map((m) => ({
         ...m,
         amount: Number(m.amount),
@@ -172,6 +203,7 @@ export class CashService {
   }
 
   async openShift(dto: OpenShiftDto, userId: string) {
+    this.assertCurrencyAmount(dto.initialCash, 'El fondo inicial');
     const activeShift = await this.prisma.cashShift.findFirst({
       where: { status: 'ABIERTO' },
     });
@@ -207,6 +239,46 @@ export class CashService {
     return this.getCurrentShift();
   }
 
+  async updateInitialCash(shiftId: string, initialCash: number, userId: string) {
+    this.assertCurrencyAmount(initialCash, 'El saldo anterior');
+    // La condición se ejecuta en la misma actualización: no basta con ocultar
+    // el botón en frontend, porque un cliente podría intentar llamar la API.
+    const updated = await this.prisma.cashShift.updateMany({
+      where: {
+        id: shiftId,
+        status: 'ABIERTO',
+        payments: { none: { status: 'COMPLETADO' } },
+      },
+      data: { initialCash },
+    });
+
+    if (updated.count === 0) {
+      const shift = await this.prisma.cashShift.findUnique({
+        where: { id: shiftId },
+        include: { _count: { select: { payments: { where: { status: 'COMPLETADO' } } } } },
+      });
+
+      if (!shift) throw new NotFoundException('Turno de caja no encontrado');
+      if (shift.status !== 'ABIERTO') {
+        throw new BadRequestException('No se puede modificar el saldo de un turno cerrado');
+      }
+      if (shift._count.payments > 0) {
+        throw new BadRequestException('El saldo anterior no puede modificarse después del primer cobro');
+      }
+      throw new BadRequestException('No se pudo modificar el saldo anterior');
+    }
+
+    await this.auditService.log({
+      action: 'CASH_INITIAL_BALANCE_UPDATED',
+      entity: 'CashShift',
+      entityId: shiftId,
+      userId,
+      details: { initialCash },
+    });
+
+    return this.getCurrentShift();
+  }
+
 
   async closeShift(shiftId: string, dto: CloseShiftDto, userId: string) {
     const shift = await this.prisma.cashShift.findUnique({
@@ -225,61 +297,14 @@ export class CashService {
       throw new BadRequestException('El turno de caja ya se encuentra cerrado');
     }
 
-    // Validar el desglose de billetes/monedas (cantidades enteras no negativas)
-    if (dto.cashCountDetails) {
-      for (const [denomination, count] of Object.entries(dto.cashCountDetails)) {
-        if (
-          typeof count !== 'number' ||
-          !Number.isFinite(count) ||
-          !Number.isInteger(count) ||
-          count < 0
-        ) {
-          throw new BadRequestException(
-            `El desglose de efectivo contiene un valor inválido para la denominación ${denomination}`,
-          );
-        }
-      }
-    }
-
     const initialCash = Number(shift.initialCash);
-
-    let totalCashSales = 0;
-    let totalQrSales = 0;
-    let totalCardSales = 0;
-
-    for (const payment of shift.payments) {
-      const amount = Number(payment.amount);
-      if (payment.method === 'MIXTO') {
-        totalCashSales += Number(payment.amountCash || 0);
-        totalQrSales += Number(payment.amountQr || 0);
-      } else if (payment.method === 'EFECTIVO') {
-        totalCashSales += amount;
-      } else if (payment.method === 'QR' || payment.method === 'TRANSFERENCIA') {
-        totalQrSales += amount;
-      } else if (payment.method === 'TARJETA') {
-        totalCardSales += amount;
-      }
-    }
-
-    const totalSales = Number((totalCashSales + totalQrSales + totalCardSales).toFixed(2));
-
-    let totalCashIn = 0;
-    let totalCashOut = 0;
-
-    for (const movement of shift.movements) {
-      const amount = Number(movement.amount);
-      if (movement.type === 'INGRESO') {
-        totalCashIn += amount;
-      } else if (movement.type === 'EGRESO') {
-        totalCashOut += amount;
-      }
-    }
-
-    const expectedCash = Number(
-      (initialCash + totalCashSales + totalCashIn - totalCashOut).toFixed(2),
-    );
+    this.validateCashCount(dto.actualCash, dto.cashCountDetails);
+    const balances = this.calculateBalances(initialCash, shift.payments, shift.movements);
     const actualCash = Number(dto.actualCash.toFixed(2));
-    const difference = Number((actualCash - expectedCash).toFixed(2));
+    const difference = Number((actualCash - balances.expectedCash).toFixed(2));
+    if (difference !== 0 && (!dto.notes || dto.notes.trim().length < 10)) {
+      throw new BadRequestException('Debes registrar una observación de al menos 10 caracteres cuando exista faltante o sobrante de efectivo');
+    }
 
     const updatedNotes = dto.notes
       ? shift.notes
@@ -293,14 +318,13 @@ export class CashService {
         status: 'CERRADO',
         closedByUserId: userId,
         closedAt: new Date(),
-        expectedCash,
+        expectedCash: balances.expectedCash,
         actualCash,
         difference,
-        subtotalCash: totalCashSales,
-        subtotalQr: totalQrSales,
-        totalCard: totalCardSales,
-        totalQr: totalQrSales,
-        totalSales,
+        subtotalCash: balances.totalCashSales,
+        subtotalQr: balances.totalQrSales,
+        totalQr: balances.qrBalance,
+        totalSales: balances.totalSales,
         cashCountDetails: dto.cashCountDetails ? (dto.cashCountDetails as any) : undefined,
         notes: updatedNotes,
 
@@ -330,13 +354,17 @@ export class CashService {
       userId,
       details: {
         initialCash,
-        expectedCash,
+        expectedCash: balances.expectedCash,
         actualCash,
         difference,
-        totalSales,
-        totalCashSales,
-        totalQrSales,
-        totalCardSales,
+        totalSales: balances.totalSales,
+        totalCashSales: balances.totalCashSales,
+        totalQrSales: balances.totalQrSales,
+        totalCashIn: balances.totalCashIn,
+        totalCashOut: balances.totalCashOut,
+        totalQrIn: balances.totalQrIn,
+        totalQrOut: balances.totalQrOut,
+        qrBalance: balances.qrBalance,
         cashCountDetails: dto.cashCountDetails || null,
       },
     });
@@ -349,46 +377,61 @@ export class CashService {
       difference: closedShift.difference ? Number(closedShift.difference) : null,
       subtotalCash: closedShift.subtotalCash ? Number(closedShift.subtotalCash) : null,
       subtotalQr: closedShift.subtotalQr ? Number(closedShift.subtotalQr) : null,
-      totalCard: closedShift.totalCard ? Number(closedShift.totalCard) : null,
       totalQr: closedShift.totalQr ? Number(closedShift.totalQr) : null,
       totalSales: closedShift.totalSales ? Number(closedShift.totalSales) : null,
     };
   }
 
   async createMovement(shiftId: string, dto: CreateMovementDto, userId: string) {
-    const shift = await this.prisma.cashShift.findUnique({
-      where: { id: shiftId },
-    });
-
-    if (!shift) {
-      throw new NotFoundException('Turno de caja no encontrado');
-    }
-
-    if (shift.status !== 'ABIERTO') {
-      throw new BadRequestException('No se pueden registrar movimientos en un turno de caja cerrado');
-    }
-
     const movementMethod = dto.method || 'EFECTIVO';
+    this.assertCurrencyAmount(dto.amount, 'El monto del movimiento');
+    if (!dto.reason?.trim()) {
+      throw new BadRequestException('El concepto o motivo del movimiento es obligatorio');
+    }
 
-    const movement = await this.prisma.cashMovement.create({
-      data: {
-        cashShiftId: shiftId,
-        userId,
-        type: dto.type,
-        method: movementMethod,
-        amount: dto.amount,
-        reason: dto.reason,
-      },
-      include: {
-        user: {
-          select: {
-            id: true,
-            username: true,
-            email: true,
+    // La validación y la inserción comparten transacción para que dos egresos
+    // concurrentes no puedan dejar un saldo de efectivo o QR negativo.
+    const movement = await this.prisma.$transaction(async (tx) => {
+      const shift = await tx.cashShift.findUnique({
+        where: { id: shiftId },
+        include: {
+          payments: { where: { status: 'COMPLETADO' } },
+          movements: true,
+        },
+      });
+
+      if (!shift) throw new NotFoundException('Turno de caja no encontrado');
+      if (shift.status !== 'ABIERTO') {
+        throw new BadRequestException('No se pueden registrar movimientos en un turno de caja cerrado');
+      }
+
+      const balances = this.calculateBalances(Number(shift.initialCash), shift.payments, shift.movements);
+      if (dto.type === 'EGRESO') {
+        const available = movementMethod === 'QR' ? balances.qrBalance : balances.expectedCash;
+        if (dto.amount > available) {
+          const medium = movementMethod === 'QR' ? 'QR' : 'efectivo';
+          throw new BadRequestException(
+            `El egreso de Bs ${dto.amount.toFixed(2)} supera el saldo disponible en ${medium} (Bs ${available.toFixed(2)})`,
+          );
+        }
+      }
+
+      return tx.cashMovement.create({
+        data: {
+          cashShiftId: shiftId,
+          userId,
+          type: dto.type,
+          method: movementMethod,
+          amount: dto.amount,
+          reason: dto.reason.trim(),
+        },
+        include: {
+          user: {
+            select: { id: true, username: true, email: true },
           },
         },
-      },
-    });
+      });
+    }, { isolationLevel: 'Serializable' });
 
     await this.auditService.log({
       action: 'CASH_MOVEMENT_CREATED',
@@ -456,7 +499,6 @@ export class CashService {
         expectedCash: s.expectedCash ? Number(s.expectedCash) : null,
         actualCash: s.actualCash ? Number(s.actualCash) : null,
         difference: s.difference ? Number(s.difference) : null,
-        totalCard: s.totalCard ? Number(s.totalCard) : null,
         totalQr: s.totalQr ? Number(s.totalQr) : null,
         totalSales: s.totalSales ? Number(s.totalSales) : null,
       })),

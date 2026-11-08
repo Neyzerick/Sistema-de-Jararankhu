@@ -9,7 +9,7 @@ import {
 } from 'class-validator';
 
 export class CloseShiftDto {
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 2 }, { message: 'El efectivo contado debe tener como máximo dos decimales' })
   @Min(0, { message: 'El efectivo contado físicamente no puede ser negativo' })
   @Max(1000000, { message: 'El efectivo contado excede el máximo permitido' })
   actualCash: number;

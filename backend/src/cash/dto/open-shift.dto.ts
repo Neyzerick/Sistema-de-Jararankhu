@@ -6,7 +6,7 @@ export enum ShiftTypeDto {
 }
 
 export class OpenShiftDto {
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 2 }, { message: 'El fondo inicial debe tener como máximo dos decimales' })
   @Min(0, { message: 'El fondo inicial de caja no puede ser negativo' })
   @Max(1000000, { message: 'El fondo inicial de caja excede el máximo permitido' })
   initialCash: number;

@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
   Body,
   Param,
   Query,
@@ -14,6 +15,7 @@ import { CashService } from './cash.service.js';
 import { OpenShiftDto } from './dto/open-shift.dto.js';
 import { CloseShiftDto } from './dto/close-shift.dto.js';
 import { CreateMovementDto } from './dto/create-movement.dto.js';
+import { UpdateInitialCashDto } from './dto/update-initial-cash.dto.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
@@ -37,6 +39,16 @@ export class CashController {
     @CurrentUser('sub') currentUserId: string,
   ) {
     return this.cashService.openShift(dto, currentUserId);
+  }
+
+  @Patch(':id/initial-cash')
+  @Roles('ADMINISTRADOR', 'CAJERO')
+  updateInitialCash(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateInitialCashDto,
+    @CurrentUser('sub') currentUserId: string,
+  ) {
+    return this.cashService.updateInitialCash(id, dto.initialCash, currentUserId);
   }
 
   @Post(':id/close')

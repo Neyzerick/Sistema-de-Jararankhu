@@ -27,6 +27,7 @@ export interface SchemeWithDetails {
   endDate: Date | null;
   allDayRate: number;
   drinksPerPerson: number;
+  upsizePrice: number;
   tiers: Array<{
     id?: string;
     fromMinutes: number;
@@ -173,6 +174,7 @@ export class PricingService {
       endDate: active.endDate,
       allDayRate: Number(active.allDayRate),
       drinksPerPerson: active.drinksPerPerson,
+      upsizePrice: Number(active.upsizePrice),
       tiers: active.tiers.map((t) => ({
         id: t.id,
         fromMinutes: t.fromMinutes,

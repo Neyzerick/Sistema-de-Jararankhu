@@ -18,6 +18,9 @@ export class PaymentsService {
   ) {}
 
   async processPayment(dto: CreatePaymentDto, userId: string) {
+    if (!['EFECTIVO', 'QR', 'MIXTO'].includes(dto.method)) {
+      throw new BadRequestException('Solo se aceptan cobros en EFECTIVO, QR o una combinación de ambos');
+    }
     // 0. Validar que exista tarifario activo en la base de datos
     const activePricingScheme = await this.pricingService.getActivePricingScheme();
 
@@ -229,25 +232,28 @@ export class PaymentsService {
         if (!item.isComplimentary) {
           expectedPending += Number(item.menuItem.price || 0) * item.quantity;
         }
+        expectedPending += Number(item.upsizeUnitPrice || 0) * item.upsizeQuantity;
       }
     } else if (stay && selectedMembers.length === 0) {
       const unpaidItems = await this.prisma.orderItem.findMany({
         where: {
           order: { stayId: stay.id },
           isPaid: false,
-          isComplimentary: false,
         },
         include: { menuItem: true },
       });
 
       for (const item of unpaidItems) {
         expectedPending += Number(item.menuItem.price || 0) * item.quantity;
+        expectedPending += Number(item.upsizeUnitPrice || 0) * item.upsizeQuantity;
       }
     }
 
     expectedPending = Number(expectedPending.toFixed(2));
     const MAX_OVERPAY_TOLERANCE = 0.5;
-    const hasAuthorizedModification = Boolean(dto.modificationReason && dto.modificationReason.trim().length > 0);
+    const hasAuthorizedModification = Boolean(
+      (dto.modificationReason && dto.modificationReason.trim().length > 0) || dto.isAmountModified,
+    );
 
     if (!hasAuthorizedModification && expectedPending > 0 && dto.amount > expectedPending + MAX_OVERPAY_TOLERANCE) {
       throw new BadRequestException(
@@ -257,7 +263,9 @@ export class PaymentsService {
 
     // Un pago al grupo sin seleccionar integrantes/ítems puede ser parcial
     // (división de cuenta): en ese caso no se liquidan integrantes ni consumos.
+    // Si cuenta con justificación / modificación autorizada, NO es pago parcial, es liquidación autorizada con descuento.
     const isPartialGroupPayment =
+      !hasAuthorizedModification &&
       selectedMembers.length === 0 &&
       (!dto.orderItemIds || dto.orderItemIds.length === 0) &&
       Boolean(stay) &&
@@ -400,9 +408,7 @@ export class PaymentsService {
         if (!item.isComplimentary) {
           const unitPrice = Number(item.menuItem?.price || 0);
           const subtotal = Number((unitPrice * item.quantity).toFixed(2));
-          const prodDesc = item.menuItem?.name
-            ? `${item.menuItem.name}${item.variant ? ` (${item.variant})` : ''}`
-            : 'Producto de cafetería';
+          const prodDesc = item.menuItem?.name || 'Producto de cafetería';
 
           await tx.paymentDetail.create({
             data: {
@@ -411,6 +417,22 @@ export class PaymentsService {
               description: prodDesc,
               quantity: item.quantity,
               unitPrice,
+              subtotal,
+              orderItemId: item.id,
+            },
+          });
+        }
+
+        if (item.upsizeQuantity > 0) {
+          const upsizeUnitPrice = Number(item.upsizeUnitPrice || 0);
+          const subtotal = Number((upsizeUnitPrice * item.upsizeQuantity).toFixed(2));
+          await tx.paymentDetail.create({
+            data: {
+              paymentId: createdPayment.id,
+              type: 'PRODUCTO',
+              description: `${item.menuItem?.name || 'Bebida'} — Agrandado`,
+              quantity: item.upsizeQuantity,
+              unitPrice: upsizeUnitPrice,
               subtotal,
               orderItemId: item.id,
             },
@@ -441,10 +463,26 @@ export class PaymentsService {
           },
         });
 
+        // Verificar si quedan consumos adicionales con pago pendiente en la estadía
+        const remainingUnpaidItems = await tx.orderItem.count({
+          where: {
+            order: { stayId: stay.id },
+            id: dto.orderItemIds && dto.orderItemIds.length > 0 ? { notIn: dto.orderItemIds } : undefined,
+            isPaid: false,
+            isComplimentary: false,
+          },
+        });
+
+        const isAmountSufficient =
+          hasAuthorizedModification ||
+          expectedPending - dto.amount <= MAX_OVERPAY_TOLERANCE;
+
         const allSettled =
           remainingUnpaidMembers === 0 &&
+          remainingUnpaidItems === 0 &&
           !isPartialGroupPayment &&
-          expectedPending - dto.amount <= MAX_OVERPAY_TOLERANCE;
+          isAmountSufficient;
+
         const newPaymentStatus = allSettled ? 'PAGADO' : 'PENDIENTE';
 
         await tx.stay.update({
@@ -453,6 +491,7 @@ export class PaymentsService {
             paidAmount: newPaid,
             paymentStatus: newPaymentStatus,
             ...(allSettled && stay.status === 'ACTIVA' ? { status: 'FINALIZADA', endTime: now } : {}),
+            ...(allSettled && !stay.timeCost ? { timeCost: newPaid } : {}),
           },
         });
       }
@@ -523,12 +562,8 @@ export class PaymentsService {
     // Buscamos todas las estadías activas o finalizadas que tienen pagos pendientes
     const stays = await this.prisma.stay.findMany({
       where: {
-        OR: [
-          // 1. Estadías activas
-          { status: 'ACTIVA' },
-          // 2. Estadías finalizadas pero con cobro pendiente
-          { status: 'FINALIZADA', paymentStatus: 'PENDIENTE' },
-        ],
+        status: { in: ['ACTIVA', 'FINALIZADA'] },
+        paymentStatus: { not: 'PAGADO' },
       },
       include: {
         members: {
@@ -555,7 +590,6 @@ export class PaymentsService {
         menuItemId: item.menuItemId,
         name: item.menuItem.name,
         quantity: item.quantity,
-        variant: item.variant,
         notes: item.notes,
         isComplimentary: item.isComplimentary,
         isPaid: item.isPaid,
@@ -642,8 +676,36 @@ export class PaymentsService {
       };
     });
 
+    // Filtrar estadías saldadas y auto-sanar en BD si quedaron con estado activo/pendiente
+    const pendingResult: typeof result = [];
+    for (const s of result) {
+      if (s.paymentStatus === 'PAGADO') continue;
+
+      const unpaidMembersCount = (s.members || []).filter((m) => m.paymentStatus !== 'PAGADO').length;
+      const unpaidOrdersCount = (s.additionalOrders || []).filter((o) => !o.isPaid).length;
+
+      // Si no quedan integrantes por cobrar, no quedan consumos por cobrar y el saldo restante es 0
+      if (unpaidMembersCount === 0 && unpaidOrdersCount === 0 && s.remainingBalance <= 0) {
+        if (s.status === 'ACTIVA' || s.paymentStatus === 'PENDIENTE') {
+          try {
+            await this.prisma.stay.update({
+              where: { id: s.id },
+              data: {
+                status: 'FINALIZADA',
+                paymentStatus: 'PAGADO',
+                endTime: s.endTime || now,
+              },
+            });
+          } catch {}
+        }
+        continue;
+      }
+
+      pendingResult.push(s);
+    }
+
     // Ordenar: primero los grupos que tienen miembros finalizados listos para cobrar
-    return result.sort((a, b) => {
+    return pendingResult.sort((a, b) => {
       if (a.finalizedUnpaidCount > 0 && b.finalizedUnpaidCount === 0) return -1;
       if (a.finalizedUnpaidCount === 0 && b.finalizedUnpaidCount > 0) return 1;
       return new Date(b.startTime).getTime() - new Date(a.startTime).getTime();

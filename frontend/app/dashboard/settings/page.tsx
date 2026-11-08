@@ -74,6 +74,7 @@ interface PricingSchemeDto {
   endDate: string | null;
   allDayRate: number;
   drinksPerPerson: number;
+  upsizePrice: number;
   createdById: string | null;
   createdAt: string;
   createdBy?: {
@@ -174,6 +175,7 @@ export default function SettingsPage() {
     description: '',
     allDayRate: 30,
     drinksPerPerson: 1,
+    upsizePrice: 4,
     isActive: true,
     tiers: [
       { fromMinutes: 0, toMinutes: 66, price: 6 },
@@ -385,6 +387,7 @@ export default function SettingsPage() {
           description: schemeForm.description.trim() || null,
           allDayRate: Number(schemeForm.allDayRate),
           drinksPerPerson: Number(schemeForm.drinksPerPerson),
+          upsizePrice: Number(schemeForm.upsizePrice),
           isActive: schemeForm.isActive,
           tiers: schemeForm.tiers.map((t, idx) => ({
             fromMinutes: Number(t.fromMinutes),
@@ -1412,6 +1415,23 @@ export default function SettingsPage() {
                     }
                     className="w-full rounded-xl border border-white/10 bg-[#09101c] px-3 py-2 text-xs text-white font-mono font-bold focus:border-[#7c5cff] focus:outline-none"
                   />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-300 mb-1">
+                    Agrandado de bebida (Bs)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    value={schemeForm.upsizePrice}
+                    onChange={(e) =>
+                      setSchemeForm({ ...schemeForm, upsizePrice: parseFloat(e.target.value) || 0 })
+                    }
+                    className="w-full rounded-xl border border-white/10 bg-[#09101c] px-3 py-2 text-xs text-white font-mono font-bold focus:border-[#7c5cff] focus:outline-none"
+                  />
+                  <p className="mt-1 text-[10px] text-slate-500">Aplica a frappés y bebidas frías.</p>
                 </div>
               </div>
 

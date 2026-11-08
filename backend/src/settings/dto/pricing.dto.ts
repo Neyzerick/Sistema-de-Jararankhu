@@ -65,6 +65,12 @@ export class CreatePricingSchemeDto {
   drinksPerPerson?: number;
 
   @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  upsizePrice?: number;
+
+  @IsOptional()
   @IsBoolean()
   isActive?: boolean;
 

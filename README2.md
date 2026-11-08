@@ -249,10 +249,11 @@ El inicio por defecto depende del rol: administrador → panel; cajero → caja;
 ### 5.2 Sesión en frontend
 
 1. El login llama a `/api/auth/login`.
-2. El BFF recibe el JWT de NestJS, lo elimina de la respuesta y configura `session_token` como cookie `HttpOnly`, `SameSite=Lax`.
+2. El BFF recibe el JWT de NestJS, lo elimina de la respuesta y configura `session_token` como cookie `HttpOnly`, `SameSite=Lax`. La vigencia de la cookie se deriva del `exp` firmado por NestJS.
 3. Las siguientes solicitudes llevan esa cookie automáticamente.
 4. El BFF la traduce a `Authorization: Bearer <JWT>` contra NestJS.
 5. `AuthProvider` consulta `/auth/profile` al iniciar y aplica redirecciones por acceso y rol.
+6. La interfaz renueva la ventana de inactividad solo tras interacción humana (clic, teclado, toque o desplazamiento), no por sondeos automáticos. Sin actividad por una hora, la sesión vence; existe además un máximo absoluto de 12 horas.
 
 Esto es mejor que guardar el token en `localStorage`, porque scripts inyectados en el navegador no pueden leer una cookie `HttpOnly`.
 
@@ -336,7 +337,7 @@ No se ejecutaron las pruebas E2E, porque operan contra la base de datos configur
 ### Riesgos técnicos a priorizar
 
 1. **Correlativo de pago concurrente.** `paymentNumber` se calcula leyendo el último pago y sumando uno. No existe una restricción única visible ni una secuencia de BD; dos cobros simultáneos pueden generar el mismo número. Debe resolverse con secuencia/identidad PostgreSQL o una restricción única y manejo transaccional.
-2. **Vigencia de sesión.** La cookie del BFF dura 2 horas, mientras que `JWT_EXPIRATION` es configurable. Si se cambia la vigencia del JWT, ambos valores deben mantenerse alineados.
+2. **Vigencia de sesión.** La cookie del BFF obtiene su duración del `exp` del JWT; así evita desalinearse. La configuración `SESSION_IDLE_TIMEOUT` establece una hora de inactividad y `SESSION_ABSOLUTE_TIMEOUT_HOURS` limita la sesión continua a 12 horas.
 3. **Auditoría no bloqueante.** Si falla al escribir un log, la operación principal no falla. Es útil para disponibilidad, pero implica que una operación exitosa podría quedar sin evidencia de auditoría.
 4. **Uso de `any` en servicios.** Hay varios tipos dinámicos en pagos, usuarios, guardias y pedidos; reducirlos mejoraría seguridad de tipos y mantenibilidad.
 

@@ -16,6 +16,7 @@ import { UpdateOrderItemDto } from './dto/update-order-item.dto.js';
 import { UpdateOrderNotesDto } from './dto/update-order-notes.dto.js';
 import { BatchReadyItemsDto } from './dto/batch-ready-items.dto.js';
 import { UpdateItemStatusDto } from './dto/update-item-status.dto.js';
+import { UpdateItemFulfillmentDto } from './dto/update-item-fulfillment.dto.js';
 import { KitchenQueryDto } from './dto/kitchen-query.dto.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
@@ -109,6 +110,17 @@ export class OrdersController {
     @CurrentUser('sub') userId: string,
   ) {
     return this.ordersService.updateItem(orderId, itemId, dto, userId);
+  }
+
+  @Patch(':orderId/items/:itemId/fulfillment')
+  @Roles('ADMINISTRADOR', 'COCINERO', 'MESERO')
+  updateItemFulfillment(
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Param('itemId', ParseUUIDPipe) itemId: string,
+    @Body() dto: UpdateItemFulfillmentDto,
+    @CurrentUser('sub') userId: string,
+  ) {
+    return this.ordersService.updateItemFulfillment(orderId, itemId, dto, userId);
   }
 
   @Delete(':orderId/items/:itemId')

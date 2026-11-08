@@ -5,6 +5,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service.js';
 
 @Injectable()
@@ -12,6 +13,7 @@ export class JwtAuthGuard implements CanActivate {
   constructor(
     private readonly jwtService: JwtService,
     private readonly prisma: PrismaService,
+    private readonly configService: ConfigService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -27,6 +29,27 @@ export class JwtAuthGuard implements CanActivate {
       payload = this.jwtService.verify(token);
     } catch {
       throw new UnauthorizedException('Token inválido o expirado');
+    }
+
+    // Una sesión puede renovarse mientras haya actividad, pero nunca de forma
+    // indefinida. El límite absoluto reduce el impacto de un token robado.
+    const absoluteTimeoutHours = Number(
+      this.configService.get<string>('SESSION_ABSOLUTE_TIMEOUT_HOURS') || '12',
+    );
+    const maxSessionMs =
+      (Number.isFinite(absoluteTimeoutHours) && absoluteTimeoutHours > 0
+        ? absoluteTimeoutHours
+        : 12) *
+      60 *
+      60 *
+      1000;
+    const sessionStartedAt =
+      typeof payload.sessionStartedAt === 'number'
+        ? payload.sessionStartedAt
+        : (payload.iat || 0) * 1000;
+
+    if (!sessionStartedAt || Date.now() - sessionStartedAt > maxSessionMs) {
+      throw new UnauthorizedException('La sesión alcanzó su tiempo máximo. Inicia sesión nuevamente');
     }
 
     // Validación en tiempo real del estado de la cuenta y roles en base de datos
@@ -55,6 +78,7 @@ export class JwtAuthGuard implements CanActivate {
       username: user.username,
       email: user.email,
       roles: user.userRoles.map((ur) => ur.role.name),
+      sessionStartedAt,
     };
 
     return true;

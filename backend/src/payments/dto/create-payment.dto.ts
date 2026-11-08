@@ -14,9 +14,6 @@ import {
 export enum PaymentMethodEnum {
   EFECTIVO = 'EFECTIVO',
   QR = 'QR',
-  TARJETA = 'TARJETA',
-  TRANSFERENCIA = 'TRANSFERENCIA',
-  TARJETA_PREPAGO = 'TARJETA_PREPAGO',
   MIXTO = 'MIXTO',
 }
 
@@ -44,7 +41,7 @@ export class CreatePaymentDto {
   orderItemIds?: string[];
 
   @IsEnum(PaymentMethodEnum, {
-    message: 'El método de pago debe ser EFECTIVO, QR, TARJETA, TRANSFERENCIA, TARJETA_PREPAGO o MIXTO',
+    message: 'El método de pago debe ser EFECTIVO, QR o MIXTO',
   })
   method: PaymentMethodEnum;
 

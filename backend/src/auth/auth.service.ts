@@ -153,6 +153,7 @@ export class AuthService {
       username: user.username,
       email: user.email,
       roles,
+      sessionStartedAt: Date.now(),
     };
 
     await this.auditService.log({
@@ -186,6 +187,26 @@ export class AuthService {
       userId,
     });
     return { message: 'Sesión cerrada exitosamente' };
+  }
+
+  async refreshSession(user: {
+    sub: string;
+    username: string;
+    email: string;
+    roles: string[];
+    sessionStartedAt: number;
+  }) {
+    // JwtAuthGuard ya verificó firma, vencimiento, límite absoluto, estado de
+    // cuenta y roles actuales antes de llegar aquí.
+    return {
+      access_token: this.jwtService.sign({
+        sub: user.sub,
+        username: user.username,
+        email: user.email,
+        roles: user.roles,
+        sessionStartedAt: user.sessionStartedAt,
+      }),
+    };
   }
 
   async getProfile(userId: string) {

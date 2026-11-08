@@ -25,7 +25,7 @@ export const MODIFICATION_REASONS = [
   'Salida de horario',
   'Autorización superior',
   'Promoción jararankhu',
-  'Tarjeta prepago',
+  'Cortesía autorizada',
 ] as const;
 
 export type ModificationReason = (typeof MODIFICATION_REASONS)[number];
@@ -35,7 +35,6 @@ export interface AdditionalOrderItem {
   menuItemId: number;
   name: string;
   quantity: number;
-  variant?: string | null;
   notes?: string | null;
   isComplimentary: boolean;
   isPaid?: boolean;
@@ -521,7 +520,6 @@ export function PaymentModal({
                             {ord.quantity}x {ord.name}
                           </p>
                           <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-400 mt-0.5">
-                            {ord.variant && <span className="text-[#c084fc] font-semibold">{ord.variant}</span>}
                             <span>· Unit: Bs. {unitPrice.toFixed(2)}</span>
                             {ord.notes && <span className="italic text-slate-500">({ord.notes})</span>}
                           </div>
