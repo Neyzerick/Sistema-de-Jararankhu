@@ -11,11 +11,6 @@ export class CreateStayDto {
   @Max(100, { message: 'El número de personas no puede exceder 100' })
   peopleCount: number;
 
-  @IsString()
-  @IsOptional()
-  @MaxLength(40, { message: 'La hora de inicio no es válida' })
-  startTime?: string; // Formato 24h ej. "14:15" o ISO
-
   @IsInt()
   @Min(1)
   @Max(12, { message: 'Las horas solicitadas no pueden exceder 12' })

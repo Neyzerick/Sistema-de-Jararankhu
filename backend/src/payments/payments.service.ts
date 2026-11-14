@@ -3,7 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
-import { MenuItem, Order, OrderItem, Prisma, Stay, StayMember } from '@prisma/client';
+import { MenuItem, OrderItem, Prisma, Stay, StayMember } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { PricingService } from '../settings/pricing.service.js';
@@ -12,7 +12,10 @@ import { presentPayment } from './payment-presenter.js';
 
 type ChargeableMember = StayMember;
 type ChargeableOrderItem = OrderItem & { menuItem: MenuItem };
-type SelectedOrderItem = ChargeableOrderItem & { order: Order };
+type OrderItemCharge = ChargeableOrderItem & {
+  chargeQuantity: number;
+  chargeUpsizeQuantity: number;
+};
 
 @Injectable()
 export class PaymentsService {
@@ -45,7 +48,7 @@ export class PaymentsService {
     let stay: Stay | null = null;
     let stayMember: (StayMember & { stay: Stay }) | null = null;
     let selectedMembers: ChargeableMember[] = [];
-    let selectedOrderItems: SelectedOrderItem[] = [];
+    let selectedOrderItems: OrderItemCharge[] = [];
 
     const requestedMemberIds = dto.stayMemberIds
       ? Array.from(new Set(dto.stayMemberIds))
@@ -122,16 +125,63 @@ export class PaymentsService {
       throw new BadRequestException('No se puede cobrar una estadía cancelada');
     }
 
-    // Validar ítems de pedido: pertenencia a la estadía y estado de cobro
-    if (dto.orderItemIds && dto.orderItemIds.length > 0) {
-      const uniqueItemIds = Array.from(new Set(dto.orderItemIds));
+    // Cuando se liquida a todos los integrantes que quedaban pendientes, los
+    // adicionales pendientes también deben cerrarse en el mismo cobro. Esta
+    // regla se aplica en servidor, no solo en la interfaz.
+    let mustChargeAllPendingAdditional = false;
+    if (stay && selectedMembers.length > 0) {
+      const unpaidMembers = await this.prisma.stayMember.findMany({
+        where: { stayId: stay.id, paymentStatus: { not: 'PAGADO' } },
+        select: { id: true },
+      });
+      const selectedMemberIds = new Set(selectedMembers.map((member) => member.id));
+      mustChargeAllPendingAdditional =
+        unpaidMembers.length > 0 && unpaidMembers.every((member) => selectedMemberIds.has(member.id));
+    }
 
-      selectedOrderItems = await this.prisma.orderItem.findMany({
+    // Validar ítems de pedido: pertenencia, estado y cantidad aún pendiente.
+    // orderItemIds se mantiene por compatibilidad: cobra todo lo que quede
+    // pendiente de cada ítem. Los clientes actuales usan orderItems.
+    let requestedOrderItems: Array<{ orderItemId: string; quantity?: number; upsizeQuantity?: number }> = dto.orderItems?.length
+      ? dto.orderItems
+      : (dto.orderItemIds || []).map((orderItemId) => ({ orderItemId, quantity: undefined }));
+
+    if (mustChargeAllPendingAdditional && stay) {
+      const pendingAdditionalItems = await this.prisma.orderItem.findMany({
+        where: {
+          order: { stayId: stay.id },
+          isPaid: false,
+          isComplimentary: false,
+        },
+        select: { id: true },
+      });
+      // `quantity: undefined` significa cobrar todas las unidades pendientes.
+      requestedOrderItems = pendingAdditionalItems.map((item) => ({
+        orderItemId: item.id,
+        quantity: undefined,
+        upsizeQuantity: undefined,
+      }));
+    }
+    const hasSelectedOrderItems = requestedOrderItems.length > 0;
+
+    if (hasSelectedOrderItems) {
+      const requestedById = new Map<string, { quantity?: number; upsizeQuantity?: number }>();
+      for (const requested of requestedOrderItems) {
+        if (requestedById.has(requested.orderItemId)) {
+          throw new BadRequestException('Un ítem de pedido no puede repetirse en el mismo cobro');
+        }
+        requestedById.set(requested.orderItemId, {
+          quantity: requested.quantity,
+          upsizeQuantity: requested.upsizeQuantity,
+        });
+      }
+      const uniqueItemIds = Array.from(requestedById.keys());
+      const foundOrderItems = await this.prisma.orderItem.findMany({
         where: { id: { in: uniqueItemIds } },
         include: { menuItem: true, order: true },
       });
 
-      if (selectedOrderItems.length !== uniqueItemIds.length) {
+      if (foundOrderItems.length !== uniqueItemIds.length) {
         throw new NotFoundException('Uno o más ítems de pedido no fueron encontrados');
       }
 
@@ -141,17 +191,51 @@ export class PaymentsService {
         );
       }
 
-      const foreignItems = selectedOrderItems.filter((i) => i.order.stayId !== stay!.id);
-      if (foreignItems.length > 0) {
-        throw new BadRequestException(
-          'Uno o más ítems de pedido no pertenecen a la estadía seleccionada',
-        );
+      if (foundOrderItems.some((item) => item.order.stayId !== stay!.id)) {
+        throw new BadRequestException('Uno o más ítems de pedido no pertenecen a la estadía seleccionada');
       }
-
-      const paidItems = selectedOrderItems.filter((i) => i.isPaid);
-      if (paidItems.length > 0) {
+      if (foundOrderItems.some((item) => item.isPaid)) {
         throw new BadRequestException('Uno o más ítems seleccionados ya fueron cobrados');
       }
+
+      selectedOrderItems = foundOrderItems.map((item) => {
+        if (item.isComplimentary) {
+          throw new BadRequestException('Las cortesías no se pueden incluir en un cobro adicional');
+        }
+        const remainingQuantity = item.quantity - item.paidQuantity;
+        const requested = requestedById.get(item.id);
+        const requestedQuantity = requested?.quantity ?? remainingQuantity;
+        if (!Number.isInteger(requestedQuantity) || requestedQuantity < 0 || requestedQuantity > remainingQuantity) {
+          throw new BadRequestException(
+            `La cantidad a cobrar de ${item.menuItem.name} debe estar entre 0 y ${remainingQuantity}`,
+          );
+        }
+
+        const remainingUpsizes = item.upsizeQuantity - item.paidUpsizeQuantity;
+        const requestedUpsizeQuantity = requested?.upsizeQuantity ?? Math.min(remainingUpsizes, requestedQuantity);
+        if (
+          !Number.isInteger(requestedUpsizeQuantity) ||
+          requestedUpsizeQuantity < 0 ||
+          requestedUpsizeQuantity > remainingUpsizes
+        ) {
+          throw new BadRequestException(
+            `La cantidad de agrandados de ${item.menuItem.name} debe estar entre 0 y ${remainingUpsizes}`,
+          );
+        }
+        if (requestedQuantity === 0 && requestedUpsizeQuantity === 0) {
+          throw new BadRequestException(`Selecciona una bebida o un agrandado de ${item.menuItem.name} para cobrar`);
+        }
+        if (item.paidUpsizeQuantity + requestedUpsizeQuantity > item.paidQuantity + requestedQuantity) {
+          throw new BadRequestException(
+            `No se pueden cobrar más agrandados que bebidas de ${item.menuItem.name}`,
+          );
+        }
+        return {
+          ...item,
+          chargeQuantity: requestedQuantity,
+          chargeUpsizeQuantity: requestedUpsizeQuantity,
+        };
+      });
     }
 
     // 3. Validar montos y división de pago Efectivo y QR
@@ -235,10 +319,10 @@ export class PaymentsService {
 
     if (selectedOrderItems.length > 0) {
       for (const item of selectedOrderItems) {
-        if (!item.isComplimentary) {
-          expectedPending += Number(item.menuItem.price || 0) * item.quantity;
+        if (!item.isComplimentary && item.chargeQuantity > 0) {
+          expectedPending += Number(item.menuItem.price || 0) * item.chargeQuantity;
         }
-        expectedPending += Number(item.upsizeUnitPrice || 0) * item.upsizeQuantity;
+        expectedPending += Number(item.upsizeUnitPrice || 0) * item.chargeUpsizeQuantity;
       }
     } else if (stay && selectedMembers.length === 0) {
       const unpaidItems = await this.prisma.orderItem.findMany({
@@ -250,8 +334,8 @@ export class PaymentsService {
       });
 
       for (const item of unpaidItems) {
-        expectedPending += Number(item.menuItem.price || 0) * item.quantity;
-        expectedPending += Number(item.upsizeUnitPrice || 0) * item.upsizeQuantity;
+        expectedPending += Number(item.menuItem.price || 0) * (item.quantity - item.paidQuantity);
+        expectedPending += Number(item.upsizeUnitPrice || 0) * (item.upsizeQuantity - item.paidUpsizeQuantity);
       }
     }
 
@@ -273,7 +357,7 @@ export class PaymentsService {
     const isPartialGroupPayment =
       !hasAuthorizedModification &&
       selectedMembers.length === 0 &&
-      (!dto.orderItemIds || dto.orderItemIds.length === 0) &&
+      !hasSelectedOrderItems &&
       Boolean(stay) &&
       dto.amount < expectedPending - MAX_OVERPAY_TOLERANCE;
 
@@ -293,7 +377,7 @@ export class PaymentsService {
       let membersToCharge: ChargeableMember[] = [];
       if (targetMemberIds.length > 0) {
         membersToCharge = selectedMembers;
-      } else if (stay && !isPartialGroupPayment && (!dto.orderItemIds || dto.orderItemIds.length === 0)) {
+      } else if (stay && !isPartialGroupPayment && !hasSelectedOrderItems) {
         membersToCharge = await tx.stayMember.findMany({
           where: {
             stayId: stay.id,
@@ -303,14 +387,19 @@ export class PaymentsService {
       }
 
       // 3. Determinar consumos adicionales a cobrar
-      let orderItemsToCharge: ChargeableOrderItem[] = [];
-      if (dto.orderItemIds && dto.orderItemIds.length > 0) {
+      let orderItemsToCharge: OrderItemCharge[] = [];
+      if (hasSelectedOrderItems) {
         orderItemsToCharge = selectedOrderItems;
       } else if (targetMemberIds.length === 0 && stay && !isPartialGroupPayment) {
-        orderItemsToCharge = await tx.orderItem.findMany({
+        const unpaidItems = await tx.orderItem.findMany({
           where: { order: { stayId: stay.id }, isPaid: false },
           include: { menuItem: true },
         });
+        orderItemsToCharge = unpaidItems.map((item) => ({
+          ...item,
+          chargeQuantity: item.quantity - item.paidQuantity,
+          chargeUpsizeQuantity: item.upsizeQuantity - item.paidUpsizeQuantity,
+        }));
       }
 
       // 4. Calcular métricas del cobro (personas, hora inicio, hora final, minutos)
@@ -411,9 +500,9 @@ export class PaymentsService {
 
       // 7. Crear detalles de pago para cada ítem de cafetería liquidado (PRODUCTO)
       for (const item of orderItemsToCharge) {
-        if (!item.isComplimentary) {
+        if (!item.isComplimentary && item.chargeQuantity > 0) {
           const unitPrice = Number(item.menuItem?.price || 0);
-          const subtotal = Number((unitPrice * item.quantity).toFixed(2));
+          const subtotal = Number((unitPrice * item.chargeQuantity).toFixed(2));
           const prodDesc = item.menuItem?.name || 'Producto de cafetería';
 
           await tx.paymentDetail.create({
@@ -421,7 +510,7 @@ export class PaymentsService {
               paymentId: createdPayment.id,
               type: 'PRODUCTO',
               description: prodDesc,
-              quantity: item.quantity,
+              quantity: item.chargeQuantity,
               unitPrice,
               subtotal,
               orderItemId: item.id,
@@ -429,15 +518,15 @@ export class PaymentsService {
           });
         }
 
-        if (item.upsizeQuantity > 0) {
+        if (item.chargeUpsizeQuantity > 0) {
           const upsizeUnitPrice = Number(item.upsizeUnitPrice || 0);
-          const subtotal = Number((upsizeUnitPrice * item.upsizeQuantity).toFixed(2));
+          const subtotal = Number((upsizeUnitPrice * item.chargeUpsizeQuantity).toFixed(2));
           await tx.paymentDetail.create({
             data: {
               paymentId: createdPayment.id,
               type: 'PRODUCTO',
               description: `${item.menuItem?.name || 'Bebida'} — Agrandado`,
-              quantity: item.upsizeQuantity,
+              quantity: item.chargeUpsizeQuantity,
               unitPrice: upsizeUnitPrice,
               subtotal,
               orderItemId: item.id,
@@ -445,12 +534,19 @@ export class PaymentsService {
           });
         }
 
+        const paidQuantity = item.paidQuantity + item.chargeQuantity;
+        const paidUpsizeQuantity = item.paidUpsizeQuantity + item.chargeUpsizeQuantity;
+        const isFullyPaid = paidQuantity >= item.quantity && paidUpsizeQuantity >= item.upsizeQuantity;
+
         await tx.orderItem.update({
           where: { id: item.id },
           data: {
-            isPaid: true,
-            paidAt: now,
-            paymentId: createdPayment.id,
+            paidQuantity,
+            paidUpsizeQuantity,
+            isPaid: isFullyPaid,
+            paidAt: isFullyPaid ? now : null,
+            // Cada parte pagada queda vinculada al pago mediante PaymentDetail.
+            paymentId: isFullyPaid ? createdPayment.id : null,
           },
         });
       }
@@ -464,7 +560,6 @@ export class PaymentsService {
         const remainingUnpaidMembers = await tx.stayMember.count({
           where: {
             stayId: stay.id,
-            id: targetMemberIds.length > 0 ? { notIn: targetMemberIds } : undefined,
             paymentStatus: { not: 'PAGADO' },
           },
         });
@@ -473,7 +568,6 @@ export class PaymentsService {
         const remainingUnpaidItems = await tx.orderItem.count({
           where: {
             order: { stayId: stay.id },
-            id: dto.orderItemIds && dto.orderItemIds.length > 0 ? { notIn: dto.orderItemIds } : undefined,
             isPaid: false,
             isComplimentary: false,
           },
@@ -536,6 +630,20 @@ export class PaymentsService {
         stayId: dto.stayId,
         stayMemberId: dto.stayMemberId,
         stayMemberIds: dto.stayMemberIds,
+        orderItems: selectedOrderItems.map((item) => ({
+          id: item.id,
+          name: item.menuItem.name,
+          regular: {
+            quantity: item.chargeQuantity,
+            unitPrice: Number(item.menuItem.price || 0),
+            subtotal: Number((Number(item.menuItem.price || 0) * item.chargeQuantity).toFixed(2)),
+          },
+          upsize: {
+            quantity: item.chargeUpsizeQuantity,
+            unitPrice: Number(item.upsizeUnitPrice || 0),
+            subtotal: Number((Number(item.upsizeUnitPrice || 0) * item.chargeUpsizeQuantity).toFixed(2)),
+          },
+        })),
         cashShiftId: activeShift.id,
       },
     });
@@ -576,7 +684,15 @@ export class PaymentsService {
         id: item.id,
         menuItemId: item.menuItemId,
         name: item.menuItem.name,
-        quantity: item.quantity,
+        // El modal recibe únicamente las unidades que aún faltan cobrar,
+        // manteniendo también el total original para mostrar el avance.
+        quantity: Math.max(0, item.quantity - item.paidQuantity),
+        totalQuantity: item.quantity,
+        paidQuantity: item.paidQuantity,
+        upsizeQuantity: Math.max(0, item.upsizeQuantity - item.paidUpsizeQuantity),
+        totalUpsizeQuantity: item.upsizeQuantity,
+        paidUpsizeQuantity: item.paidUpsizeQuantity,
+        upsizeUnitPrice: Number(item.upsizeUnitPrice || 0),
         notes: item.notes,
         isComplimentary: item.isComplimentary,
         isPaid: item.isPaid,
@@ -622,21 +738,20 @@ export class PaymentsService {
 
       const unpaidItemsTotal = additionalOrders
         .filter((item) => !item.isPaid)
-        .reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+        .reduce((sum, item) => sum + item.unitPrice * item.quantity + item.upsizeUnitPrice * item.upsizeQuantity, 0);
 
-      const storedStayCost = s.timeCost ? Number(s.timeCost) : null;
-      const pendingTimeCost =
-        storedStayCost !== null
-          ? storedStayCost
-          : members.reduce((sum, m) => {
-              if (m.paymentStatus === 'PAGADO') return sum;
-              return sum + (m.timeCost ?? this.pricingService.getPriceForMinutes(m.elapsedMinutes, activePricingScheme));
-            }, 0);
+      // El estado de cada integrante indica exactamente qué tiempo falta cobrar.
+      // No se descuenta paidAmount aquí porque también puede contener pagos de
+      // productos y, con cobros parciales, eso reduciría el saldo incorrectamente.
+      const pendingTimeCost = members.reduce((sum, m) => {
+        if (m.paymentStatus === 'PAGADO') return sum;
+        return sum + (m.timeCost ?? this.pricingService.getPriceForMinutes(m.elapsedMinutes, activePricingScheme));
+      }, 0);
 
       const remainingBalance = Math.max(
         0,
         Number(
-          (pendingTimeCost + unpaidItemsTotal - Number(s.paidAmount || 0)).toFixed(2),
+          (pendingTimeCost + unpaidItemsTotal).toFixed(2),
         ),
       );
 

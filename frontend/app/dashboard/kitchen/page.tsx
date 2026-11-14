@@ -182,8 +182,8 @@ export default function KitchenDashboardPage() {
         try {
           const audio = new Audio('/sounds/notification.mp3');
           audio.volume = 0.6;
-          audio.play().catch(() => {});
-        } catch {}
+          audio.play().catch(() => { });
+        } catch { }
       }
       prevOrderCountRef.current = sentOrders.length;
     } catch (err) {
@@ -414,11 +414,10 @@ export default function KitchenDashboardPage() {
           <button
             type="button"
             onClick={() => setFilterTab('ALL')}
-            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-              filterTab === 'ALL'
-                ? 'bg-gradient-to-r from-[#C659A2] to-[#7c5cff] text-white shadow'
-                : 'bg-white/5 text-slate-400 hover:bg-white/10 hover:text-slate-200'
-            }`}
+            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${filterTab === 'ALL'
+              ? 'bg-gradient-to-r from-[#C659A2] to-[#7c5cff] text-white shadow'
+              : 'bg-white/5 text-slate-400 hover:bg-white/10 hover:text-slate-200'
+              }`}
           >
             <span>Todos en Cocina</span>
             <span className="rounded-full bg-black/25 px-1.5 py-0.2 text-[10px] font-black">
@@ -429,11 +428,10 @@ export default function KitchenDashboardPage() {
           <button
             type="button"
             onClick={() => setFilterTab('EN_PREPARACION')}
-            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-              filterTab === 'EN_PREPARACION'
-                ? 'bg-sky-600 text-white shadow'
-                : 'bg-white/5 text-slate-400 hover:bg-white/10 hover:text-slate-200'
-            }`}
+            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${filterTab === 'EN_PREPARACION'
+              ? 'bg-sky-600 text-white shadow'
+              : 'bg-white/5 text-slate-400 hover:bg-white/10 hover:text-slate-200'
+              }`}
           >
             <Utensils className="h-3 w-3" />
             <span>Por Preparar</span>
@@ -445,11 +443,10 @@ export default function KitchenDashboardPage() {
           <button
             type="button"
             onClick={() => setFilterTab('LISTO')}
-            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-              filterTab === 'LISTO'
-                ? 'bg-emerald-600 text-white shadow'
-                : 'bg-white/5 text-slate-400 hover:bg-white/10 hover:text-slate-200'
-            }`}
+            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${filterTab === 'LISTO'
+              ? 'bg-emerald-600 text-white shadow'
+              : 'bg-white/5 text-slate-400 hover:bg-white/10 hover:text-slate-200'
+              }`}
           >
             <CheckCircle2 className="h-3 w-3" />
             <span>Listos / Por Recoger</span>
@@ -486,11 +483,10 @@ export default function KitchenDashboardPage() {
       {/* ── FEEDBACK ── */}
       {feedback && (
         <div
-          className={`rounded-xl border px-4 py-3 text-sm font-medium ${
-            feedback.type === 'success'
-              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-              : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
-          }`}
+          className={`rounded-xl border px-4 py-3 text-sm font-medium ${feedback.type === 'success'
+            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+            : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+            }`}
         >
           {feedback.message}
         </div>
@@ -526,11 +522,10 @@ export default function KitchenDashboardPage() {
           return (
             <div
               key={stayId}
-              className={`flex flex-col rounded-3xl border shadow-lg overflow-hidden transition-all duration-200 ${
-                isGroupAllReady
-                  ? 'border-emerald-500/30 bg-[#0c1824]'
-                  : 'border-white/10 bg-[#0d1628]'
-              }`}
+              className={`flex flex-col rounded-3xl border shadow-lg overflow-hidden transition-all duration-200 ${isGroupAllReady
+                ? 'border-emerald-500/30 bg-[#0c1824]'
+                : 'border-white/10 bg-[#0d1628]'
+                }`}
             >
               {/* Encabezado del grupo (Clic para desplegar / contraer) */}
               <div
@@ -539,11 +534,10 @@ export default function KitchenDashboardPage() {
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
-                      isGroupAllReady
-                        ? 'bg-emerald-500/20 text-emerald-400'
-                        : 'bg-[#C659A2]/20 text-[#C659A2]'
-                    }`}
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${isGroupAllReady
+                      ? 'bg-emerald-500/20 text-emerald-400'
+                      : 'bg-[#C659A2]/20 text-[#C659A2]'
+                      }`}
                   >
                     <Users className="h-4 w-4" />
                   </div>
@@ -597,6 +591,8 @@ export default function KitchenDashboardPage() {
                     .map((order) => {
                       const cortesias = order.items.filter((i) => i.isComplimentary);
                       const adicionales = order.items.filter((i) => !i.isComplimentary);
+                      const courtesyUnits = cortesias.reduce((sum, item) => sum + item.quantity, 0);
+                      const additionalUnits = adicionales.reduce((sum, item) => sum + item.quantity, 0);
                       const isConfirming = confirmingOrderId === order.id;
                       const elapsedColor = getElapsedColor(order.sentAt, currentTime);
                       const preparedUnitCount = order.items.reduce(
@@ -616,11 +612,10 @@ export default function KitchenDashboardPage() {
                       return (
                         <div
                           key={order.id}
-                          className={`rounded-2xl border overflow-hidden transition ${
-                            isBatchAllReady
-                              ? 'border-emerald-500/40 bg-[#12222a] shadow-[0_0_20px_rgba(16,185,129,0.12)]'
-                              : 'border-white/8 bg-[#121a2e]'
-                          }`}
+                          className={`rounded-2xl border overflow-hidden transition ${isBatchAllReady
+                            ? 'border-emerald-500/40 bg-[#12222a] shadow-[0_0_20px_rgba(16,185,129,0.12)]'
+                            : 'border-white/8 bg-[#121a2e]'
+                            }`}
                         >
                           {/* Banner de estado completado */}
                           {isBatchAllReady ? (
@@ -691,7 +686,7 @@ export default function KitchenDashboardPage() {
                                       Cortesías
                                     </span>
                                     <span className="rounded-full bg-pink-500/15 px-1.5 py-0.5 text-[9px] font-bold text-pink-400">
-                                      {cortesias.length}
+                                      {courtesyUnits} {courtesyUnits === 1 ? 'unid.' : 'unids.'}
                                     </span>
                                   </div>
                                 </div>
@@ -720,7 +715,7 @@ export default function KitchenDashboardPage() {
                                       Adicionales
                                     </span>
                                     <span className="rounded-full bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-bold text-sky-400">
-                                      {adicionales.length}
+                                      {additionalUnits} {additionalUnits === 1 ? 'unid.' : 'unids.'}
                                     </span>
                                   </div>
                                 </div>
@@ -857,31 +852,22 @@ function ItemRow({ item, selection, isConfirming, onSelectionChange, onToggleSel
 
   return (
     <div
-      className={`rounded-xl border px-3 py-2.5 mb-1.5 transition ${
-        fullyDelivered
-          ? 'border-transparent bg-transparent opacity-50'
-          : selectedUnits > 0 ? `border ${selectedBg}` : 'border-transparent bg-white/3'
-      }`}
+      className={`rounded-xl border px-3 py-2.5 mb-1.5 transition ${fullyDelivered
+        ? 'border-transparent bg-transparent opacity-50'
+        : selectedUnits > 0 ? `border ${selectedBg}` : 'border-transparent bg-white/3'
+        }`}
     >
       <div className="min-w-0">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className={`font-bold text-sm ${fullyDelivered ? 'line-through text-slate-500' : 'text-white'}`}>
+        <div className="flex min-w-0 items-center justify-between gap-3">
+          <span className={`min-w-0 break-words text-base font-black ${fullyDelivered ? 'line-through text-slate-500' : 'text-white'}`}>
             {item.menuItem.name}
           </span>
-          {item.quantity > 1 && (
-            <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-black text-slate-300">
-              ×{item.quantity}
-            </span>
-          )}
-          <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
-            fullyDelivered
-              ? STATUS_BADGE.ENTREGADO.cls
-              : fullyPrepared
-                ? STATUS_BADGE.LISTO.cls
-                : STATUS_BADGE.EN_PREPARACION.cls
-          }`}>
-            {fullyDelivered ? 'Entregado' : fullyPrepared ? 'Listo ✓' : 'En preparación'}
-          </span>
+          <div className="flex shrink-0 items-center gap-2">
+            <span className={`rounded-xl px-2.5 py-1 text-center leading-none ${fullyDelivered || fullyPrepared ? 'bg-emerald-500/20 text-emerald-100 ring-1 ring-emerald-400/40' : colorClass === 'pink' ? 'bg-pink-500/20 text-pink-100 ring-1 ring-pink-400/35' : 'bg-sky-500/20 text-sky-100 ring-1 ring-sky-400/35'}`}>
+              <strong className="text-base font-black">{item.quantity}</strong>
+              <span className="ml-1 text-[9px] font-bold uppercase">{item.quantity === 1 ? 'unidad' : 'unidades'}</span></span>
+            <span className={`flex h-8 w-8 items-center justify-center rounded-lg ${fullyDelivered ? 'bg-white/8 text-slate-400' : fullyPrepared ? 'bg-emerald-500/15 text-emerald-300' : 'bg-sky-500/15 text-sky-300'}`} title={fullyDelivered ? 'Entregado' : fullyPrepared ? 'Listo' : 'En preparación'} aria-label={fullyDelivered ? 'Entregado' : fullyPrepared ? 'Listo' : 'En preparación'}>{fullyDelivered || fullyPrepared ? <CheckCircle2 className="h-4 w-4" /> : <ChefHat className="h-4 w-4" />}</span>
+          </div>
         </div>
         {item.upsizeQuantity > 0 && <p className="text-[11px] font-bold text-[#fcd34d] mt-0.5">{item.upsizeQuantity} agrandado{item.upsizeQuantity !== 1 ? 's' : ''}</p>}
         {item.notes && (
@@ -914,11 +900,10 @@ function ItemRow({ item, selection, isConfirming, onSelectionChange, onToggleSel
               type="button"
               onClick={onToggleSelection}
               disabled={isConfirming}
-              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10px] font-black transition ${
-                selectedUnits > 0
-                  ? 'border-[#C659A2]/50 bg-[#C659A2]/15 text-pink-200'
-                  : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
-              }`}
+              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10px] font-black transition ${selectedUnits > 0
+                ? 'border-[#C659A2]/50 bg-[#C659A2]/15 text-pink-200'
+                : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                }`}
             >
               {selectedUnits > 0 ? <CheckSquare className="h-3.5 w-3.5" /> : <Square className="h-3.5 w-3.5" />}
               {selectedUnits > 0 ? 'Seleccionado' : 'Seleccionar listo'}

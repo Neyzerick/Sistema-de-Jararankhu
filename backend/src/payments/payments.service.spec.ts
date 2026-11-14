@@ -41,7 +41,7 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
         count: vi.fn().mockResolvedValue(0),
       },
       orderItem: {
-        findMany: vi.fn(),
+        findMany: vi.fn().mockResolvedValue([]),
         update: vi.fn(),
         count: vi.fn().mockResolvedValue(0),
       },
@@ -261,6 +261,66 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
         }),
       }),
     );
+  });
+
+  it('cobra cantidades parciales de un adicional y de sus agrandados', async () => {
+    const stayId = 'stay-partial-product';
+    const orderItemId = 'item-jararankhu';
+    mockPrisma.stay.findUnique.mockResolvedValue({
+      id: stayId,
+      clientName: 'Grupo parcial',
+      status: 'FINALIZADA',
+      paymentStatus: 'PENDIENTE',
+      startTime: new Date(Date.now() - 60 * 60000),
+      totalMinutes: 60,
+      timeCost: null,
+      paidAmount: 0,
+      peopleCount: 1,
+    });
+    mockPrisma.stayMember.findMany.mockResolvedValue([]);
+    mockPrisma.orderItem.findMany.mockResolvedValue([
+      {
+        id: orderItemId,
+        orderId: 'order-1',
+        menuItemId: 10,
+        quantity: 3,
+        paidQuantity: 0,
+        upsizeQuantity: 3,
+        paidUpsizeQuantity: 0,
+        upsizeUnitPrice: 4,
+        isComplimentary: false,
+        isPaid: false,
+        menuItem: { id: 10, name: 'Jararankhu', price: 8 },
+        order: { id: 'order-1', stayId },
+      },
+    ]);
+    mockPrisma.payment.create.mockImplementation((args: any) => ({ id: 'payment-partial', ...args.data }));
+    mockPrisma.payment.findUniqueOrThrow.mockResolvedValue({
+      id: 'payment-partial', paymentNumber: 6, amount: 20, method: 'EFECTIVO', details: [], stay: null, stayMember: null,
+    });
+    mockPrisma.stayMember.count.mockResolvedValue(1);
+    mockPrisma.orderItem.count.mockResolvedValue(1);
+
+    await paymentsService.processPayment(
+      {
+        stayId,
+        orderItems: [{ orderItemId, quantity: 2, upsizeQuantity: 1 }],
+        amount: 20,
+        method: 'EFECTIVO' as any,
+      },
+      'cashier-user',
+    );
+
+    expect(mockPrisma.paymentDetail.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ orderItemId, quantity: 2, unitPrice: 8, subtotal: 16 }),
+    }));
+    expect(mockPrisma.paymentDetail.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ orderItemId, quantity: 1, unitPrice: 4, subtotal: 4 }),
+    }));
+    expect(mockPrisma.orderItem.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: orderItemId },
+      data: expect.objectContaining({ paidQuantity: 2, paidUpsizeQuantity: 1, isPaid: false }),
+    }));
   });
 
   it('getPendingStays debe excluir estadías con paymentStatus PAGADO o donde todos los integrantes están saldados y no hay saldo pendiente', async () => {

@@ -14,7 +14,6 @@ import {
 
 export type CheckInForm = {
   clientName?: string;
-  startTime?: string;
   peopleCount: number;
   requestedHours?: number;
   notes: string;
@@ -39,11 +38,9 @@ export function RegisterGroupModal({
 }) {
   if (!open) return null;
 
-  // Hora actual estricta en 24h (ej. 9:15 o 21:15, sin AM/PM)
+  // Hora de registro mostrada solo como referencia; el tiempo inicia después.
   const now = new Date();
-  const current24hTime =
-    form.startTime ||
-    `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+  const current24hTime = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
 
   return (
     <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-[#0b1220]/75 p-4 pt-10 pb-10 backdrop-blur-md sm:p-6 sm:pt-10 sm:pb-10">
@@ -63,9 +60,9 @@ export function RegisterGroupModal({
             </span>
             <div>
               <h3 id="register-group-title" className="bg-gradient-to-r from-white to-[#d8b4fe] bg-clip-text text-2xl font-extrabold tracking-tight text-transparent">
-                Entrada {current24hTime}
+                Registrar grupo
               </h3>
-              <p className="mt-0.5 text-sm text-slate-400">Hora de pizarra</p>
+              <p className="mt-0.5 text-sm text-slate-400">El tiempo empezará después de elegir el pedido.</p>
             </div>
           </div>
           <button
@@ -80,10 +77,10 @@ export function RegisterGroupModal({
 
         <form onSubmit={onSubmit} className="relative space-y-5">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {/* Hora de entrada (24h) – se genera automáticamente */}
+            {/* Hora de registro (24h) – se genera automáticamente */}
             <div>
               <label className="mb-2 block text-xs font-bold text-slate-300 flex items-center justify-between">
-                <span>Hora de Entrada</span>
+                <span>Hora de Registro</span>
                 <span className="text-[10px] text-[#34d399] font-bold">✓ Auto-generado</span>
               </label>
               <div className="flex items-center gap-2 rounded-2xl border border-[#34d399]/30 bg-[#34d399]/5 px-4 py-3">
@@ -156,7 +153,7 @@ export function RegisterGroupModal({
               className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#C659A2] via-[#7c5cff] to-[#0387C0] py-3 text-sm font-extrabold text-white shadow-[0_12px_28px_rgba(124,92,255,.35)] transition hover:brightness-110 disabled:opacity-50"
             >
               <Users className="h-4 w-4" />
-              {submitting ? 'Registrando...' : 'Iniciar Estadía'}
+              {submitting ? 'Registrando...' : 'Siguiente'}
               <ArrowRight className="h-4 w-4" />
             </button>
           </div>

@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Patch,
+  Delete,
   Body,
   Param,
   Query,
@@ -57,11 +58,29 @@ export class StaysController {
 
   @Post()
   @Roles('ADMINISTRADOR', 'CAJERO', 'MESERO')
-  openStay(
+  registerStay(
     @Body() createStayDto: CreateStayDto,
     @CurrentUser('sub') currentUserId: string,
   ) {
-    return this.staysService.openStay(createStayDto, currentUserId);
+    return this.staysService.registerStay(createStayDto, currentUserId);
+  }
+
+  @Post(':id/start')
+  @Roles('ADMINISTRADOR', 'CAJERO', 'MESERO')
+  startStay(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('sub') currentUserId: string,
+  ) {
+    return this.staysService.startStay(id, currentUserId);
+  }
+
+  @Delete(':id/registration')
+  @Roles('ADMINISTRADOR', 'CAJERO', 'MESERO')
+  cancelPendingRegistration(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('sub') currentUserId: string,
+  ) {
+    return this.staysService.cancelPendingStay(id, currentUserId);
   }
 
   @Post(':id/close')

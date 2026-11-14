@@ -16,6 +16,7 @@ enum RoleName {
 }
 
 enum StayStatus {
+  PENDIENTE
   ACTIVA
   FINALIZADA
   CANCELADA
@@ -448,6 +449,8 @@ model OrderItem {
   isComplimentary Boolean         @default(false) @map("is_complimentary")
   status          OrderItemStatus @default(PENDIENTE)
   isPaid          Boolean         @default(false) @map("is_paid")
+  paidQuantity    Int             @default(0) @map("paid_quantity")
+  paidUpsizeQuantity Int          @default(0) @map("paid_upsize_quantity")
   paidAt          DateTime?       @map("paid_at")
   createdAt       DateTime        @default(now()) @map("created_at")
   updatedAt       DateTime        @updatedAt @map("updated_at")

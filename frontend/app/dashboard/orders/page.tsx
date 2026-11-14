@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useEffect, useState, useMemo, useRef } from 'react';
+import { useRouter } from 'next/navigation';
 import {
+  ArrowLeft,
   Bell,
   CheckCircle2,
   ChefHat,
@@ -18,6 +20,7 @@ import {
   Minus,
   Pencil,
   Plus,
+  Play,
   Receipt,
   RefreshCw,
   Search,
@@ -177,6 +180,7 @@ function formatStrict24h(dateStr?: string, fallback = '') {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export default function OrdersPage() {
+  const router = useRouter();
   // Estado global
   const [groups, setGroups] = useState<ActiveGroupData[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItemData[]>([]);
@@ -193,6 +197,8 @@ export default function OrdersPage() {
   const [menuCategory, setMenuCategory] = useState<'ALL' | 'BEBIDA_FRIA' | 'BEBIDA_CALIENTE'>('ALL');
   const [addingItemId, setAddingItemId] = useState<number | null>(null);
   const [isSending, setIsSending] = useState(false);
+  const [isStartingStay, setIsStartingStay] = useState(false);
+  const [isCancellingRegistration, setIsCancellingRegistration] = useState(false);
 
   // Tab del panel de menú: cortesía vs adicionales
   const [menuTab, setMenuTab] = useState<'cortesia' | 'adicionales'>('cortesia');
@@ -388,6 +394,24 @@ export default function OrdersPage() {
       setGroups((prev) =>
         prev.map((g) => (g.id === selectedGroup?.id ? { ...g, order: updated } : g)),
       );
+
+      // En móvil, al completar el cupo de cortesías se muestra de inmediato el
+      // pedido del grupo. Así el usuario puede revisarlo o enviarlo a cocina sin
+      // tener que buscar y presionar manualmente «Ver pedido».
+      if (isComplimentary && typeof window !== 'undefined' && window.matchMedia('(max-width: 1023px)').matches) {
+        const complimentaryFromOtherOrders = (selectedGroup.orders || [])
+          .filter((order) => order.id !== updated.id)
+          .flatMap((order) => order.items)
+          .filter((item) => item.isComplimentary)
+          .reduce((total, item) => total + item.quantity, 0);
+        const complimentaryInUpdatedOrder = updated.items
+          .filter((item) => item.isComplimentary)
+          .reduce((total, item) => total + item.quantity, 0);
+
+        if (complimentaryFromOtherOrders + complimentaryInUpdatedOrder >= selectedGroup.peopleCount) {
+          setMobilePane('groups');
+        }
+      }
     } catch (err) {
       setFeedback({ type: 'error', message: getErrorMessage(err, 'Error al agregar ítem') });
     } finally {
@@ -478,6 +502,41 @@ export default function OrdersPage() {
       setFeedback({ type: 'error', message: getErrorMessage(err, 'Error al enviar a cocina') });
     } finally {
       setIsSending(false);
+    }
+  };
+
+  const handleStartStay = async () => {
+    if (!selectedGroup || selectedGroup.status !== 'PENDIENTE' || isStartingStay) return;
+    try {
+      setIsStartingStay(true);
+      const result = await apiFetch<{ sentOrder: { itemCount: number; batchNumber: number } | null }>(`/stays/${selectedGroup.id}/start`, { method: 'POST' });
+      setFeedback({
+        type: 'success',
+        message: result.sentOrder
+          ? `Estadía iniciada y pedido #${result.sentOrder.batchNumber} enviado a cocina (${result.sentOrder.itemCount} ítems).`
+          : 'Estadía iniciada. El tiempo ya está corriendo.',
+      });
+      await loadData(true);
+    } catch (err) {
+      setFeedback({ type: 'error', message: getErrorMessage(err, 'No se pudo iniciar la estadía') });
+    } finally {
+      setIsStartingStay(false);
+    }
+  };
+
+  const handleCancelPendingRegistration = async () => {
+    if (!selectedGroup || selectedGroup.status !== 'PENDIENTE' || isCancellingRegistration) return;
+    try {
+      setIsCancellingRegistration(true);
+      await apiFetch(`/stays/${selectedGroup.id}/registration`, { method: 'DELETE' });
+      setSelectedGroup(null);
+      setCurrentOrder(null);
+      setFeedback({ type: 'success', message: 'Registro provisional cancelado. No quedó ninguna estadía ni pedido activo.' });
+      router.push('/dashboard/cash');
+    } catch (err) {
+      setFeedback({ type: 'error', message: getErrorMessage(err, 'No se pudo cancelar el registro provisional') });
+    } finally {
+      setIsCancellingRegistration(false);
     }
   };
 
@@ -1138,6 +1197,7 @@ export default function OrdersPage() {
 
               // ── Caso 1: GRUPO DESPLEGADO CON SU COMANDA / PEDIDO ──
               if (isExpanded) {
+                const isAwaitingFirstStart = group.status === 'PENDIENTE';
                 // Todos los batches enviados (ya con sentAt) del grupo actual
                 const sentBatches = (selectedGroup?.orders || [])
                   .filter((o) => o.sentAt)
@@ -1173,9 +1233,9 @@ export default function OrdersPage() {
                     <div className="p-3.5 border-b border-slate-700/50 flex items-center justify-between gap-2 bg-white/5">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <Clock3 className="h-5 w-5 text-[#38bdf8] shrink-0" />
+                          {isAwaitingFirstStart ? <Receipt className="h-5 w-5 text-amber-300 shrink-0" /> : <Clock3 className="h-5 w-5 text-[#38bdf8] shrink-0" />}
                           <h3 className="text-2xl font-black text-white tracking-tight">
-                            {formatStrict24h(group.startTime, group.clientName)}
+                            {isAwaitingFirstStart ? 'Pedido previo' : formatStrict24h(group.startTime, group.clientName)}
                           </h3>
                           <span className="text-xs text-slate-300 font-semibold inline-flex items-center gap-1 bg-white/10 px-2.5 py-0.5 rounded-full">
                             <Users className="h-3 w-3" /> {group.peopleCount} pers.
@@ -1407,7 +1467,6 @@ export default function OrdersPage() {
                                     <OrderItemCard
                                       key={item.id}
                                       item={item}
-                                      isAwaitingConfirmation={!currentOrder.sentAt}
                                       onEdit={() => handleOpenEdit(item)}
                                       onRemove={() => handleRemoveItem(item.id)}
                                     />
@@ -1427,7 +1486,6 @@ export default function OrdersPage() {
                                     <OrderItemCard
                                       key={item.id}
                                       item={item}
-                                      isAwaitingConfirmation={!currentOrder.sentAt}
                                       onEdit={() => handleOpenEdit(item)}
                                       onRemove={() => handleRemoveItem(item.id)}
                                     />
@@ -1438,36 +1496,56 @@ export default function OrdersPage() {
                         )}
                       </div>
 
-                      {/* Resumen y botón Enviar a Cocina */}
+                      {/* El pedido provisional se envía a Cocina únicamente al
+                          iniciar la estadía, en la misma operación atómica. */}
                       <div className="pt-2 border-t border-slate-700/50 space-y-2">
                         <div className="flex items-center justify-between text-xs text-slate-400">
                           <span>Total ítems nuevos: <strong className="text-white">{orderStats.total}</strong></span>
-                          <span>Pendientes: <strong className="text-amber-400">{orderStats.pending}</strong></span>
+                          <span>{isAwaitingFirstStart ? 'Sin iniciar' : <>Pendientes: <strong className="text-amber-400">{orderStats.pending}</strong></>}</span>
                         </div>
 
                         <div className="flex flex-col sm:flex-row gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setMobilePane('menu')}
-                            className="lg:hidden flex-1 py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/15 transition text-center"
-                          >
-                            + Agregar más bebidas
-                          </button>
+                          {isAwaitingFirstStart ? <>
+                            <button
+                              type="button"
+                              onClick={handleCancelPendingRegistration}
+                              disabled={isCancellingRegistration || isStartingStay}
+                              className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-white/10 py-2.5 text-xs font-bold text-white transition hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              <ArrowLeft className="h-4 w-4" /> {isCancellingRegistration ? 'Cancelando...' : 'Cancelar registro'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleStartStay}
+                              disabled={isStartingStay || isCancellingRegistration}
+                              className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 py-2.5 text-xs font-black text-slate-950 shadow-lg transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              <Play className="h-4 w-4" /> {isStartingStay ? 'Iniciando...' : orderStats.total > 0 ? `Iniciar y enviar a cocina (${orderStats.total})` : 'Iniciar estadía'}
+                            </button>
+                          </> : <>
+                            <button
+                              type="button"
+                              onClick={() => setMobilePane('menu')}
+                              className="lg:hidden flex-1 py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/15 transition text-center"
+                            >
+                              + Agregar más bebidas
+                            </button>
 
-                          <button
-                            onClick={handleSendToKitchen}
-                            disabled={
-                              !currentOrder ||
-                              currentOrder.items.length === 0 ||
-                              orderStats.pending === 0 ||
-                              addingItemId !== null ||
-                              isSending
-                            }
-                            className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#086CA2] via-[#C659A2] to-[#F86A7B] py-2.5 text-xs font-black text-white shadow-lg transition active:scale-95 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-                          >
-                            <Bell className="h-4 w-4" />
-                            Enviar a Cocina{orderStats.pending > 0 ? ` (${orderStats.pending} nuevas)` : ''}
-                          </button>
+                            <button
+                              onClick={handleSendToKitchen}
+                              disabled={
+                                !currentOrder ||
+                                currentOrder.items.length === 0 ||
+                                orderStats.pending === 0 ||
+                                addingItemId !== null ||
+                                isSending
+                              }
+                              className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#086CA2] via-[#C659A2] to-[#F86A7B] py-2.5 text-xs font-black text-white shadow-lg transition active:scale-95 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              <Bell className="h-4 w-4" />
+                              Enviar a Cocina{orderStats.pending > 0 ? ` (${orderStats.pending} nuevas)` : ''}
+                            </button>
+                          </>}
                         </div>
                       </div>
                     </div>
@@ -1492,6 +1570,7 @@ export default function OrdersPage() {
               const allDelivered = allItems.length > 0 && allItems.every((i) => i.status === 'ENTREGADO' || i.status === 'CANCELADO');
               const totalItemCount = allItems.reduce((s, i) => s + i.quantity, 0);
               const groupTime = formatStrict24h(group.startTime, group.clientName);
+              const isPendingRegistration = group.status === 'PENDIENTE';
 
               return (
                 <div
@@ -1505,8 +1584,8 @@ export default function OrdersPage() {
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <Clock3 className="h-4 w-4 text-[#38bdf8] shrink-0" />
-                        <p className="text-xl font-black text-white tracking-tight">{groupTime}</p>
+                        {isPendingRegistration ? <Receipt className="h-4 w-4 text-amber-300 shrink-0" /> : <Clock3 className="h-4 w-4 text-[#38bdf8] shrink-0" />}
+                        <p className="text-xl font-black text-white tracking-tight">{isPendingRegistration ? 'Pedido previo' : groupTime}</p>
                         <span className="text-[11px] text-slate-400 font-semibold inline-flex items-center gap-1 bg-white/5 px-2 py-0.5 rounded-md">
                           <Users className="h-3 w-3" /> {group.peopleCount}
                         </span>
@@ -1515,7 +1594,11 @@ export default function OrdersPage() {
 
                     <div className="shrink-0 flex items-center gap-2">
                       <div className="flex flex-col items-end gap-1">
-                        {hasOrderAwaitingConfirmation ? (
+                        {isPendingRegistration ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                            <Clock3 className="h-3 w-3" /> Por iniciar
+                          </span>
+                        ) : hasOrderAwaitingConfirmation ? (
                           <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">
                             <Clock3 className="h-3 w-3" /> Por confirmar
                           </span>
@@ -1678,24 +1761,24 @@ function OrderItemCard({
   item,
   onEdit,
   onRemove,
-  isAwaitingConfirmation = false,
 }: {
   item: OrderItemData;
   onEdit: () => void;
   onRemove: () => void;
-  isAwaitingConfirmation?: boolean;
 }) {
   const canEdit = item.status === 'PENDIENTE';
-  const badge = STATUS_BADGE[item.status] || STATUS_BADGE['PENDIENTE'];
 
   return (
     <div className="flex justify-center items-center gap-3 p-3 rounded-2xl bg-white/4 border border-white/8 mb-2">
       <div className="flex-1 min-w-0">
-        <div className="flex items-start gap-1">
-          <p className="text-xs font-black text-white leading-snug">
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <p className="min-w-0 break-words text-sm font-black text-white leading-snug">
             {item.menuItem.name}
           </p>
-          <span className="shrink-0 text-xs font-black text-slate-400">×{item.quantity}</span>
+          <span className="shrink-0 rounded-xl bg-sky-500/20 px-2.5 py-1 text-center leading-none text-sky-100 ring-1 ring-sky-400/35">
+            <strong className="text-sm font-black">{item.quantity}</strong>
+            <span className="ml-1 text-[9px] font-bold uppercase">{item.quantity === 1 ? 'unidad' : 'unidades'}</span>
+          </span>
         </div>
 
         {item.notes && (
@@ -1738,53 +1821,30 @@ function BatchItemRow({ item }: { item: OrderItemData }) {
   const isDelivered = fulfillment.isFullyDelivered;
   const isCooking = !fulfillment.isFullyPrepared;
   const isPartiallyDelivered = fulfillment.delivered > 0 && !fulfillment.isFullyDelivered;
-  const badge = STATUS_BADGE[item.status] || STATUS_BADGE['EN_PREPARACION'];
 
   return (
     <div
-      className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs transition ${isReady
+      className={`flex flex-col gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs transition ${isReady
         ? 'bg-emerald-500/15 border-emerald-500/35 text-white shadow-sm ring-1 ring-emerald-500/30'
         : isDelivered
-          ? 'bg-white/2 border-white/5 text-slate-500 opacity-60'
+          ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-100'
           : 'bg-sky-500/10 border-sky-500/20 text-slate-200'
         }`}
     >
-      <div className="min-w-0 flex flex-wrap items-center gap-1">
-        <span className={`font-bold ${isReady ? 'text-emerald-200 font-black' : isCooking ? 'text-sky-200' : ''}`}>
+      <div className="min-w-0 flex flex-1 items-center justify-between gap-2">
+        <span className={`min-w-0 break-words text-sm font-black ${isReady ? 'text-emerald-200' : isCooking ? 'text-sky-200' : ''}`}>
           {item.menuItem.name}
         </span>
-        {item.quantity > 1 && (
-          <span className="text-xs font-extrabold text-slate-400"> ×{item.quantity}</span>
-        )}
-
-        {item.upsizeQuantity > 0 && <span className="text-[10px] font-bold text-[#fcd34d] w-full">{item.upsizeQuantity} agrandado{item.upsizeQuantity !== 1 ? 's' : ''}</span>}
-
-        {item.notes && <span className="text-[10px] italic text-yellow-300 w-full truncate">Nota: {item.notes}</span>}
+        <div className="flex shrink-0 items-center gap-2">
+          <span className={`rounded-xl px-2.5 py-1 text-center leading-none ${isDelivered || isReady ? 'bg-emerald-500/20 text-emerald-100 ring-1 ring-emerald-400/40' : 'bg-sky-500/20 text-sky-100 ring-1 ring-sky-400/35'}`}>
+            <strong className="text-sm font-black">{item.quantity}</strong>
+            <span className="ml-1 text-[9px] font-bold uppercase">{item.quantity === 1 ? 'unidad' : 'unidades'}</span>
+          </span>
+          <span className={`flex h-8 w-8 items-center justify-center rounded-lg ${isReady ? 'bg-emerald-500/15 text-emerald-300' : isPartiallyDelivered ? 'bg-amber-500/15 text-amber-300' : isCooking ? 'bg-sky-500/15 text-sky-300' : 'bg-white/8 text-slate-300'}`} title={isDelivered ? 'Entregado' : isPartiallyDelivered ? 'Entrega parcial' : isReady ? `${fulfillment.readyToDeliver} listo(s)` : isCooking ? 'En preparación' : 'Pendiente'} aria-label={isDelivered ? 'Entregado' : isPartiallyDelivered ? 'Entrega parcial' : isReady ? 'Listo' : isCooking ? 'En preparación' : 'Pendiente'}>{isDelivered || isReady ? <CheckCircle2 className="h-4 w-4" /> : isCooking ? <ChefHat className="h-4 w-4" /> : <Clock3 className="h-4 w-4" />}</span>
+        </div>
       </div>
-
-      <div className="shrink-0 flex items-center gap-1.5">
-
-        <span
-          className={`flex items-center text-[9px] font-black px-1.5 py-0.5 rounded-full ${isReady
-            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35'
-            : isPartiallyDelivered
-              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/35'
-              : isCooking
-                ? 'bg-sky-500/20 text-sky-300 border border-sky-500/35'
-                : badge.cls
-            }`}
-        >
-          {isDelivered
-            ? 'Entregado'
-            : isPartiallyDelivered
-              ? 'Entrega parcial'
-              : isReady
-                ? `✓ ${fulfillment.readyToDeliver} listo${fulfillment.readyToDeliver !== 1 ? 's' : ''}`
-                : isCooking
-                  ? 'En preparación'
-                  : badge.label}
-        </span>
-      </div>
+      {item.upsizeQuantity > 0 && <span className="text-[10px] font-bold text-[#fcd34d] w-full">{item.upsizeQuantity} agrandado{item.upsizeQuantity !== 1 ? 's' : ''}</span>}
+      {item.notes && <span className="text-[10px] italic text-yellow-300 w-full truncate">Nota: {item.notes}</span>}
     </div>
   );
 }

@@ -499,6 +499,13 @@ export class CashService {
               email: true,
             },
           },
+          payments: {
+            where: { status: 'COMPLETADO' },
+            select: {
+              stayId: true,
+              stay: { select: { peopleCount: true } },
+            },
+          },
           _count: {
             select: {
               payments: true,
@@ -514,16 +521,28 @@ export class CashService {
       total,
       limit: safeLimit,
       offset: safeOffset,
-      shifts: shifts.map((s) => ({
-        ...s,
-        initialCash: Number(s.initialCash),
-        expectedCash: s.expectedCash ? Number(s.expectedCash) : null,
-        actualCash: s.actualCash ? Number(s.actualCash) : null,
-        difference: s.difference ? Number(s.difference) : null,
-        totalQr: s.totalQr ? Number(s.totalQr) : null,
-        totalSales: s.totalSales ? Number(s.totalSales) : null,
-        cashCarryover: s.cashCarryover ? Number(s.cashCarryover) : 0,
-      })),
+      shifts: shifts.map(({ payments, ...shift }) => {
+        // Un grupo puede tener varios pagos (por ejemplo, un adicional pagado
+        // después). Se cuenta una sola vez para no duplicar a las personas.
+        const groups = new Map<string, number>();
+        for (const payment of payments) {
+          if (payment.stayId && payment.stay) {
+            groups.set(payment.stayId, payment.stay.peopleCount);
+          }
+        }
+
+        return {
+          ...shift,
+          attendedPeople: Array.from(groups.values()).reduce((total, people) => total + people, 0),
+          initialCash: Number(shift.initialCash),
+          expectedCash: shift.expectedCash ? Number(shift.expectedCash) : null,
+          actualCash: shift.actualCash ? Number(shift.actualCash) : null,
+          difference: shift.difference ? Number(shift.difference) : null,
+          totalQr: shift.totalQr ? Number(shift.totalQr) : null,
+          totalSales: shift.totalSales ? Number(shift.totalSales) : null,
+          cashCarryover: shift.cashCarryover ? Number(shift.cashCarryover) : 0,
+        };
+      }),
     };
   }
 

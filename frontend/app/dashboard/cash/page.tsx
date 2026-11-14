@@ -95,7 +95,6 @@ export interface ShiftPaymentItem {
 
 const createRegisterGroupForm = (overrides: Partial<CheckInForm> = {}): CheckInForm => ({
   clientName: '',
-  startTime: '',
   peopleCount: 1,
   requestedHours: 1,
   notes: '',
@@ -152,6 +151,7 @@ interface ShiftHistoryItem {
   expectedCash: number | null;
   actualCash: number | null;
   difference: number | null;
+  attendedPeople: number;
   cashCarryover: number;
   totalQr: number | null;
   openedBy?: { username: string } | null;
@@ -445,25 +445,19 @@ export default function CashDashboardPage() {
     }
   };
 
-  // Registro de Grupo desde Caja (Hora 24h estricta automática y redirección al pedido)
+  // Registro de grupo sin iniciar el reloj; el siguiente paso es elegir pedidos.
   const handleCreateGroupFromCash = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
       setIsRegisteringGroup(true);
       const now = new Date();
       const current24h = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
-      const clientName = registerForm.clientName?.trim() || registerForm.startTime?.trim() || current24h;
-
-      // Si no se especificó hora manual, usar now.toISOString() para que el cronómetro arranque desde 0s de forma 100% independiente
-      const startTimePayload = registerForm.startTime?.trim()
-        ? registerForm.startTime.trim()
-        : now.toISOString();
+      const clientName = registerForm.clientName?.trim() || current24h;
 
       const createdStay = await apiFetch<{ id: string }>('/stays', {
         method: 'POST',
         body: JSON.stringify({
           clientName: clientName,
-          startTime: startTimePayload,
           peopleCount: Number(registerForm.peopleCount),
           requestedHours: 1,
           notes: registerForm.notes?.trim() || undefined,
@@ -488,7 +482,7 @@ export default function CashDashboardPage() {
 
   // Formulario apertura de turno
   const [openShiftType, setOpenShiftType] = useState<'MANANA' | 'TARDE'>('MANANA');
-  const [initialCashInput, setInitialCashInput] = useState('100.00');
+  const [initialCashInput, setInitialCashInput] = useState('0.00');
   const [openNotes, setOpenNotes] = useState('');
   const [isOpening, setIsOpening] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -512,8 +506,12 @@ export default function CashDashboardPage() {
       ]);
       setShift(shiftData);
       setOpeningSuggestion(suggestion);
+      // Al terminar un cierre ya no existe un turno abierto: el efectivo que
+      // quedó en caja pasa a ser el fondo inicial real del siguiente turno.
+      // No se conserva un valor previo del formulario porque podría pertenecer
+      // a un cierre anterior y abrir la caja con un monto incorrecto.
       if (!shiftData && suggestion?.cashCarryover !== undefined) {
-        setInitialCashInput((previous) => previous === '100.00' ? suggestion.cashCarryover.toFixed(2) : previous);
+        setInitialCashInput(suggestion.cashCarryover.toFixed(2));
       }
       setActiveStayCount(activeStays.length);
       const validPending = (pendingData || []).filter((s) => {
@@ -719,7 +717,6 @@ export default function CashDashboardPage() {
                 const nowTime = getStrict24HourTime();
                 setRegisterForm(createRegisterGroupForm({
                   clientName: nowTime,
-                  startTime: nowTime,
                 }));
                 setIsRegisterGroupOpen(true);
               }}
@@ -848,7 +845,7 @@ export default function CashDashboardPage() {
                 </p>
                 {openingSuggestion && openingSuggestion.cashCarryover > 0 && (
                   <p className="mt-1 text-[11px] font-semibold text-[#fcd34d]">
-                    Sugerido por el cierre anterior: Bs {openingSuggestion.cashCarryover.toFixed(2)} en sueltos.
+                    Cargado desde el cierre anterior: Bs {openingSuggestion.cashCarryover.toFixed(2)} en sueltos.
                   </p>
                 )}
               </div>
@@ -1899,36 +1896,44 @@ export default function CashDashboardPage() {
               ) : shiftHistory.length === 0 ? (
                 <p className="p-10 text-center text-sm text-slate-400">Aún no hay turnos cerrados registrados.</p>
               ) : (
-                <table className="min-w-[780px] w-full text-left text-xs">
+                <table className="min-w-[1040px] w-full text-left text-xs">
                   <thead className="sticky top-0 bg-[#0b1220] text-[10px] font-black uppercase tracking-wider text-slate-400">
                     <tr>
                       <th className="px-4 py-3">Fecha y turno</th>
                       <th className="px-4 py-3">Horarios</th>
+                      <th className="px-4 py-3 text-right">Personas atendidas</th>
                       <th className="px-4 py-3 text-right">Apertura</th>
                       <th className="px-4 py-3 text-right">Cierre físico</th>
+                      <th className="px-4 py-3 text-right">Cierre QR</th>
+                      <th className="px-4 py-3 text-right">Cierre total</th>
                       <th className="px-4 py-3 text-right">Sueltos siguiente turno</th>
-                      <th className="px-4 py-3 text-right">Diferencia</th>
                       <th className="px-4 py-3">Responsables</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/6">
-                    {shiftHistory.filter((item) => item.status === 'CERRADO').map((item) => (
-                      <tr key={item.id} className="hover:bg-white/4">
-                        <td className="px-4 py-3 font-bold text-white">
-                          {new Date(item.openedAt).toLocaleDateString('es-BO')} · {item.shiftType === 'MANANA' ? 'Mañana' : 'Tarde'}
-                        </td>
-                        <td className="px-4 py-3 text-slate-400">
-                          {formatStrict24h(item.openedAt)} — {item.closedAt ? formatStrict24h(item.closedAt) : '—'}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono text-slate-200">Bs {item.initialCash.toFixed(2)}</td>
-                        <td className="px-4 py-3 text-right font-mono font-bold text-white">Bs {(item.actualCash || 0).toFixed(2)}</td>
-                        <td className="px-4 py-3 text-right font-mono text-[#fcd34d]">Bs {item.cashCarryover.toFixed(2)}</td>
-                        <td className={`px-4 py-3 text-right font-mono font-bold ${(item.difference || 0) === 0 ? 'text-emerald-300' : (item.difference || 0) > 0 ? 'text-sky-300' : 'text-rose-300'}`}>
-                          {(item.difference || 0) > 0 ? '+' : ''}Bs {(item.difference || 0).toFixed(2)}
-                        </td>
-                        <td className="px-4 py-3 text-slate-400">@{item.openedBy?.username || '—'} → @{item.closedBy?.username || '—'}</td>
-                      </tr>
-                    ))}
+                    {shiftHistory.filter((item) => item.status === 'CERRADO').map((item) => {
+                      const physicalClosing = item.actualCash ?? 0;
+                      const qrClosing = item.totalQr ?? 0;
+                      const totalClosing = physicalClosing + qrClosing;
+
+                      return (
+                        <tr key={item.id} className="hover:bg-white/4">
+                          <td className="px-4 py-3 font-bold text-white">
+                            {new Date(item.openedAt).toLocaleDateString('es-BO')} · {item.shiftType === 'MANANA' ? 'Mañana' : 'Tarde'}
+                          </td>
+                          <td className="px-4 py-3 text-slate-400">
+                            {formatStrict24h(item.openedAt)} — {item.closedAt ? formatStrict24h(item.closedAt) : '—'}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono font-bold text-violet-200">{item.attendedPeople}</td>
+                          <td className="px-4 py-3 text-right font-mono text-slate-200">Bs {item.initialCash.toFixed(2)}</td>
+                          <td className="px-4 py-3 text-right font-mono font-bold text-white">Bs {physicalClosing.toFixed(2)}</td>
+                          <td className="px-4 py-3 text-right font-mono text-[#67e8f9]">Bs {qrClosing.toFixed(2)}</td>
+                          <td className="px-4 py-3 text-right font-mono font-black text-emerald-300">Bs {totalClosing.toFixed(2)}</td>
+                          <td className="px-4 py-3 text-right font-mono text-[#fcd34d]">Bs {item.cashCarryover.toFixed(2)}</td>
+                          <td className="px-4 py-3 text-slate-400">@{item.openedBy?.username || '—'} → @{item.closedBy?.username || '—'}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               )}

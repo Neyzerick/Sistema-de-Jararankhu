@@ -191,32 +191,14 @@ export class StaysService {
     };
   }
 
-  // ─── ABRIR ESTADÍA (CREAR GRUPO CON MIEMBROS) ─────────────────────────────
+  // ─── REGISTRAR GRUPO (AÚN SIN INICIAR EL TIEMPO) ──────────────────────────
 
-  async openStay(createStayDto: CreateStayDto, currentUserId: string) {
+  async registerStay(createStayDto: CreateStayDto, currentUserId: string) {
     const requestedHours = createStayDto.requestedHours || 1;
     const count = Math.max(1, createStayDto.peopleCount);
-
-    let startDateTime = new Date();
-    if (createStayDto.startTime) {
-      if (/^\d{2}:\d{2}$/.test(createStayDto.startTime)) {
-        const [h, m] = createStayDto.startTime.split(':').map(Number);
-        const now = new Date();
-        // Si la hora y minuto coinciden con el momento actual, usar la fecha y hora exacta actual (con sus segundos independientes)
-        if (h === now.getHours() && m === now.getMinutes()) {
-          startDateTime = now;
-        } else {
-          startDateTime = new Date();
-          startDateTime.setHours(h, m, 0, 0);
-        }
-      } else {
-        const parsed = new Date(createStayDto.startTime);
-        if (!isNaN(parsed.getTime())) startDateTime = parsed;
-      }
-    }
-
-    const hours = startDateTime.getHours().toString().padStart(2, '0');
-    const minutes = startDateTime.getMinutes().toString().padStart(2, '0');
+    const registeredAt = new Date();
+    const hours = registeredAt.getHours().toString().padStart(2, '0');
+    const minutes = registeredAt.getMinutes().toString().padStart(2, '0');
     const time24h = `${hours}:${minutes}`;
 
     const clientName = createStayDto.clientName?.trim() || time24h;
@@ -231,7 +213,9 @@ export class StaysService {
 
       membersData.push({
         name,
-        startTime: startDateTime,
+        // Se actualizará al momento de iniciar la estadía; por ahora conserva
+        // la hora de registro solo como valor técnico requerido por la tabla.
+        startTime: registeredAt,
         status: 'ACTIVO' as const,
         paymentStatus: 'PENDIENTE' as const,
       });
@@ -243,7 +227,8 @@ export class StaysService {
         peopleCount: count,
         requestedHours,
         userId: currentUserId,
-        startTime: startDateTime,
+        startTime: registeredAt,
+        status: 'PENDIENTE',
         notes: createStayDto.notes,
         members: {
           create: membersData,
@@ -256,7 +241,7 @@ export class StaysService {
     });
 
     await this.auditService.log({
-      action: 'STAY_OPENED',
+      action: 'STAY_REGISTERED',
       entity: 'Stay',
       entityId: stay.id,
       userId: currentUserId,
@@ -264,6 +249,7 @@ export class StaysService {
         clientName: stay.clientName,
         peopleCount: stay.peopleCount,
         membersCount: membersData.length,
+        status: 'PENDIENTE',
       },
     });
 
@@ -287,6 +273,98 @@ export class StaysService {
       pricing,
       members,
     };
+  }
+
+  async startStay(stayId: string, currentUserId: string) {
+    const startedAt = new Date();
+    const result = await this.prisma.$transaction(async (tx) => {
+      const current = await tx.stay.findUnique({ where: { id: stayId } });
+      if (!current) throw new NotFoundException('Grupo no encontrado');
+      if (current.status !== 'PENDIENTE') {
+        throw new BadRequestException('La estadía ya fue iniciada o no puede iniciarse');
+      }
+
+      await tx.stayMember.updateMany({
+        where: { stayId, status: 'ACTIVO' },
+        data: { startTime: startedAt },
+      });
+
+      const stay = await tx.stay.update({
+        where: { id: stayId },
+        data: { status: 'ACTIVA', startTime: startedAt },
+        include: { user: STAY_USER_SELECT, members: true },
+      });
+
+      // El único pedido provisional se envía junto con el inicio. De esta
+      // manera Cocina nunca recibe productos de un grupo que no inició tiempo.
+      const draft = await tx.order.findFirst({
+        where: { stayId, status: 'PENDIENTE', sentAt: null },
+        include: { items: true },
+        orderBy: { createdAt: 'asc' },
+      });
+      if (!draft || draft.items.length === 0) return { stay, sentOrder: null };
+
+      const sentBatchCount = await tx.order.count({
+        where: { stayId, sentAt: { not: null } },
+      });
+      const batchNumber = sentBatchCount + 1;
+      await tx.order.update({
+        where: { id: draft.id },
+        data: { status: 'EN_PREPARACION', sentAt: startedAt, batchNumber },
+      });
+      await tx.orderItem.updateMany({
+        where: { orderId: draft.id, status: 'PENDIENTE' },
+        data: { status: 'EN_PREPARACION' },
+      });
+      await tx.order.create({
+        data: { stayId, userId: currentUserId, status: 'PENDIENTE', batchNumber: batchNumber + 1 },
+      });
+      return { stay, sentOrder: { id: draft.id, itemCount: draft.items.length, batchNumber } };
+    });
+
+    await this.auditService.log({
+      action: 'STAY_STARTED',
+      entity: 'Stay',
+      entityId: result.stay.id,
+      userId: currentUserId,
+      details: { clientName: result.stay.clientName, peopleCount: result.stay.peopleCount, startedAt },
+    });
+    if (result.sentOrder) {
+      await this.auditService.log({
+        action: 'ORDER_SENT_TO_KITCHEN',
+        entity: 'Order',
+        entityId: result.sentOrder.id,
+        userId: currentUserId,
+        details: { stayId, itemCount: result.sentOrder.itemCount, batchNumber: result.sentOrder.batchNumber, startedWithStay: true },
+      });
+    }
+
+    return result;
+  }
+
+  async cancelPendingStay(stayId: string, currentUserId: string) {
+    const cancelled = await this.prisma.$transaction(async (tx) => {
+      const stay = await tx.stay.findUnique({ where: { id: stayId } });
+      if (!stay) throw new NotFoundException('Registro provisional no encontrado');
+      if (stay.status !== 'PENDIENTE') {
+        throw new BadRequestException('Solo se puede cancelar un registro provisional');
+      }
+
+      // StayMember usa onDelete: Restrict, por eso se elimina antes de la
+      // estadía. Órdenes e ítems se eliminan por cascada con la estadía.
+      await tx.stayMember.deleteMany({ where: { stayId } });
+      await tx.stay.delete({ where: { id: stayId } });
+      return stay;
+    });
+
+    await this.auditService.log({
+      action: 'STAY_REGISTRATION_CANCELLED',
+      entity: 'StayRegistration',
+      entityId: stayId,
+      userId: currentUserId,
+      details: { clientName: cancelled.clientName, peopleCount: cancelled.peopleCount },
+    });
+    return { id: stayId, cancelled: true };
   }
 
   // ─── FINALIZAR TIEMPO DE UN MIEMBRO INDIVIDUAL ───────────────────────────

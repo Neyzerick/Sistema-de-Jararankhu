@@ -8,6 +8,8 @@ import {
   CheckCircle2,
   Coffee,
   Gift,
+  Minus,
+  Plus,
   QrCode,
   RotateCcw,
   User,
@@ -34,7 +36,14 @@ export interface AdditionalOrderItem {
   id: string;
   menuItemId: number;
   name: string;
+  /** Unidades que aún faltan liquidar. */
   quantity: number;
+  totalQuantity?: number;
+  paidQuantity?: number;
+  upsizeQuantity?: number;
+  totalUpsizeQuantity?: number;
+  paidUpsizeQuantity?: number;
+  upsizeUnitPrice?: number | null;
   notes?: string | null;
   isComplimentary: boolean;
   isPaid?: boolean;
@@ -116,45 +125,100 @@ export function PaymentModal({
 
   // Pedidos adicionales del grupo
   const allOrders = useMemo(() => stay.additionalOrders || [], [stay.additionalOrders]);
+  const areAdditionalSelectionsLocked = Boolean(stay.isFullGroup);
 
-  // Selección de IDs de pedidos adicionales a cobrar en este pago
-  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
+  // Cantidad de cada adicional que se liquida en este pago.
+  const [selectedProductQuantities, setSelectedProductQuantities] = useState<Record<string, number>>({});
+  const [selectedUpsizeQuantities, setSelectedUpsizeQuantities] = useState<Record<string, number>>({});
 
   // Inicializar selección según sea cobro total o cobro parcial
   useEffect(() => {
     if (stay.isFullGroup) {
-      // Si todos los integrantes impagos fueron seleccionados, preseleccionar todos los pedidos adicionales impagos
-      const unpaidIds = allOrders.filter((o) => !o.isPaid).map((o) => o.id);
-      setSelectedProductIds(unpaidIds);
+      // Si se cobra el grupo completo, preseleccionar todas las unidades pendientes.
+      setSelectedProductQuantities(
+        Object.fromEntries(allOrders.filter((o) => !o.isPaid).map((o) => [o.id, o.quantity])),
+      );
+      setSelectedUpsizeQuantities(
+        Object.fromEntries(allOrders.filter((o) => !o.isPaid).map((o) => [o.id, o.upsizeQuantity || 0])),
+      );
     } else {
-      // Usar los que venían previamente marcados (o vacío)
-      const initial = (stay.selectedOrderItemIds || []).filter((id) => {
-        const item = allOrders.find((o) => o.id === id);
-        return item && !item.isPaid;
-      });
-      setSelectedProductIds(initial);
+      // Los ítems previamente seleccionados se inicializan con toda su cantidad pendiente.
+      setSelectedProductQuantities(
+        Object.fromEntries(
+          (stay.selectedOrderItemIds || [])
+            .map((id) => allOrders.find((item) => item.id === id))
+            .filter((item): item is AdditionalOrderItem => Boolean(item && !item.isPaid))
+            .map((item) => [item.id, item.quantity]),
+        ),
+      );
+      setSelectedUpsizeQuantities(
+        Object.fromEntries(
+          (stay.selectedOrderItemIds || [])
+            .map((id) => allOrders.find((item) => item.id === id))
+            .filter((item): item is AdditionalOrderItem => Boolean(item && !item.isPaid))
+            .map((item) => [item.id, item.upsizeQuantity || 0]),
+        ),
+      );
     }
   }, [stay.id, stay.isFullGroup, stay.selectedOrderItemIds, allOrders]);
 
-  // Alternar selección de un producto
+  // Alternar un producto: al marcarlo se cobra todo lo pendiente; luego el
+  // cajero puede bajar la cantidad con los controles − / +.
   const toggleProduct = (productId: string) => {
     const target = allOrders.find((o) => o.id === productId);
-    if (!target || target.isPaid) return; // Ya pagado no se puede cambiar
+    if (areAdditionalSelectionsLocked || !target || target.isPaid) return;
 
-    setSelectedProductIds((prev) =>
-      prev.includes(productId) ? prev.filter((id) => id !== productId) : [...prev, productId],
+    const shouldSelect = !(
+      (selectedProductQuantities[productId] || 0) > 0 ||
+      (selectedUpsizeQuantities[productId] || 0) > 0
     );
+    setSelectedProductQuantities((prev) => ({ ...prev, [productId]: shouldSelect ? target.quantity : 0 }));
+    setSelectedUpsizeQuantities((prev) => ({ ...prev, [productId]: shouldSelect ? target.upsizeQuantity || 0 : 0 }));
+  };
+
+  const setProductQuantity = (productId: string, quantity: number) => {
+    const target = allOrders.find((item) => item.id === productId);
+    if (areAdditionalSelectionsLocked || !target || target.isPaid) return;
+    const nextQuantity = Math.max(0, Math.min(target.quantity, quantity));
+    setSelectedProductQuantities((prev) => ({ ...prev, [productId]: nextQuantity }));
+    setSelectedUpsizeQuantities((prev) => ({
+      ...prev,
+      [productId]: Math.min(
+        prev[productId] || 0,
+        Math.max(0, (target.paidQuantity || 0) + nextQuantity - (target.paidUpsizeQuantity || 0)),
+      ),
+    }));
+  };
+
+  const setUpsizeQuantity = (productId: string, quantity: number) => {
+    const target = allOrders.find((item) => item.id === productId);
+    if (areAdditionalSelectionsLocked || !target || target.isPaid) return;
+    const selectedProductQuantity = selectedProductQuantities[productId] || 0;
+    const maxUpsizes = Math.min(
+      target.upsizeQuantity || 0,
+      Math.max(0, (target.paidQuantity || 0) + selectedProductQuantity - (target.paidUpsizeQuantity || 0)),
+    );
+    setSelectedUpsizeQuantities((prev) => ({
+      ...prev,
+      [productId]: Math.max(0, Math.min(maxUpsizes, quantity)),
+    }));
   };
 
   // Alternar selección de todos los consumos adicionales impagos
   const toggleAllUnpaidProducts = () => {
-    const unpaidIds = allOrders.filter((o) => !o.isPaid).map((o) => o.id);
+    if (areAdditionalSelectionsLocked) return;
+    const unpaidItems = allOrders.filter((o) => !o.isPaid);
     const areAllSelected =
-      unpaidIds.length > 0 && unpaidIds.every((id) => selectedProductIds.includes(id));
+      unpaidItems.length > 0 && unpaidItems.every((item) =>
+        selectedProductQuantities[item.id] === item.quantity &&
+        selectedUpsizeQuantities[item.id] === (item.upsizeQuantity || 0),
+      );
     if (areAllSelected) {
-      setSelectedProductIds([]);
+      setSelectedProductQuantities({});
+      setSelectedUpsizeQuantities({});
     } else {
-      setSelectedProductIds(unpaidIds);
+      setSelectedProductQuantities(Object.fromEntries(unpaidItems.map((item) => [item.id, item.quantity])));
+      setSelectedUpsizeQuantities(Object.fromEntries(unpaidItems.map((item) => [item.id, item.upsizeQuantity || 0])));
     }
   };
 
@@ -212,15 +276,30 @@ export function PaymentModal({
 
   // ─── 2. Cálculo de Pedidos Adicionales Seleccionados ───
   const selectedProducts = useMemo(() => {
-    return allOrders.filter((p) => selectedProductIds.includes(p.id) && !p.isPaid);
-  }, [allOrders, selectedProductIds]);
+    return allOrders
+      .filter((product) => !product.isPaid && (
+        (selectedProductQuantities[product.id] || 0) > 0 ||
+        (selectedUpsizeQuantities[product.id] || 0) > 0
+      ))
+      .map((product) => ({
+        ...product,
+        selectedQuantity: selectedProductQuantities[product.id],
+        selectedUpsizeQuantity: selectedUpsizeQuantities[product.id] || 0,
+      }));
+  }, [allOrders, selectedProductQuantities, selectedUpsizeQuantities]);
 
   const productsSubtotal = useMemo(() => {
     return selectedProducts.reduce((sum, p) => {
       const uPrice = Number(p.unitPrice || 0);
-      return sum + p.quantity * uPrice;
+      const upsizePrice = Number(p.upsizeUnitPrice || 0);
+      return sum + p.selectedQuantity * uPrice + p.selectedUpsizeQuantity * upsizePrice;
     }, 0);
   }, [selectedProducts]);
+
+  const selectedUpsizeTotal = useMemo(
+    () => selectedProducts.reduce((total, product) => total + product.selectedUpsizeQuantity, 0),
+    [selectedProducts],
+  );
 
   // ─── 3. Monto Total Automático ───
   const autoCalculatedTotal = useMemo(() => {
@@ -332,7 +411,13 @@ export function PaymentModal({
             stay.stayMemberIds && stay.stayMemberIds.length > 0
               ? stay.stayMemberIds
               : membersPricing.map((m) => m.id),
-          orderItemIds: selectedProductIds.length > 0 ? selectedProductIds : undefined,
+          orderItems: selectedProducts.length > 0
+            ? selectedProducts.map((product) => ({
+                orderItemId: product.id,
+                quantity: product.selectedQuantity,
+                upsizeQuantity: product.selectedUpsizeQuantity,
+              }))
+            : undefined,
           method: methodPayload,
           amount: parsedTotal,
           amountCash: parsedCash,
@@ -452,14 +537,21 @@ export function PaymentModal({
             </div>
 
             <div className="flex items-center justify-between text-[11px] text-slate-400">
-              <span>Marca los consumos adicionales que se liquidan en este cobro:</span>
-              {allOrders.filter((o) => !o.isPaid).length > 1 && (
+              <span>
+                {areAdditionalSelectionsLocked
+                  ? 'Al liquidar a todos, todos los adicionales pendientes se cobran obligatoriamente.'
+                  : 'Marca cada adicional y define cuántas unidades cobrar ahora:'}
+              </span>
+              {!areAdditionalSelectionsLocked && allOrders.filter((o) => !o.isPaid).length > 1 && (
                 <button
                   type="button"
                   onClick={toggleAllUnpaidProducts}
                   className="text-[10px] font-bold text-[#fcd34d] hover:underline transition"
                 >
-                  {allOrders.filter((o) => !o.isPaid).every((o) => selectedProductIds.includes(o.id))
+                  {allOrders.filter((o) => !o.isPaid).every((o) =>
+                    selectedProductQuantities[o.id] === o.quantity &&
+                    selectedUpsizeQuantities[o.id] === (o.upsizeQuantity || 0),
+                  )
                     ? 'Deseleccionar todos'
                     : 'Seleccionar todos'}
                 </button>
@@ -474,20 +566,25 @@ export function PaymentModal({
               <div className="divide-y divide-white/6 max-h-48 overflow-y-auto pr-1 space-y-1">
                 {allOrders.map((ord) => {
                   const isPaid = Boolean(ord.isPaid);
-                  const isSelected = selectedProductIds.includes(ord.id);
+                  const selectedQuantity = selectedProductQuantities[ord.id] || 0;
+                  const selectedUpsizeQuantity = selectedUpsizeQuantities[ord.id] || 0;
+                  const isSelected = selectedQuantity > 0 || selectedUpsizeQuantity > 0;
                   const unitPrice = Number(ord.unitPrice || 0);
-                  const itemTotal = ord.quantity * unitPrice;
+                  const pendingUpsizeQuantity = ord.upsizeQuantity || 0;
+                  const upsizeQuantity = selectedUpsizeQuantity;
+                  const itemTotal = selectedQuantity * unitPrice + upsizeQuantity * Number(ord.upsizeUnitPrice || 0);
+                  const totalQuantity = ord.totalQuantity ?? ord.quantity;
 
                   return (
                     <div
                       key={ord.id}
                       onClick={() => {
-                        if (!isPaid) toggleProduct(ord.id);
+                        if (!isPaid && !areAdditionalSelectionsLocked) toggleProduct(ord.id);
                       }}
                       className={`flex items-center justify-between p-2.5 rounded-xl transition ${isPaid
                         ? 'bg-emerald-950/20 border border-emerald-500/20 opacity-70'
                         : isSelected
-                          ? 'bg-amber-500/15 border border-amber-500/40 cursor-pointer shadow-sm'
+                          ? `bg-amber-500/15 border border-amber-500/40 ${areAdditionalSelectionsLocked ? '' : 'cursor-pointer'} shadow-sm`
                           : 'bg-white/4 border border-white/6 hover:bg-white/8 cursor-pointer'
                         }`}
                     >
@@ -497,6 +594,13 @@ export function PaymentModal({
                           <span
                             className="flex h-5 w-5 shrink-0 items-center justify-center rounded-lg bg-[#34d399]/25 text-[11px] font-black text-[#34d399]"
                             title="Ya cobrado en una salida anterior"
+                          >
+                            ✓
+                          </span>
+                        ) : areAdditionalSelectionsLocked ? (
+                          <span
+                            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-lg bg-amber-500/20 text-[11px] font-black text-amber-200"
+                            title="Se incluye obligatoriamente al liquidar a todos los integrantes"
                           >
                             ✓
                           </span>
@@ -512,10 +616,25 @@ export function PaymentModal({
 
                         <div className="min-w-0">
                           <p className="text-xs font-black text-white leading-snug truncate">
-                            {ord.quantity}x {ord.name}
+                            {isPaid
+                              ? `${totalQuantity}x ${ord.name}`
+                              : ord.quantity > 0
+                                ? `${ord.quantity} pend. · ${ord.name}`
+                                : `Agrandados pend. · ${ord.name}`}
                           </p>
                           <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-400 mt-0.5">
                             <span>· Unit: Bs. {unitPrice.toFixed(2)}</span>
+                            {!isPaid && (ord.paidQuantity || 0) > 0 && (
+                              <span>· {ord.paidQuantity} ya pagada{ord.paidQuantity === 1 ? '' : 's'}</span>
+                            )}
+                            {!isPaid && pendingUpsizeQuantity > 0 && (
+                              <span className="font-bold text-violet-200">
+                                · {pendingUpsizeQuantity} agrandado{pendingUpsizeQuantity === 1 ? '' : 's'} pendiente{pendingUpsizeQuantity === 1 ? '' : 's'} (+Bs {Number(ord.upsizeUnitPrice || 0).toFixed(2)} c/u)
+                              </span>
+                            )}
+                            {!isPaid && isSelected && upsizeQuantity > 0 && (
+                              <span className="font-bold text-[#fcd34d]">· Se cobran {upsizeQuantity} agrandado{upsizeQuantity === 1 ? '' : 's'} (+Bs {(upsizeQuantity * Number(ord.upsizeUnitPrice || 0)).toFixed(2)})</span>
+                            )}
                             {ord.notes && <span className="italic text-slate-500">({ord.notes})</span>}
                           </div>
                         </div>
@@ -528,13 +647,84 @@ export function PaymentModal({
                             ✓ Pagado
                           </span>
                         ) : (
-                          <div className="flex flex-col items-end">
-                            <span className="text-xs font-black text-[#fcd34d]">
-                              Bs. {itemTotal.toFixed(2)}
-                            </span>
+                          <div className="flex flex-col items-end gap-1.5">
+                            {areAdditionalSelectionsLocked && ord.quantity > 0 ? (
+                              <span className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-2 py-1 text-[10px] font-black text-amber-200">
+                                {selectedQuantity} unidad{selectedQuantity === 1 ? '' : 'es'} obligatoria{selectedQuantity === 1 ? '' : 's'}
+                              </span>
+                            ) : ord.quantity > 0 ? (
+                              <div
+                                className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#0b1220] p-0.5"
+                                onClick={(event) => event.stopPropagation()}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => setProductQuantity(ord.id, selectedQuantity - 1)}
+                                  disabled={selectedQuantity === 0}
+                                  className="flex h-6 w-6 items-center justify-center rounded-md bg-white/8 text-slate-200 transition hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-35"
+                                  aria-label={`Cobrar una unidad menos de ${ord.name}`}
+                                >
+                                  <Minus className="h-3.5 w-3.5" />
+                                </button>
+                                <span className="min-w-9 text-center text-xs font-black text-white">
+                                  {selectedQuantity}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setProductQuantity(ord.id, selectedQuantity + 1)}
+                                  disabled={selectedQuantity >= ord.quantity}
+                                  className="flex h-6 w-6 items-center justify-center rounded-md bg-amber-500/15 text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-35"
+                                  aria-label={`Cobrar una unidad más de ${ord.name}`}
+                                >
+                                  <Plus className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-2 py-1 text-[10px] font-black text-emerald-200">
+                                Bebida pagada
+                              </span>
+                            )}
+                            {pendingUpsizeQuantity > 0 && (
+                              areAdditionalSelectionsLocked ? (
+                                <span className="rounded-lg border border-violet-400/25 bg-violet-500/10 px-2 py-1 text-[10px] font-black text-violet-200">
+                                  {upsizeQuantity} agrandado{upsizeQuantity === 1 ? '' : 's'} obligatorio{upsizeQuantity === 1 ? '' : 's'}
+                                </span>
+                              ) : (
+                                <div
+                                  className="flex items-center gap-1 rounded-lg border border-violet-400/25 bg-violet-500/10 p-0.5"
+                                  onClick={(event) => event.stopPropagation()}
+                                >
+                                  <span className="px-1 text-[9px] font-black uppercase text-violet-200">Agr.</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setUpsizeQuantity(ord.id, upsizeQuantity - 1)}
+                                    disabled={upsizeQuantity === 0}
+                                    className="flex h-6 w-6 items-center justify-center rounded-md bg-white/8 text-slate-200 transition hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-35"
+                                    aria-label={`Cobrar un agrandado menos de ${ord.name}`}
+                                  >
+                                    <Minus className="h-3.5 w-3.5" />
+                                  </button>
+                                  <span className="min-w-6 text-center text-xs font-black text-violet-100">
+                                    {upsizeQuantity}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setUpsizeQuantity(ord.id, upsizeQuantity + 1)}
+                                    disabled={upsizeQuantity >= Math.min(
+                                      pendingUpsizeQuantity,
+                                      Math.max(0, (ord.paidQuantity || 0) + selectedQuantity - (ord.paidUpsizeQuantity || 0)),
+                                    )}
+                                    className="flex h-6 w-6 items-center justify-center rounded-md bg-violet-500/20 text-violet-100 transition hover:bg-violet-500/30 disabled:cursor-not-allowed disabled:opacity-35"
+                                    aria-label={`Cobrar un agrandado más de ${ord.name}`}
+                                  >
+                                    <Plus className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              )
+                            )}
                             {isSelected && (
-                              <span className="text-[9px] font-bold text-amber-300 uppercase">
-                                A cobrar
+                              <span className="text-xs font-black text-[#fcd34d]">
+                                Bs. {itemTotal.toFixed(2)}
                               </span>
                             )}
                           </div>
@@ -554,7 +744,10 @@ export function PaymentModal({
               <strong className="text-white font-mono">Bs. {timeSubtotal.toFixed(2)}</strong>
             </div>
             <div className="flex items-center justify-between text-xs border-b border-white/8 pb-2 text-slate-300">
-              <span>Consumos adicionales ({selectedProducts.length} seleccionados):</span>
+              <span>
+                Consumos adicionales ({selectedProducts.reduce((total, product) => total + product.selectedQuantity, 0)} unidades
+                {selectedUpsizeTotal > 0 ? ` · ${selectedUpsizeTotal} agrandado${selectedUpsizeTotal === 1 ? '' : 's'}` : ''}):
+              </span>
               <strong className="text-[#fcd34d] font-mono">Bs. {productsSubtotal.toFixed(2)}</strong>
             </div>
 

@@ -23,7 +23,6 @@ export class ShiftReportService {
           include: {
             stay: { select: { id: true, clientName: true, peopleCount: true } },
             details: { orderBy: { createdAt: 'asc' } },
-            orderItems: { include: { menuItem: { select: { name: true, price: true } } } },
           },
         },
       },
@@ -50,19 +49,16 @@ export class ShiftReportService {
           if (detail.stayMemberId) members.add(detail.stayMemberId);
         } else if (detail.type === 'PRODUCTO') {
           productIncome += amount;
+          const current = additional.get(detail.description) || {
+            name: detail.description,
+            quantity: 0,
+            amount: 0,
+            kind: 'ADICIONAL' as const,
+          };
+          current.quantity += detail.quantity;
+          current.amount += amount;
+          additional.set(current.name, current);
         }
-      }
-      for (const item of payment.orderItems.filter((entry) => !entry.isComplimentary)) {
-        const collection = additional;
-        const current = collection.get(item.menuItem.name) || {
-          name: item.menuItem.name,
-          quantity: 0,
-          amount: 0,
-          kind: 'ADICIONAL',
-        };
-        current.quantity += item.quantity + item.upsizeQuantity;
-        current.amount += Number(item.menuItem.price || 0) * item.quantity + Number(item.upsizeUnitPrice || 0) * item.upsizeQuantity;
-        collection.set(current.name, current);
       }
     }
 
@@ -166,7 +162,6 @@ export class ShiftReportService {
           include: {
             stay: { select: { id: true, peopleCount: true, startTime: true } },
             details: true,
-            orderItems: { where: { isComplimentary: false }, include: { menuItem: { select: { name: true, price: true } } } },
           },
         },
       },
@@ -215,9 +210,11 @@ export class ShiftReportService {
         }
         for (const detail of payment.details) {
           if (detail.type === 'ESTADIA') row.stayIncome += Number(detail.subtotal);
-          if (detail.type === 'PRODUCTO') row.productIncome += Number(detail.subtotal);
+          if (detail.type === 'PRODUCTO') {
+            row.productIncome += Number(detail.subtotal);
+            additional.set(detail.description, (additional.get(detail.description) || 0) + detail.quantity);
+          }
         }
-        for (const item of payment.orderItems) additional.set(item.menuItem.name, (additional.get(item.menuItem.name) || 0) + item.quantity + item.upsizeQuantity);
       }
       row.total = Number((row.stayIncome + row.productIncome).toFixed(2));
       trends.set(grouping.key, row);

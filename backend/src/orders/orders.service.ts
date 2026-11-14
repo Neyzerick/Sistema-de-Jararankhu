@@ -32,6 +32,9 @@ const ORDER_INCLUDE = {
   },
 } as const;
 
+const canManagePendingOrder = (stayStatus: string) =>
+  stayStatus === 'PENDIENTE' || stayStatus === 'ACTIVA';
+
 @Injectable()
 export class OrdersService {
   constructor(
@@ -57,7 +60,7 @@ export class OrdersService {
    */
   async getActiveGroupsWithOrders() {
     const activeStays = await this.prisma.stay.findMany({
-      where: { status: 'ACTIVA' },
+      where: { status: { in: ['PENDIENTE', 'ACTIVA'] } },
       include: {
         user: { select: { id: true, username: true } },
         orders: {
@@ -114,8 +117,8 @@ export class OrdersService {
       await tx.$queryRaw`SELECT id FROM "estadias" WHERE id = ${stayId} FOR UPDATE`;
       const stay = await tx.stay.findUnique({ where: { id: stayId } });
       if (!stay) throw new NotFoundException('Estadía no encontrada');
-      if (stay.status !== 'ACTIVA') {
-        throw new BadRequestException('Solo se pueden tomar pedidos de estadías activas');
+      if (stay.status !== 'PENDIENTE' && stay.status !== 'ACTIVA') {
+        throw new BadRequestException('Solo se pueden tomar pedidos de grupos pendientes o estadías activas');
       }
 
       const pendingWhere = { stayId, status: 'PENDIENTE' as const, sentAt: null };
@@ -175,8 +178,8 @@ export class OrdersService {
     });
 
     if (!order) throw new NotFoundException('Pedido no encontrado');
-    if (order.stay.status !== 'ACTIVA') {
-      throw new BadRequestException('La estadía ya fue cerrada o cancelada');
+    if (!canManagePendingOrder(order.stay.status)) {
+      throw new BadRequestException('El grupo ya fue cerrado o cancelado');
     }
     if (order.status !== 'PENDIENTE' || order.sentAt) {
       throw new BadRequestException('Solo se pueden agregar ítems a un pedido sin enviar');
@@ -217,7 +220,7 @@ export class OrdersService {
       const currentOrder = await tx.order.findUnique({
         where: { id: orderId }, include: { stay: true },
       });
-      if (!currentOrder || currentOrder.stay.status !== 'ACTIVA' ||
+      if (!currentOrder || !canManagePendingOrder(currentOrder.stay.status) ||
         currentOrder.status !== 'PENDIENTE' || currentOrder.sentAt) {
         throw new BadRequestException('Solo se pueden agregar ítems a un pedido sin enviar');
       }
@@ -256,6 +259,11 @@ export class OrdersService {
           data: {
             quantity: existingItem.quantity + quantity,
             upsizeQuantity: existingItem.upsizeQuantity + upsizeQuantity,
+            // Si el ítem se creó regular y luego se agregan agrandados,
+            // conserva la primera tarifa aplicable como fotografía histórica.
+            upsizeUnitPrice: Number(existingItem.upsizeUnitPrice || 0) > 0
+              ? existingItem.upsizeUnitPrice
+              : upsizeUnitPrice,
           },
           include: { menuItem: true },
         })
@@ -284,7 +292,7 @@ export class OrdersService {
         menuItemName: menuItem.name,
         quantity,
         upsizeQuantity,
-        upsizeUnitPrice,
+        upsizeUnitPrice: Number(item.upsizeUnitPrice || 0),
         isComplimentary,
       },
     });
@@ -307,8 +315,8 @@ export class OrdersService {
       throw new NotFoundException('Ítem no encontrado en este pedido');
     }
 
-    if (item.order.stay.status !== 'ACTIVA') {
-      throw new BadRequestException('La estadía ya fue cerrada');
+    if (!canManagePendingOrder(item.order.stay.status)) {
+      throw new BadRequestException('El grupo ya fue cerrado');
     }
     if (item.order.status !== 'PENDIENTE' || item.order.sentAt) {
       throw new BadRequestException('Solo se pueden editar ítems de un pedido sin enviar');
@@ -327,11 +335,16 @@ export class OrdersService {
       throw new BadRequestException('Solo los frappés y bebidas frías pueden agrandarse');
     }
 
+    const nextUpsizeUnitPrice = nextUpsizeQuantity > 0 && Number(item.upsizeUnitPrice || 0) <= 0
+      ? Number((await this.pricingService.getActivePricingScheme()).upsizePrice)
+      : Number(item.upsizeUnitPrice || 0);
+
     await this.prisma.orderItem.update({
       where: { id: itemId },
       data: {
         quantity: nextQuantity,
         upsizeQuantity: nextUpsizeQuantity,
+        upsizeUnitPrice: nextUpsizeUnitPrice,
         notes: dto.notes !== undefined ? dto.notes : item.notes,
       },
     });
@@ -341,7 +354,21 @@ export class OrdersService {
       entity: 'OrderItem',
       entityId: itemId,
       userId: currentUserId,
-      details: { orderId, changes: { ...dto } },
+      details: {
+        orderId,
+        menuItemName: item.menuItem.name,
+        previous: {
+          quantity: item.quantity,
+          upsizeQuantity: item.upsizeQuantity,
+          upsizeUnitPrice: Number(item.upsizeUnitPrice || 0),
+        },
+        current: {
+          quantity: nextQuantity,
+          upsizeQuantity: nextUpsizeQuantity,
+          upsizeUnitPrice: nextUpsizeUnitPrice,
+          notes: dto.notes !== undefined ? dto.notes : item.notes,
+        },
+      },
     });
 
     return this.getOrderById(orderId);
@@ -357,8 +384,8 @@ export class OrdersService {
       throw new NotFoundException('Ítem no encontrado en este pedido');
     }
 
-    if (item.order.stay.status !== 'ACTIVA') {
-      throw new BadRequestException('La estadía ya fue cerrada');
+    if (!canManagePendingOrder(item.order.stay.status)) {
+      throw new BadRequestException('El grupo ya fue cerrado');
     }
     if (item.order.status !== 'PENDIENTE' || item.order.sentAt || item.status !== 'PENDIENTE') {
       throw new BadRequestException('Solo se pueden eliminar ítems de un pedido sin enviar');
