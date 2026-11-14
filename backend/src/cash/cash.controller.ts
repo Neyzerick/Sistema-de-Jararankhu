@@ -6,11 +6,13 @@ import {
   Body,
   Param,
   Query,
+  Res,
   UseGuards,
   DefaultValuePipe,
   ParseIntPipe,
   ParseUUIDPipe,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { CashService } from './cash.service.js';
 import { OpenShiftDto } from './dto/open-shift.dto.js';
 import { CloseShiftDto } from './dto/close-shift.dto.js';
@@ -20,11 +22,42 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
+import { ShiftReportService } from './shift-report.service.js';
 
 @Controller('cash')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class CashController {
-  constructor(private readonly cashService: CashService) {}
+  constructor(private readonly cashService: CashService, private readonly shiftReportService: ShiftReportService) {}
+
+  @Get('analytics')
+  @Roles('ADMINISTRADOR')
+  getAnalytics(
+    @Query('period') period?: 'day' | 'week' | 'month',
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    return this.shiftReportService.analytics(period === 'week' || period === 'month' ? period : 'day', from, to);
+  }
+
+  @Get(':id/report/data')
+  @Roles('ADMINISTRADOR')
+  getShiftReportData(@Param('id', ParseUUIDPipe) id: string) {
+    return this.shiftReportService.build(id);
+  }
+
+  @Get(':id/report')
+  @Roles('ADMINISTRADOR')
+  async exportShiftReport(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('format') format: 'xlsx' | 'pdf' = 'xlsx',
+    @Res() response: Response,
+  ) {
+    const safeFormat = format === 'pdf' ? 'pdf' : 'xlsx';
+    const file = await this.shiftReportService.export(id, safeFormat);
+    response.setHeader('Content-Type', file.contentType);
+    response.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+    response.send(file.buffer);
+  }
 
   @Get('current')
   @Roles('ADMINISTRADOR', 'CAJERO')

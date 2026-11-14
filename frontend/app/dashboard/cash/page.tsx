@@ -3,14 +3,12 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  AlertCircle,
   AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
   Banknote,
   CheckCircle2,
   ClipboardList,
-  Clock,
   Clock3,
   Coffee,
   History,
@@ -343,12 +341,8 @@ export default function CashDashboardPage() {
   const [isRegisteringGroup, setIsRegisteringGroup] = useState(false);
   const [registerForm, setRegisterForm] = useState<CheckInForm>(createRegisterGroupForm);
 
-  const [finalizingStayId, setFinalizingStayId] = useState<string | null>(null);
-
   // Selección de integrantes específicos por grupo para cobro
   const [selectedMembersByStay, setSelectedMembersByStay] = useState<Record<string, string[]>>({});
-  // Selección de consumos específicos por grupo para cobro
-  const [selectedOrderItemsByStay, setSelectedOrderItemsByStay] = useState<Record<string, string[]>>({});
 
   // Toggle de selección de miembro (cualquier integrante que no haya pagado puede seleccionarse)
   const toggleMemberSelection = (stayId: string, memberId: string) => {
@@ -1386,25 +1380,18 @@ export default function CashDashboardPage() {
                                 ) : (
                                   <button
                                     type="button"
-                                    disabled={selectedForStay.length === 0 || finalizingStayId === stay.id}
+                                    disabled={selectedForStay.length === 0}
                                     onClick={() => handlePaySelected(stay)}
                                     className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0387C0] via-[#7c5cff] to-[#34d399] py-2.5 px-4 text-xs font-black text-white shadow-md transition hover:brightness-110 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                                   >
-                                    {finalizingStayId === stay.id ? (
-                                      <>
-                                        <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-                                        <span>Procesando cobro...</span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Banknote className="h-4 w-4 text-[#34d399] shrink-0" />
-                                        <span>
-                                          {selectedForStay.length === 0
-                                            ? 'Selecciona personas para cobrar'
-                                            : `Cobrar (${selectedForStay.length} ${selectedForStay.length === 1 ? 'persona' : 'personas'})`}
-                                        </span>
-                                      </>
-                                    )}
+                                    <>
+                                      <Banknote className="h-4 w-4 text-[#34d399] shrink-0" />
+                                      <span>
+                                        {selectedForStay.length === 0
+                                          ? 'Selecciona personas para cobrar'
+                                          : `Cobrar (${selectedForStay.length} ${selectedForStay.length === 1 ? 'persona' : 'personas'})`}
+                                      </span>
+                                    </>
                                   </button>
                                 )}
                               </div>
@@ -1959,10 +1946,6 @@ export default function CashDashboardPage() {
           onSuccess={() => {
             const currentStayId = selectedStayToPay.stayId || selectedStayToPay.id;
             setSelectedMembersByStay((prev) => ({
-              ...prev,
-              [currentStayId]: [],
-            }));
-            setSelectedOrderItemsByStay((prev) => ({
               ...prev,
               [currentStayId]: [],
             }));

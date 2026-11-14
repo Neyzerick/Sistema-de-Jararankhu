@@ -12,8 +12,20 @@ import { UpdateUserDto } from './dto/update-user.dto.js';
 import { AssignRolesDto } from './dto/assign-roles.dto.js';
 import { generateTemporaryPassword } from '../auth/utils/temporary-password.js';
 import { AUTH_CONSTANTS } from '../auth/auth.constants.js';
+import { Prisma, RoleName } from '@prisma/client';
 
 const VALID_ROLES = ['ADMINISTRADOR', 'CAJERO', 'MESERO', 'COCINERO'] as const;
+const isRoleName = (value: string): value is RoleName =>
+  VALID_ROLES.some((role) => role === value);
+const parseRoleNames = (values: string[]): RoleName[] => values.map((value) => {
+  if (!isRoleName(value)) {
+    throw new BadRequestException(`Rol no válido: ${value}`);
+  }
+  return value;
+});
+type UserWithRoles = Prisma.UserGetPayload<{
+  include: { userRoles: { include: { role: true } } };
+}>;
 
 @Injectable()
 export class UsersService {
@@ -45,15 +57,10 @@ export class UsersService {
       }
     }
 
-    // Validar roles
-    for (const roleName of createUserDto.roles) {
-      if (!VALID_ROLES.includes(roleName as any)) {
-        throw new BadRequestException(`Rol no válido: ${roleName}`);
-      }
-    }
+    const roleNames = parseRoleNames(createUserDto.roles);
 
     const rolesInDb = await this.prisma.role.findMany({
-      where: { name: { in: createUserDto.roles as any } },
+      where: { name: { in: roleNames } },
     });
 
     if (rolesInDb.length !== createUserDto.roles.length) {
@@ -129,7 +136,7 @@ export class UsersService {
     const user = await this.prisma.user.findUnique({ where: { id } });
     if (!user) throw new NotFoundException('Usuario no encontrado');
 
-    const dataToUpdate: any = {};
+    const dataToUpdate: Prisma.UserUpdateInput = {};
 
     if (updateUserDto.firstName) {
       dataToUpdate.firstName = updateUserDto.firstName.trim();
@@ -266,11 +273,6 @@ export class UsersService {
     };
   }
 
-  /** Antiguo resend-activation — mantener por compatibilidad pero sin email */
-  async resendActivation(id: string, currentUserId?: string) {
-    return this.resetAccessByAdmin(id, currentUserId);
-  }
-
   async assignRoles(id: string, assignRolesDto: AssignRolesDto, currentUserId?: string) {
     const user = await this.prisma.user.findUnique({
       where: { id },
@@ -279,14 +281,10 @@ export class UsersService {
 
     if (!user) throw new NotFoundException('Usuario no encontrado');
 
-    for (const roleName of assignRolesDto.roles) {
-      if (!VALID_ROLES.includes(roleName as any)) {
-        throw new BadRequestException(`Rol no válido: ${roleName}`);
-      }
-    }
+    const roleNames = parseRoleNames(assignRolesDto.roles);
 
     const rolesInDb = await this.prisma.role.findMany({
-      where: { name: { in: assignRolesDto.roles as any } },
+      where: { name: { in: roleNames } },
     });
 
     if (rolesInDb.length !== assignRolesDto.roles.length) {
@@ -386,7 +384,7 @@ export class UsersService {
     return { message: `Usuario @${user.username} eliminado exitosamente del sistema` };
   }
 
-  private mapUser(user: any) {
+  private mapUser(user: UserWithRoles) {
     return {
       id: user.id,
       username: user.username,
@@ -397,7 +395,7 @@ export class UsersService {
       mustChangePassword: user.mustChangePassword ?? false,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
-      roles: user.userRoles?.map((ur: any) => ur.role.name) ?? [],
+      roles: user.userRoles.map((ur) => ur.role.name),
     };
   }
 }

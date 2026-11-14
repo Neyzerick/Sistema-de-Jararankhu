@@ -31,7 +31,7 @@ interface UserData {
   firstName: string;
   lastName: string;
   email?: string | null;
-  accessStatus: 'PENDING_ACTIVATION' | 'ACTIVE' | 'INACTIVE';
+  accessStatus: 'ACTIVE' | 'INACTIVE';
   mustChangePassword?: boolean;
   roles: string[];
   createdAt: string;
@@ -411,14 +411,6 @@ export default function UsersManagementPage() {
             </span>
           )}
         </div>
-      );
-    }
-    if (user.accessStatus === 'PENDING_ACTIVATION') {
-      return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#fcd34d]">
-          <span className="h-2 w-2 rounded-full bg-[#fbbf24] shadow-[0_0_8px_#fbbf24]" />
-          Pendiente
-        </span>
       );
     }
     return (

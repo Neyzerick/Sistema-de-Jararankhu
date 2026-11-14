@@ -5,6 +5,13 @@
  */
 const API_BASE_URL = '/api';
 
+export class ApiError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
 export async function apiFetch<T = unknown>(
   endpoint: string,
   options: RequestInit = {},
@@ -28,7 +35,7 @@ export async function apiFetch<T = unknown>(
     const errorMsg =
       data?.message ||
       (Array.isArray(data?.message) ? data.message.join(', ') : 'Error en la petición');
-    throw new Error(errorMsg);
+    throw new ApiError(String(errorMsg), response.status);
   }
 
   return data as T;

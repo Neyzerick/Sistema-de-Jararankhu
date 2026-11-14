@@ -2,7 +2,6 @@ import { Controller, Post, Get, Body, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service.js';
 import { LoginDto } from './dto/login.dto.js';
-import { ActivateAccountDto } from './dto/activate-account.dto.js';
 import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import { ResetPasswordDto } from './dto/reset-password.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
@@ -35,9 +34,8 @@ export class AuthController {
   async refresh(@CurrentUser() user: {
     sub: string;
     username: string;
-    email: string;
+    email: string | null;
     roles: string[];
-    sessionStartedAt: number;
   }) {
     return this.authService.refreshSession(user);
   }
@@ -46,12 +44,6 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   async getProfile(@CurrentUser('sub') userId: string) {
     return this.authService.getProfile(userId);
-  }
-
-  @Post('activate')
-  @Throttle({ default: { limit: 5, ttl: 60000 } }) // Máx 5 intentos de activación por minuto por IP
-  async activate(@Body() dto: ActivateAccountDto) {
-    return this.authService.activate(dto);
   }
 
   @Post('forgot-password')

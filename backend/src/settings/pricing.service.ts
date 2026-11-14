@@ -73,7 +73,7 @@ export class PricingService {
    * 5. Contigüidad estricta: tiers[i].fromMinutes === tiers[i-1].toMinutes (sin huecos ni solapamientos).
    * 6. El tramo final debe alcanzar o cubrir hasta la tarifa de día completo (>= 480 min o 1440 min).
    */
-  validateTiers(tiers: TierInput[], allDayRate?: number): void {
+  validateTiers(tiers: TierInput[], _allDayRate?: number): void {
     if (!tiers || tiers.length === 0) {
       throw new BadRequestException('El tarifario debe incluir al menos un tramo de tiempo.');
     }

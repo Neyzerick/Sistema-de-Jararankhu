@@ -60,7 +60,6 @@ enum StayPaymentStatus {
 }
 
 enum AccessStatus {
-  PENDING_ACTIVATION
   ACTIVE
   INACTIVE
 }
@@ -147,26 +146,12 @@ model User {
   closedCashShifts    CashShift[]          @relation("ClosedCashShifts")
   cashMovements       CashMovement[]
   payments            Payment[]
-  activationTokens    ActivationToken[]
   passwordResetTokens PasswordResetToken[]
   orders              Order[]
   createdPricingSchemes PricingScheme[]    @relation("CreatedPricingSchemes")
 
   @@index([accessStatus])
   @@map("usuarios")
-}
-
-model ActivationToken {
-  id        String    @id @default(uuid())
-  userId    String    @map("user_id")
-  tokenHash String    @map("token_hash")
-  expiresAt DateTime  @map("expires_at")
-  usedAt    DateTime? @map("used_at")
-  createdAt DateTime  @default(now()) @map("created_at")
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@map("tokens_activacion")
 }
 
 model PasswordResetToken {

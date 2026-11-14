@@ -7,6 +7,7 @@ import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { RolesGuard } from './guards/roles.guard.js';
 import { AuditModule } from '../audit/audit.module.js';
 import { AUTH_CONSTANTS } from './auth.constants.js';
+import type { SignOptions } from 'jsonwebtoken';
 
 @Module({
   imports: [
@@ -26,7 +27,7 @@ import { AUTH_CONSTANTS } from './auth.constants.js';
             // Cada JWT representa la ventana máxima de inactividad. El BFF lo
             // renueva tras actividad autenticada, por lo que no se duplica esta
             // duración en el frontend.
-            expiresIn: (configService.get<string>('SESSION_IDLE_TIMEOUT') || '1h') as any,
+            expiresIn: (configService.get<string>('SESSION_IDLE_TIMEOUT') || '1h') as SignOptions['expiresIn'],
           },
         };
       },

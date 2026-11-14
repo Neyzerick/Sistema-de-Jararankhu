@@ -1,10 +1,8 @@
 'use client';
 
-import React, { useEffect, useState, useMemo } from 'react';
-import Image from 'next/image';
+import React, { useCallback, useEffect, useState, useMemo } from 'react';
 import {
   Settings,
-  Coffee,
   ShoppingBag,
   Plus,
   Search,
@@ -19,10 +17,7 @@ import {
   Sparkles,
   AlertCircle,
   ShieldCheck,
-  Eye,
-  EyeOff,
   Layers,
-  ArrowUpDown,
   Tag,
   Calendar,
   User as UserIcon,
@@ -133,7 +128,7 @@ const SUBCATEGORY_NAMES: Record<string, string> = {
 };
 
 export default function SettingsPage() {
-  const { user, hasRole } = useAuth();
+  const { hasRole } = useAuth();
   const [activeTab, setActiveTab] = useState<'catalog' | 'pricing'>('catalog');
 
   // ─── ESTADOS DEL CATÁLOGO ─────────────────────────────────────────────────
@@ -168,7 +163,6 @@ export default function SettingsPage() {
 
   // ─── ESTADOS DE TARIFARIOS ────────────────────────────────────────────────
   const [pricingSchemes, setPricingSchemes] = useState<PricingSchemeDto[]>([]);
-  const [isLoadingPricing, setIsLoadingPricing] = useState(true);
   const [modalSchemeOpen, setModalSchemeOpen] = useState(false);
   const [schemeForm, setSchemeForm] = useState({
     name: '',
@@ -207,14 +201,14 @@ export default function SettingsPage() {
   // Notificaciones feedback
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-  const notify = (message: string, type: 'success' | 'error' = 'success') => {
+  const notify = useCallback((message: string, type: 'success' | 'error' = 'success') => {
     setFeedback({ type, message });
     setTimeout(() => setFeedback(null), 4500);
-  };
+  }, []);
 
   // ─── CARGA DE DATOS ───────────────────────────────────────────────────────
 
-  const loadCatalog = async () => {
+  const loadCatalog = useCallback(async () => {
     try {
       setIsLoadingCatalog(true);
       const query = new URLSearchParams();
@@ -226,19 +220,16 @@ export default function SettingsPage() {
     } finally {
       setIsLoadingCatalog(false);
     }
-  };
+  }, [includeArchived, notify]);
 
-  const loadPricing = async () => {
+  const loadPricing = useCallback(async () => {
     try {
-      setIsLoadingPricing(true);
       const data = await apiFetch<PricingSchemeDto[]>('/settings/pricing');
       setPricingSchemes(data);
     } catch (err) {
       notify(getErrorMessage(err, 'Error al cargar tarifarios'), 'error');
-    } finally {
-      setIsLoadingPricing(false);
     }
-  };
+  }, [notify]);
 
   useEffect(() => {
     if (activeTab === 'catalog') {
@@ -246,7 +237,7 @@ export default function SettingsPage() {
     } else {
       loadPricing();
     }
-  }, [activeTab, includeArchived]);
+  }, [activeTab, loadCatalog, loadPricing]);
 
   // ─── ACCIONES DEL CATÁLOGO ────────────────────────────────────────────────
 
@@ -435,8 +426,8 @@ export default function SettingsPage() {
   };
 
   const tierValidation = useMemo(() => {
-    return validatePricingTiers(schemeForm.tiers, Number(schemeForm.allDayRate) || 30);
-  }, [schemeForm.tiers, schemeForm.allDayRate]);
+    return validatePricingTiers(schemeForm.tiers);
+  }, [schemeForm.tiers]);
 
   // ─── FILTROS DEL CATÁLOGO ─────────────────────────────────────────────────
 
@@ -673,6 +664,8 @@ export default function SettingsPage() {
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-3">
                             {item.imageUrl ? (
+                              // URL dinámica desde la base de datos; no se puede predeclarar el host en next.config.
+                              // eslint-disable-next-line @next/next/no-img-element
                               <img
                                 src={item.imageUrl}
                                 alt={item.name}

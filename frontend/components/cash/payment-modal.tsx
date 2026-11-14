@@ -261,9 +261,6 @@ export function PaymentModal({
   // Validación obligatoria: Efectivo + QR debe coincidir exactamente con el total
   const isSplitValid = parsedTotal >= 0 && Math.abs(diffSplit) < 0.01;
 
-  // Validación de justificación si el monto fue modificado
-  const isReasonValid = !isAmountModified || Boolean(modificationReason && modificationReason.trim().length > 0);
-
   if (!isOpen) return null;
 
   const handleResetToAuto = () => {
@@ -356,8 +353,6 @@ export function PaymentModal({
       setIsSubmitting(false);
     }
   };
-
-  const isMultiMember = membersPricing.length > 1;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b1220]/80 backdrop-blur-md p-3 sm:p-4 overflow-y-auto animate-fade-in">

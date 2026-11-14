@@ -4,6 +4,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import bcrypt from 'bcryptjs';
 import { DEFAULT_PRICING_SCHEME } from './default-pricing.js';
 import { seedAdicionales } from './seed-adicionales.js';
+import { updateCourtesyImages } from './update-cortesia-images.js';
 
 const connectionString = process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/jararanco?schema=public';
 const adapter = new PrismaPg({ connectionString });
@@ -190,6 +191,7 @@ async function main() {
     }
   }
   console.log(`Menu items seeded: ${menuCreated} created (${menuItems.length} total in catalog).`);
+  await updateCourtesyImages(prisma);
 
   // 4. Menú - Adicionales
   await seedAdicionales(prisma);

@@ -8,7 +8,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { PricingService } from './pricing.service.js';
 import { CreateMenuItemDto, UpdateMenuItemDto } from './dto/catalog.dto.js';
 import { CreatePricingSchemeDto } from './dto/pricing.dto.js';
-import { MenuCategory, MenuSubcategory } from '@prisma/client';
+import { MenuCategory, MenuSubcategory, Prisma } from '@prisma/client';
 
 @Injectable()
 export class SettingsService {
@@ -26,7 +26,7 @@ export class SettingsService {
     type?: 'all' | 'complimentary' | 'additional';
     includeArchived?: boolean;
   }) {
-    const whereClause: any = {};
+    const whereClause: Prisma.MenuItemWhereInput = {};
 
     if (!filters?.includeArchived) {
       whereClause.isArchived = false;
@@ -128,7 +128,7 @@ export class SettingsService {
     const item = await this.prisma.menuItem.findUnique({ where: { id } });
     if (!item) throw new NotFoundException('Producto no encontrado');
 
-    const updateData: any = {};
+    const updateData: Prisma.MenuItemUpdateInput = {};
     if (dto.name !== undefined) updateData.name = dto.name.trim();
     if (dto.description !== undefined) updateData.description = dto.description?.trim() || null;
     if (dto.category !== undefined) updateData.category = dto.category;
@@ -153,7 +153,7 @@ export class SettingsService {
       entity: 'items_menu',
       entityId: String(id),
       userId,
-      details: { changes: updateData },
+      details: { changes: { ...dto } },
     });
 
     return updated;

@@ -100,15 +100,18 @@ describe('Orders Module (e2e)', () => {
 
   describe('POST /orders/stay/:stayId (Get or Create Order)', () => {
     it('debe crear un pedido para la estadía activa', async () => {
-      const res = await request(app.getHttpServer())
-        .post(`/orders/stay/${stayId}`)
-        .set('Authorization', `Bearer ${adminToken}`)
-        .expect(201);
+      const responses = await Promise.all(Array.from({ length: 5 }, () =>
+        request(app.getHttpServer())
+          .post(`/orders/stay/${stayId}`)
+          .set('Authorization', `Bearer ${adminToken}`)
+          .expect(201),
+      ));
 
-      expect(res.body).toHaveProperty('id');
-      expect(res.body.stayId).toBe(stayId);
-      expect(res.body.status).toBe('PENDIENTE');
-      orderId = res.body.id;
+      orderId = responses[0].body.id;
+      expect(responses.every((res) => res.body.id === orderId)).toBe(true);
+      expect(responses[0].body.stayId).toBe(stayId);
+      expect(responses[0].body.status).toBe('PENDIENTE');
+      expect(await prisma.order.count({ where: { stayId, status: 'PENDIENTE', sentAt: null } })).toBe(1);
     });
 
     it('debe retornar el pedido existente si ya fue creado', async () => {
@@ -118,6 +121,41 @@ describe('Orders Module (e2e)', () => {
         .expect(201);
 
       expect(res.body.id).toBe(orderId);
+    });
+
+    it('recupera el borrador con cortesías si existe uno vacío heredado', async () => {
+      const admin = await prisma.user.findUniqueOrThrow({ where: { username: 'admin' } });
+      const legacyStay = await prisma.stay.create({
+        data: { clientName: 'Borradores E2E', peopleCount: 1, requestedHours: 1, userId: admin.id },
+      });
+      try {
+        await prisma.order.create({
+          data: { stayId: legacyStay.id, userId: admin.id, status: 'PENDIENTE' },
+        });
+        const filled = await prisma.order.create({
+          data: {
+            stayId: legacyStay.id,
+            userId: admin.id,
+            status: 'PENDIENTE',
+            items: { create: { menuItemId: menuItemId1, quantity: 1, isComplimentary: true } },
+          },
+        });
+
+        const groups = await request(app.getHttpServer())
+          .get('/orders/active-groups')
+          .set('Authorization', `Bearer ${adminToken}`)
+          .expect(200);
+        expect(groups.body.find((group: { id: string }) => group.id === legacyStay.id).order.id).toBe(filled.id);
+
+        const opened = await request(app.getHttpServer())
+          .post(`/orders/stay/${legacyStay.id}`)
+          .set('Authorization', `Bearer ${adminToken}`)
+          .expect(201);
+        expect(opened.body.id).toBe(filled.id);
+        expect(opened.body.items).toHaveLength(1);
+      } finally {
+        await prisma.stay.delete({ where: { id: legacyStay.id } });
+      }
     });
   });
 
@@ -130,14 +168,13 @@ describe('Orders Module (e2e)', () => {
           menuItemId: menuItemId1,
           quantity: 1,
           isComplimentary: true,
-          variant: 'con hielo',
+          notes: 'con hielo',
         })
         .expect(201);
 
       expect(res.body.items.length).toBe(1);
       expect(res.body.items[0].isComplimentary).toBe(true);
-      expect(res.body.items[0].variant).toBe('con hielo');
-      createdItemId = res.body.items[0].id;
+      expect(res.body.items[0].notes).toBe('con hielo');
     });
 
     it('debe agregar la segunda cortesía permitida (límite 2 personas)', async () => {
@@ -181,6 +218,27 @@ describe('Orders Module (e2e)', () => {
         .expect(201);
 
       expect(res.body.items.length).toBe(3);
+      createdItemId = res.body.items.find((item: { isComplimentary: boolean }) => !item.isComplimentary).id;
+    });
+
+    it('no duplica cortesías cuando llegan dos solicitudes al mismo tiempo', async () => {
+      const admin = await prisma.user.findUniqueOrThrow({ where: { username: 'admin' } });
+      const stay = await prisma.stay.create({
+        data: { clientName: 'Cortesías simultáneas E2E', peopleCount: 1, requestedHours: 1, userId: admin.id },
+      });
+      try {
+        const order = await prisma.order.create({ data: { stayId: stay.id, userId: admin.id } });
+        const responses = await Promise.all(Array.from({ length: 2 }, () =>
+          request(app.getHttpServer())
+            .post(`/orders/${order.id}/items`)
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({ menuItemId: menuItemId1, quantity: 1, isComplimentary: true }),
+        ));
+        expect(responses.map((res) => res.status).sort()).toEqual([201, 400]);
+        expect(await prisma.orderItem.count({ where: { orderId: order.id, isComplimentary: true } })).toBe(1);
+      } finally {
+        await prisma.stay.delete({ where: { id: stay.id } });
+      }
     });
   });
 
@@ -190,13 +248,13 @@ describe('Orders Module (e2e)', () => {
         .patch(`/orders/${orderId}/items/${createdItemId}`)
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
-          variant: 'sin azúcar y bien frío',
+          quantity: 3,
           notes: 'Cliente alérgico al limón',
         })
         .expect(200);
 
       const updated = res.body.items.find((i: any) => i.id === createdItemId);
-      expect(updated.variant).toBe('sin azúcar y bien frío');
+      expect(updated.quantity).toBe(3);
       expect(updated.notes).toBe('Cliente alérgico al limón');
     });
   });
@@ -222,6 +280,14 @@ describe('Orders Module (e2e)', () => {
 
       expect(res.body.status).toBe('EN_PREPARACION');
       expect(res.body.items.every((i: any) => i.status === 'EN_PREPARACION')).toBe(true);
+    });
+
+    it('no vuelve a enviar el mismo pedido ni crea otro borrador', async () => {
+      await request(app.getHttpServer())
+        .post(`/orders/${orderId}/send-to-kitchen`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(400);
+      expect(await prisma.order.count({ where: { stayId, status: 'PENDIENTE', sentAt: null } })).toBe(1);
     });
   });
 });

@@ -33,12 +33,12 @@ const cortesiaImages: Record<string, string> = {
   'Infusión - Trimate': IMG('mate.jpeg'),
 };
 
-async function main() {
+export async function updateCourtesyImages(client: PrismaClient = prisma) {
   console.log('Actualizando imágenes de cortesía...');
   for (const [name, imageUrl] of Object.entries(cortesiaImages)) {
-    const item = await prisma.menuItem.findFirst({ where: { name, isComplimentary: true } });
+    const item = await client.menuItem.findFirst({ where: { name, isComplimentary: true } });
     if (item) {
-      await prisma.menuItem.update({
+      await client.menuItem.update({
         where: { id: item.id },
         data: { imageUrl },
       });
@@ -47,12 +47,13 @@ async function main() {
   }
 }
 
-main()
-  .then(async () => {
-    await prisma.$disconnect();
-  })
-  .catch(async (e) => {
-    console.error(e);
-    await prisma.$disconnect();
-    process.exit(1);
-  });
+const isDirectExecution = process.argv[1]?.replace(/\\/g, '/').endsWith('/update-cortesia-images.ts');
+if (isDirectExecution) {
+  updateCourtesyImages()
+    .then(async () => prisma.$disconnect())
+    .catch(async (error) => {
+      console.error(error);
+      await prisma.$disconnect();
+      process.exit(1);
+    });
+}

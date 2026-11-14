@@ -11,7 +11,6 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { AUTH_CONSTANTS } from './auth.constants.js';
 import { LoginDto } from './dto/login.dto.js';
-import { ActivateAccountDto } from './dto/activate-account.dto.js';
 import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import { ResetPasswordDto } from './dto/reset-password.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
@@ -48,12 +47,6 @@ export class AuthService {
 
     if (!user) {
       throw new UnauthorizedException('Credenciales inválidas');
-    }
-
-    if (user.accessStatus === 'PENDING_ACTIVATION') {
-      throw new UnauthorizedException(
-        'Tu cuenta está pendiente de activación. Contacta al administrador del sistema para obtener tu contraseña temporal.',
-      );
     }
 
     if (user.accessStatus === 'INACTIVE') {
@@ -153,7 +146,6 @@ export class AuthService {
       username: user.username,
       email: user.email,
       roles,
-      sessionStartedAt: Date.now(),
     };
 
     await this.auditService.log({
@@ -192,11 +184,10 @@ export class AuthService {
   async refreshSession(user: {
     sub: string;
     username: string;
-    email: string;
+    email: string | null;
     roles: string[];
-    sessionStartedAt: number;
   }) {
-    // JwtAuthGuard ya verificó firma, vencimiento, límite absoluto, estado de
+    // JwtAuthGuard ya verificó firma, vencimiento, estado de
     // cuenta y roles actuales antes de llegar aquí.
     return {
       access_token: this.jwtService.sign({
@@ -204,7 +195,6 @@ export class AuthService {
         username: user.username,
         email: user.email,
         roles: user.roles,
-        sessionStartedAt: user.sessionStartedAt,
       }),
     };
   }
@@ -232,83 +222,6 @@ export class AuthService {
       accessStatus: user.accessStatus,
       mustChangePassword: user.mustChangePassword ?? false,
       roles: user.userRoles.map((ur) => ur.role.name),
-    };
-  }
-
-  async activate(dto: ActivateAccountDto) {
-    const tokenHash = crypto
-      .createHash('sha256')
-      .update(dto.token)
-      .digest('hex');
-
-    const tokenRecord = await this.prisma.activationToken.findFirst({
-      where: {
-        tokenHash,
-        usedAt: null,
-        expiresAt: { gt: new Date() },
-      },
-      include: { user: true },
-    });
-
-    if (!tokenRecord) {
-      throw new BadRequestException(
-        'El enlace de activación es inválido o ha expirado. Solicita uno nuevo al administrador.',
-      );
-    }
-
-    const user = tokenRecord.user;
-
-    const pwdEval = evaluatePasswordStrength(dto.password);
-    if (!pwdEval.isValid) {
-      throw new BadRequestException(
-        `La contraseña seleccionada es demasiado débil (Nivel: ${pwdEval.level}). ${pwdEval.feedback.join('. ')}. Debe ser al menos nivel intermedio.`,
-      );
-    }
-
-    const hashedPassword = await bcrypt.hash(
-      dto.password,
-      AUTH_CONSTANTS.BCRYPT_SALT_ROUNDS,
-    );
-
-    await this.prisma.$transaction(async (tx) => {
-      const updateResult = await tx.activationToken.updateMany({
-        where: {
-          id: tokenRecord.id,
-          usedAt: null,
-          expiresAt: { gt: new Date() },
-        },
-        data: { usedAt: new Date() },
-      });
-
-      if (updateResult.count === 0) {
-        throw new BadRequestException(
-          'El enlace de activación ya fue utilizado o ha expirado.',
-        );
-      }
-
-      await tx.user.update({
-        where: { id: user.id },
-        data: {
-          passwordHash: hashedPassword,
-          accessStatus: 'ACTIVE',
-          mustChangePassword: false,
-        },
-      });
-    });
-
-    await this.auditService.log({
-      action: 'USER_ACTIVATED',
-      entity: 'User',
-      entityId: user.id,
-      userId: user.id,
-      details: {
-        username: user.username,
-      },
-    });
-
-    return {
-      message:
-        'Tu cuenta ha sido activada exitosamente. Ya puedes iniciar sesión con tu contraseña.',
     };
   }
 

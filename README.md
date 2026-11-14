@@ -77,10 +77,8 @@ El sistema implementa control de acceso basado en roles (**RBAC**). Un usuario p
 ```env
 DATABASE_URL="postgresql://postgres:postgres@localhost:5432/jararanco?schema=public"
 JWT_SECRET="jararanco-dev-secret-change-in-production"
-# Una hora sin actividad autenticada cierra la sesión.
+# La sesión se renueva con interacción humana y cierra tras una hora sin actividad.
 SESSION_IDLE_TIMEOUT="1h"
-# Aun con actividad continua, se pide autenticación nuevamente tras 12 horas.
-SESSION_ABSOLUTE_TIMEOUT_HOURS="12"
 PORT=3001
 ADMIN_INITIAL_PASSWORD="define-una-contrasena-inicial-unica-y-segura"
 ```

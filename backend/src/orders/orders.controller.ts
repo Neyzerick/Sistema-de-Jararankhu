@@ -11,11 +11,11 @@ import {
   ParseUUIDPipe,
 } from '@nestjs/common';
 import { OrdersService } from './orders.service.js';
+import { OrderFulfillmentService } from './order-fulfillment.service.js';
 import { AddOrderItemDto } from './dto/add-order-item.dto.js';
 import { UpdateOrderItemDto } from './dto/update-order-item.dto.js';
 import { UpdateOrderNotesDto } from './dto/update-order-notes.dto.js';
 import { BatchReadyItemsDto } from './dto/batch-ready-items.dto.js';
-import { UpdateItemStatusDto } from './dto/update-item-status.dto.js';
 import { UpdateItemFulfillmentDto } from './dto/update-item-fulfillment.dto.js';
 import { KitchenQueryDto } from './dto/kitchen-query.dto.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
@@ -26,7 +26,10 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 @Controller('orders')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class OrdersController {
-  constructor(private readonly ordersService: OrdersService) {}
+  constructor(
+    private readonly ordersService: OrdersService,
+    private readonly fulfillmentService: OrderFulfillmentService,
+  ) {}
 
   // ─── MENÚ ─────────────────────────────────────────────────────────────────
 
@@ -49,7 +52,7 @@ export class OrdersController {
   @Get('kitchen')
   @Roles('ADMINISTRADOR', 'COCINERO', 'MESERO', 'CAJERO')
   getKitchenOrders(@Query() query: KitchenQueryDto) {
-    return this.ordersService.getKitchenOrders(query.status);
+    return this.fulfillmentService.getKitchenOrders(query.status);
   }
 
   // ─── PEDIDO DE UNA ESTADÍA ────────────────────────────────────────────────
@@ -88,7 +91,7 @@ export class OrdersController {
     @Body() dto: BatchReadyItemsDto,
     @CurrentUser('sub') userId: string,
   ) {
-    return this.ordersService.markItemsBatchReady(orderId, dto.itemIds, userId);
+    return this.fulfillmentService.markItemsBatchReady(orderId, dto.itemIds, userId);
   }
 
   @Post(':orderId/items')
@@ -120,7 +123,7 @@ export class OrdersController {
     @Body() dto: UpdateItemFulfillmentDto,
     @CurrentUser('sub') userId: string,
   ) {
-    return this.ordersService.updateItemFulfillment(orderId, itemId, dto, userId);
+    return this.fulfillmentService.updateItemFulfillment(orderId, itemId, dto, userId);
   }
 
   @Delete(':orderId/items/:itemId')
@@ -152,43 +155,4 @@ export class OrdersController {
     return this.ordersService.sendToKitchen(orderId, userId);
   }
 
-  // ─── ACCIONES DE PREPARACIÓN (CHEF) Y ENTREGA (MESERO) ────────────────────
-
-  /**
-   * El Chef marca todos los ítems del pedido como Preparado / Listo.
-   */
-  @Post(':orderId/ready')
-  @Roles('ADMINISTRADOR', 'COCINERO', 'MESERO', 'CAJERO')
-  markReady(
-    @Param('orderId', ParseUUIDPipe) orderId: string,
-    @CurrentUser('sub') userId: string,
-  ) {
-    return this.ordersService.markOrderReady(orderId, userId);
-  }
-
-  /**
-   * El Mesero confirma la entrega del pedido a la mesa del grupo.
-   */
-  @Post(':orderId/deliver')
-  @Roles('ADMINISTRADOR', 'MESERO', 'CAJERO', 'COCINERO')
-  markDeliver(
-    @Param('orderId', ParseUUIDPipe) orderId: string,
-    @CurrentUser('sub') userId: string,
-  ) {
-    return this.ordersService.markOrderDelivered(orderId, userId);
-  }
-
-  /**
-   * Actualizar el estado de un ítem particular del pedido.
-   */
-  @Patch(':orderId/items/:itemId/status')
-  @Roles('ADMINISTRADOR', 'COCINERO', 'MESERO')
-  updateItemStatus(
-    @Param('orderId', ParseUUIDPipe) orderId: string,
-    @Param('itemId', ParseUUIDPipe) itemId: string,
-    @Body() dto: UpdateItemStatusDto,
-    @CurrentUser('sub') userId: string,
-  ) {
-    return this.ordersService.updateItemStatus(orderId, itemId, dto.status, userId);
-  }
 }

@@ -4,30 +4,9 @@ export interface User {
   firstName: string;
   lastName: string;
   email?: string | null;
-  accessStatus: 'PENDING_ACTIVATION' | 'ACTIVE' | 'INACTIVE';
+  accessStatus: 'ACTIVE' | 'INACTIVE';
   mustChangePassword: boolean;
   roles: string[];
-}
-
-export interface LoginResponse {
-  access_token?: string;
-  user: User;
-}
-
-// Las cookies HttpOnly gestionan la sesión automáticamente a través del proxy BFF.
-// Se conservan estas funciones como no-op seguras para retrocompatibilidad.
-export function saveToken(token: string) {
-  // No-op: el token ahora se almacena en cookie HttpOnly gestionada por el servidor
-  void token;
-}
-
-export function getToken(): string | null {
-  // No-op: el token no es accesible por JavaScript en el cliente
-  return null;
-}
-
-export function removeToken() {
-  // No-op: la cookie se limpia en el endpoint /api/auth/logout
 }
 
 /**
@@ -61,10 +40,10 @@ export function isRouteAllowedForUser(pathname: string, user: User | null | unde
   const isMesero = roles.includes('MESERO');
   const isCocinero = roles.includes('COCINERO');
 
-  if (pathname.startsWith('/dashboard/users') || pathname.startsWith('/dashboard/settings')) {
+  if (pathname.startsWith('/dashboard/users') || pathname.startsWith('/dashboard/settings') || pathname.startsWith('/dashboard/reports')) {
     return isAdmin;
   }
-  if (pathname.startsWith('/dashboard/cash') || pathname.startsWith('/dashboard/stays')) {
+  if (pathname.startsWith('/dashboard/cash')) {
     return isAdmin || isCajero;
   }
   if (pathname.startsWith('/dashboard/orders')) {

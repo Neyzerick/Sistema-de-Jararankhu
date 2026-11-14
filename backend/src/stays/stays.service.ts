@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { PricingService } from '../settings/pricing.service.js';
 import { CreateStayDto } from './dto/create-stay.dto.js';
+import { Prisma } from '@prisma/client';
 
 const STAY_USER_SELECT = {
   select: { id: true, username: true, email: true },
@@ -88,7 +89,7 @@ export class StaysService {
     const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.trunc(limit), 1), 100) : 100;
     const safeOffset = Number.isFinite(offset) ? Math.max(Math.trunc(offset), 0) : 0;
 
-    const whereClause: any = {
+    const whereClause: Prisma.StayWhereInput = {
       status: { in: ['FINALIZADA', 'CANCELADA'] },
     };
 

@@ -6,7 +6,6 @@ import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   ChefHat,
-  ChevronDown,
   ClipboardList,
   Home,
   LogOut,
@@ -59,6 +58,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const isDarkShell =
     pathname === '/dashboard' ||
     pathname.startsWith('/dashboard/users') ||
+    pathname.startsWith('/dashboard/reports') ||
     pathname.startsWith('/dashboard/settings') ||
     pathname.startsWith('/dashboard/orders') ||
     pathname.startsWith('/dashboard/cash') || pathname.startsWith('/dashboard/kitchen');
@@ -105,7 +105,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     },
     { label: 'Gastos', icon: <ClipboardList className="h-4 w-4" />, show: hasRole('ADMINISTRADOR'), soon: true },
     { label: 'Inventario', icon: <Package className="h-4 w-4" />, show: hasRole('ADMINISTRADOR'), soon: true },
-    { label: 'Reportes', icon: <BarChart3 className="h-4 w-4" />, show: hasRole('ADMINISTRADOR'), soon: true },
+    { label: 'Reportes', href: '/dashboard/reports', icon: <BarChart3 className="h-4 w-4" />, show: hasRole('ADMINISTRADOR') },
     {
       label: 'Cocina',
       href: '/dashboard/kitchen',

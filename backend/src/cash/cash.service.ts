@@ -344,7 +344,7 @@ export class CashService {
         totalQr: balances.qrBalance,
         totalSales: balances.totalSales,
         cashCarryover,
-        cashCountDetails: dto.cashCountDetails ? (dto.cashCountDetails as any) : undefined,
+        cashCountDetails: dto.cashCountDetails ?? undefined,
         notes: updatedNotes,
 
       },

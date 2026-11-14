@@ -1,12 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { Prisma } from '@prisma/client';
 
 export interface AuditLogParams {
   action: string;
   entity: string;
   entityId?: string;
   userId?: string;
-  details?: Record<string, any>;
+  details?: Prisma.InputJsonObject;
 }
 
 @Injectable()

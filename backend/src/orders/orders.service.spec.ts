@@ -1,8 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
-import { OrdersService } from './orders.service.js';
+import { OrderFulfillmentService } from './order-fulfillment.service.js';
 
-describe('OrdersService - preparación y entrega parcial', () => {
+describe('OrderFulfillmentService - preparación y entrega parcial', () => {
   const makeService = () => {
     let persistedItem = {
       id: 'item-1',
@@ -28,10 +28,11 @@ describe('OrdersService - preparación y entrega parcial', () => {
       order: {
         update: vi.fn(async () => ({})),
         findUnique: vi.fn(async () => ({ id: 'order-1', items: [persistedItem] })),
+        findUniqueOrThrow: vi.fn(async () => ({ id: 'order-1', items: [persistedItem] })),
       },
     };
     const auditService = { log: vi.fn(async () => undefined) };
-    const service = new OrdersService(prisma as never, auditService as never, {} as never);
+    const service = new OrderFulfillmentService(prisma as never, auditService as never);
 
     return { service, prisma, auditService };
   };

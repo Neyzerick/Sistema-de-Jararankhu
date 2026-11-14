@@ -88,16 +88,6 @@ export class UsersController {
     return this.usersService.resetAccessByAdmin(id, currentUserId);
   }
 
-  /** Mantener retrocompatibilidad con resend-activation y reset-access */
-  @Post(':id/resend-activation')
-  @Roles('ADMINISTRADOR')
-  resendActivation(
-    @Param('id') id: string,
-    @CurrentUser('sub') currentUserId: string,
-  ) {
-    return this.usersService.resetAccessByAdmin(id, currentUserId);
-  }
-
   @Post(':id/reset-access')
   @Roles('ADMINISTRADOR')
   resetAccess(

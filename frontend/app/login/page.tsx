@@ -72,12 +72,12 @@ export default function LoginPage() {
 
       <section className="relative flex min-h-screen items-center justify-center px-5 py-10 sm:px-10 lg:px-14">
         <div className="w-full max-w-md">
-          <div className="jar-enter rounded-[2rem] border border-white/10 bg-[#121a2e]/95 p-6 shadow-[0_30px_80px_rgba(0,0,0,.5)] backdrop-blur-xl sm:p-10">
-            <div className="mb-8 text-center">
+          <div className="jar-enter rounded-[2rem] border border-white/10 bg-[#121a2e]/95 p-10 shadow-[0_30px_80px_rgba(0,0,0,.5)] backdrop-blur-xl sm:p-10">
+            <div className="mb-4 text-center">
               <Image src={logo1} alt="Jararankhu Anticafé" priority className="mx-auto mb-6 h-auto w-full max-w-[12rem] lg:hidden" />
 
               <div className="mx-auto mb-4 h-1.5 w-16 rounded-full bg-gradient-to-r from-[#C659A2] via-[#FA924B] to-[#FDD263]" />
-              <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#7dd3fc]">Acceso al sistema</p>
+
               <h1 className="mt-2 bg-gradient-to-r from-white to-[#d8b4fe] bg-clip-text text-3xl font-extrabold tracking-[-0.04em] text-transparent">Iniciar sesión</h1>
               <p className="mt-2 text-sm text-slate-400">Ingresa tus credenciales para continuar</p>
             </div>
@@ -88,12 +88,14 @@ export default function LoginPage() {
             <form onSubmit={handleSubmit} className="space-y-5">
               <div>
                 <label htmlFor="username" className="mb-2 block text-sm font-semibold text-slate-300">Usuario</label>
-                <div className="flex items-center rounded-xl border border-white/10 bg-[#0b1220] text-slate-400 transition focus-within:border-[#7c5cff] focus-within:ring-2 focus-within:ring-[#7c5cff]/25">
+                <div className="flex items-center rounded-xl border border-white/10 bg-[#16213a] text-slate-400 transition focus-within:border-[#7c5cff] focus-within:ring-2 focus-within:ring-[#7c5cff]/25">
                   <span className="px-4">
                     <UserIcon />
                   </span>
 
-                  <input id="username" type="text" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" autoFocus required placeholder="Ingresa tu usuario" className="min-w-0 flex-1 bg-transparent py-3 pr-4 text-sm text-white outline-none placeholder:text-slate-500" />
+                  <input id="username" type="text" value={username} onChange={(event) => setUsername(event.target.value)}
+                    autoComplete="username" autoFocus required placeholder="Ingresa tu usuario"
+                    className="min-w-0 flex-1 bg-transparent py-3 pr-4 text-sm text-white !outline-none !ring-0 placeholder:text-slate-500 focus:outline-none focus:ring-0 " />
                 </div>
               </div>
               <div>
@@ -107,17 +109,22 @@ export default function LoginPage() {
                     ¿Olvidaste tu contraseña?
                   </button>
                 </div>
-                <div className="flex items-center rounded-xl border border-white/10 bg-[#0b1220] text-slate-400 transition focus-within:border-[#7c5cff] focus-within:ring-2 focus-within:ring-[#7c5cff]/25">
+                <div className="flex items-center rounded-xl border border-white/10 bg-[#16213a] text-slate-400 transition focus-within:border-[#7c5cff] focus-within:ring-2 focus-within:ring-[#7c5cff]/25">
                   <span className="px-4">
                     <LockIcon />
                   </span>
 
-                  <input id="password" type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required placeholder="Ingresa tu contraseña" className="min-w-0 flex-1 bg-transparent py-3 text-sm text-white outline-none placeholder:text-slate-500" />
+                  <input id="password" type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required placeholder="Ingresa tu contraseña"
+                    className="min-w-0 flex-1 bg-transparent py-3 text-sm text-white !outline-none !ring-0  placeholder:text-slate-500 focus:outline-none focus:ring-0" />
                   <button type="button" onClick={() => setShowPassword(!showPassword)} className="px-4 py-3 text-slate-400 transition hover:text-[#7dd3fc]" aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}><EyeIcon hidden={showPassword} />
                   </button>
                 </div>
               </div>
-              <div className="mt-8 flex items-center gap-3"><span className="h-px flex-1 bg-white/10" /><span className="h-2 w-2 rounded-full bg-[#EBB744]" /><span className="h-px flex-1 bg-white/10" /></div>
+              <div className="mt-4 mb-4 flex items-center gap-2">
+                <span className="h-px flex-1 bg-white/10" />
+                <span className="h-2 w-2 rounded-full bg-[#EBB744]" />
+                <span className="h-px flex-1 bg-white/10" />
+              </div>
               <button type="submit" disabled={isSubmitting} className="group flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#C659A2] via-[#F86A7B] to-[#7c5cff] px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-[#C659A2]/25 transition hover:brightness-110 focus:outline-none focus:ring-4 focus:ring-[#7c5cff]/40 disabled:cursor-not-allowed disabled:opacity-60">{isSubmitting ? <><span className="h-4 w-4 animate-spin rounded-full border-2 border-white/45 border-t-white" />Iniciando sesión...</> : <>Ingresar al sistema <ArrowRightIcon /></>}</button>
             </form>
           </div>

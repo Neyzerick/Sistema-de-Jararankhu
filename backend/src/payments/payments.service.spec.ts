@@ -125,7 +125,7 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
       details: [],
     });
 
-    const payment = await paymentsService.processPayment(
+    await paymentsService.processPayment(
       {
         stayMemberIds: [memberId],
         amount: 6,

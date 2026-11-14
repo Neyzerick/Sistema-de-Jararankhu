@@ -5,56 +5,43 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import type { Request } from 'express';
+
+type SessionRequest = Request & {
+  cookies?: { access_token?: string };
+  user?: { sub: string; username: string; email: string | null; roles: string[] };
+};
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
   constructor(
     private readonly jwtService: JwtService,
     private readonly prisma: PrismaService,
-    private readonly configService: ConfigService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest();
+    const request = context.switchToHttp().getRequest<SessionRequest>();
     const token = this.extractToken(request);
 
     if (!token) {
       throw new UnauthorizedException('Token no proporcionado');
     }
 
-    let payload: any;
+    let userId: string;
     try {
-      payload = this.jwtService.verify(token);
+      const verified: unknown = this.jwtService.verify(token);
+      if (typeof verified !== 'object' || verified === null || !('sub' in verified) || typeof verified.sub !== 'string') {
+        throw new Error('Payload inválido');
+      }
+      userId = verified.sub;
     } catch {
       throw new UnauthorizedException('Token inválido o expirado');
     }
 
-    // Una sesión puede renovarse mientras haya actividad, pero nunca de forma
-    // indefinida. El límite absoluto reduce el impacto de un token robado.
-    const absoluteTimeoutHours = Number(
-      this.configService.get<string>('SESSION_ABSOLUTE_TIMEOUT_HOURS') || '12',
-    );
-    const maxSessionMs =
-      (Number.isFinite(absoluteTimeoutHours) && absoluteTimeoutHours > 0
-        ? absoluteTimeoutHours
-        : 12) *
-      60 *
-      60 *
-      1000;
-    const sessionStartedAt =
-      typeof payload.sessionStartedAt === 'number'
-        ? payload.sessionStartedAt
-        : (payload.iat || 0) * 1000;
-
-    if (!sessionStartedAt || Date.now() - sessionStartedAt > maxSessionMs) {
-      throw new UnauthorizedException('La sesión alcanzó su tiempo máximo. Inicia sesión nuevamente');
-    }
-
     // Validación en tiempo real del estado de la cuenta y roles en base de datos
     const user = await this.prisma.user.findUnique({
-      where: { id: payload.sub },
+      where: { id: userId },
       include: {
         userRoles: {
           include: { role: true },
@@ -78,13 +65,12 @@ export class JwtAuthGuard implements CanActivate {
       username: user.username,
       email: user.email,
       roles: user.userRoles.map((ur) => ur.role.name),
-      sessionStartedAt,
     };
 
     return true;
   }
 
-  private extractToken(request: any): string | null {
+  private extractToken(request: SessionRequest): string | null {
     // 1. Extraer desde Header Authorization: Bearer <token>
     const [type, token] = request.headers.authorization?.split(' ') ?? [];
     if (type === 'Bearer' && token) {

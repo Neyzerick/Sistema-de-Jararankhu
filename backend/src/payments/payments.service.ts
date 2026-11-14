@@ -3,11 +3,16 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { MenuItem, Order, OrderItem, Prisma, Stay, StayMember } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { PricingService } from '../settings/pricing.service.js';
 import { CreatePaymentDto } from './dto/create-payment.dto.js';
+import { presentPayment } from './payment-presenter.js';
+
+type ChargeableMember = StayMember;
+type ChargeableOrderItem = OrderItem & { menuItem: MenuItem };
+type SelectedOrderItem = ChargeableOrderItem & { order: Order };
 
 @Injectable()
 export class PaymentsService {
@@ -37,47 +42,48 @@ export class PaymentsService {
 
     // 2. Si viene asociado a miembros o estadía, validar
     const originalStayId = dto.stayId;
-    let stay: any = null;
-    let stayMember: any = null;
-    let selectedMembers: any[] = [];
-    let selectedOrderItems: any[] = [];
+    let stay: Stay | null = null;
+    let stayMember: (StayMember & { stay: Stay }) | null = null;
+    let selectedMembers: ChargeableMember[] = [];
+    let selectedOrderItems: SelectedOrderItem[] = [];
 
     const requestedMemberIds = dto.stayMemberIds
       ? Array.from(new Set(dto.stayMemberIds))
       : [];
 
     if (requestedMemberIds.length > 0) {
-      selectedMembers = await this.prisma.stayMember.findMany({
+      const selectedMembersWithStay = await this.prisma.stayMember.findMany({
         where: { id: { in: requestedMemberIds } },
         include: { stay: true },
       });
 
-      if (selectedMembers.length !== requestedMemberIds.length) {
+      if (selectedMembersWithStay.length !== requestedMemberIds.length) {
         throw new NotFoundException('Uno o más integrantes especificados no fueron encontrados');
       }
 
-      const stayIds = new Set(selectedMembers.map((m) => m.stayId));
+      const stayIds = new Set(selectedMembersWithStay.map((m) => m.stayId));
       if (stayIds.size > 1) {
         throw new BadRequestException(
           'Todos los integrantes seleccionados deben pertenecer a la misma estadía',
         );
       }
 
-      if (originalStayId && originalStayId !== selectedMembers[0].stayId) {
+      if (originalStayId && originalStayId !== selectedMembersWithStay[0].stayId) {
         throw new BadRequestException(
           'La estadía indicada no coincide con los integrantes seleccionados',
         );
       }
 
-      const alreadyPaid = selectedMembers.filter((m) => m.paymentStatus === 'PAGADO');
+      const alreadyPaid = selectedMembersWithStay.filter((m) => m.paymentStatus === 'PAGADO');
       if (alreadyPaid.length > 0) {
         throw new BadRequestException(
           `Uno o varios de los integrantes seleccionados ya están pagados: ${alreadyPaid.map((m) => m.name).join(', ')}`,
         );
       }
 
-      stay = selectedMembers[0].stay;
+      stay = selectedMembersWithStay[0].stay;
       dto.stayId = stay.id;
+      selectedMembers = selectedMembersWithStay;
     } else if (dto.stayMemberId) {
       stayMember = await this.prisma.stayMember.findUnique({
         where: { id: dto.stayMemberId },
@@ -149,7 +155,7 @@ export class PaymentsService {
     }
 
     // 3. Validar montos y división de pago Efectivo y QR
-    let method = dto.method;
+    let method: 'EFECTIVO' | 'QR' | 'MIXTO' = dto.method;
     const amountCash = dto.amountCash !== undefined && dto.amountCash !== null ? Number(dto.amountCash) : 0;
     const amountQr = dto.amountQr !== undefined && dto.amountQr !== null ? Number(dto.amountQr) : 0;
 
@@ -163,11 +169,11 @@ export class PaymentsService {
       }
 
       if (amountCash > 0 && amountQr > 0) {
-        method = 'MIXTO' as any;
+        method = 'MIXTO';
       } else if (amountCash > 0) {
-        method = 'EFECTIVO' as any;
+        method = 'EFECTIVO';
       } else if (amountQr > 0) {
-        method = 'QR' as any;
+        method = 'QR';
       }
     }
 
@@ -189,7 +195,7 @@ export class PaymentsService {
 
     // 3.5 Validar que el monto no exceda el saldo pendiente calculado
     const now = new Date();
-    const minutesForMember = (m: any) =>
+    const minutesForMember = (m: ChargeableMember) =>
       m.status === 'FINALIZADO' && m.totalMinutes
         ? m.totalMinutes
         : Math.max(1, Math.ceil((now.getTime() - new Date(m.startTime).getTime()) / 60000));
@@ -203,7 +209,7 @@ export class PaymentsService {
             })
           : [];
 
-    const priceForMember = (m: any): number => {
+    const priceForMember = (m: ChargeableMember): number => {
       const stored = m.timeCost ? Number(m.timeCost) : null;
       return stored ?? this.pricingService.getPriceForMinutes(minutesForMember(m), activePricingScheme);
     };
@@ -284,7 +290,7 @@ export class PaymentsService {
       const paymentNumber = (lastPayment?.paymentNumber ?? 0) + 1;
 
       // 2. Determinar miembros a cobrar
-      let membersToCharge: any[] = [];
+      let membersToCharge: ChargeableMember[] = [];
       if (targetMemberIds.length > 0) {
         membersToCharge = selectedMembers;
       } else if (stay && !isPartialGroupPayment && (!dto.orderItemIds || dto.orderItemIds.length === 0)) {
@@ -297,7 +303,7 @@ export class PaymentsService {
       }
 
       // 3. Determinar consumos adicionales a cobrar
-      let orderItemsToCharge: any[] = [];
+      let orderItemsToCharge: ChargeableOrderItem[] = [];
       if (dto.orderItemIds && dto.orderItemIds.length > 0) {
         orderItemsToCharge = selectedOrderItems;
       } else if (targetMemberIds.length === 0 && stay && !isPartialGroupPayment) {
@@ -350,7 +356,7 @@ export class PaymentsService {
           startTime: paymentStartTime,
           endTime: now,
           totalMinutes: paymentTotalMinutes,
-          method: method as any,
+          method,
           amount: dto.amount,
           amountCash: amountCash > 0 ? amountCash : (method === 'EFECTIVO' ? dto.amount : null),
           amountQr: amountQr > 0 ? amountQr : (method === 'QR' ? dto.amount : null),
@@ -534,26 +540,7 @@ export class PaymentsService {
       },
     });
 
-    return {
-      ...payment,
-      amount: Number(payment.amount),
-      amountCash: payment.amountCash ? Number(payment.amountCash) : null,
-      amountQr: payment.amountQr ? Number(payment.amountQr) : null,
-      amountReceived: payment.amountReceived ? Number(payment.amountReceived) : null,
-      change: payment.change ? Number(payment.change) : null,
-      stay: payment.stay
-        ? {
-            ...payment.stay,
-            timeCost: payment.stay.timeCost ? Number(payment.stay.timeCost) : null,
-            paidAmount: Number(payment.stay.paidAmount || 0),
-          }
-        : null,
-      details: (payment.details || []).map((d: any) => ({
-        ...d,
-        unitPrice: Number(d.unitPrice),
-        subtotal: Number(d.subtotal),
-      })),
-    };
+    return presentPayment(payment);
   }
 
   async getPendingStays() {
@@ -837,25 +824,7 @@ export class PaymentsService {
       total,
       limit: safeLimit,
       offset: safeOffset,
-      payments: payments.map((p) => ({
-        ...p,
-        amount: Number(p.amount),
-        amountCash: p.amountCash ? Number(p.amountCash) : null,
-        amountQr: p.amountQr ? Number(p.amountQr) : null,
-        amountReceived: p.amountReceived ? Number(p.amountReceived) : null,
-        change: p.change ? Number(p.change) : null,
-        stay: p.stay
-          ? {
-              ...p.stay,
-              timeCost: p.stay.timeCost ? Number(p.stay.timeCost) : null,
-            }
-          : null,
-        details: (p.details || []).map((d: any) => ({
-          ...d,
-          unitPrice: Number(d.unitPrice),
-          subtotal: Number(d.subtotal),
-        })),
-      })),
+      payments: payments.map(presentPayment),
     };
   }
 }

@@ -37,7 +37,6 @@ export const FALLBACK_ALL_DAY_RATE = 30.0;
  */
 export function validatePricingTiers(
   tiers: PricingTierModel[],
-  allDayRate = 30,
 ): { isValid: boolean; errors: string[] } {
   const errors: string[] = [];
 

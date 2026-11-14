@@ -45,6 +45,16 @@ function setSessionCookie(response: NextResponse, accessToken: string) {
   });
 }
 
+function clearSessionCookie(response: NextResponse) {
+  response.cookies.set('session_token', '', {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 0,
+    secure: COOKIE_SECURE,
+  });
+}
+
 /**
  * BFF Proxy: Intercepta todas las peticiones /api/* del frontend,
  * lee la cookie HttpOnly `session_token` y reenvía al backend NestJS
@@ -144,6 +154,11 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
   try {
     backendResponse = await fetch(backendUrl, fetchOptions);
   } catch (error: unknown) {
+    if (pathString === 'auth/logout' && request.method === 'POST') {
+      const response = NextResponse.json({ message: 'Sesión cerrada exitosamente' });
+      clearSessionCookie(response);
+      return response;
+    }
     const errorObj = error as { cause?: { code?: string }; message?: string };
     const isConnRefused =
       errorObj?.cause?.code === 'ECONNREFUSED' ||
@@ -163,6 +178,21 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
       { message: errorObj?.message || 'Error de comunicación con el backend' },
       { status: 502 },
     );
+  }
+
+  const contentType = backendResponse.headers.get('content-type') || '';
+  const isBinary = contentType.includes('application/pdf') ||
+    contentType.includes('application/vnd.openxmlformats-officedocument');
+
+  if (isBinary) {
+    const response = new NextResponse(await backendResponse.arrayBuffer(), {
+      status: backendResponse.status,
+      headers: {
+        'Content-Type': contentType,
+        'Content-Disposition': backendResponse.headers.get('content-disposition') || 'attachment',
+      },
+    });
+    return response;
   }
 
   const data = await backendResponse.json().catch(() => null);
@@ -197,20 +227,8 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
     pathString === 'auth/logout' &&
     request.method === 'POST'
   ) {
-    const response = NextResponse.json(
-      data ?? { message: 'Sesión cerrada exitosamente' },
-      { status: backendResponse.status },
-    );
-
-    // Limpiar la cookie
-    response.cookies.set('session_token', '', {
-      httpOnly: true,
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 0,
-      secure: COOKIE_SECURE,
-    });
-
+    const response = NextResponse.json(data ?? { message: 'Sesión cerrada exitosamente' });
+    clearSessionCookie(response);
     return response;
   }
 

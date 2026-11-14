@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
+import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { E2E_ADMIN_PASSWORD, prepareAdminForE2E } from './helpers/e2e-admin.js';
 
@@ -102,6 +103,31 @@ describe('Auth & Users Module (e2e)', () => {
 
       expect(profileRes.body.username).toBe('admin');
     });
+
+    it('permite renovar una sesión activa aunque comenzó hace más de 12 horas', async () => {
+      const jwtService = app.get(JwtService);
+      const oldSessionToken = jwtService.sign({
+        sub: adminUserId,
+        sessionStartedAt: Date.now() - 13 * 60 * 60 * 1000,
+      });
+      const res = await request(app.getHttpServer())
+        .post('/auth/refresh')
+        .set('Authorization', `Bearer ${oldSessionToken}`)
+        .expect(201);
+
+      const refreshed = jwtService.verify<{ sub: string; iat: number; exp: number }>(res.body.access_token);
+      expect(refreshed.sub).toBe(adminUserId);
+      expect(refreshed.exp - refreshed.iat).toBe(60 * 60);
+    });
+
+    it('rechaza renovar un token que ya venció por inactividad', async () => {
+      const jwtService = app.get(JwtService);
+      const expiredToken = jwtService.sign({ sub: adminUserId }, { expiresIn: -1 });
+      await request(app.getHttpServer())
+        .post('/auth/refresh')
+        .set('Authorization', `Bearer ${expiredToken}`)
+        .expect(401);
+    });
   });
 
   describe('Flujo de Creación y Primer Acceso de Usuarios', () => {
@@ -137,11 +163,10 @@ describe('Auth & Users Module (e2e)', () => {
       createdUserId = res.body.id;
     });
 
-    it('debe rechazar el login de una cuenta en estado PENDING_ACTIVATION', async () => {
-      // El estado puede fijarse por administración/legado; el login debe rechazarlo.
+    it('debe rechazar el login de una cuenta desactivada', async () => {
       await prisma.user.update({
         where: { id: createdUserId },
-        data: { accessStatus: 'PENDING_ACTIVATION' },
+        data: { accessStatus: 'INACTIVE' },
       });
 
       const res = await request(app.getHttpServer())
@@ -149,7 +174,7 @@ describe('Auth & Users Module (e2e)', () => {
         .send({ username: testUsername, password: tempPassword })
         .expect(401);
 
-      expect(res.body.message).toContain('pendiente de activación');
+      expect(res.body.message).toContain('desactivada');
 
       await prisma.user.update({
         where: { id: createdUserId },
