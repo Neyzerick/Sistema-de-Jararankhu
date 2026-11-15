@@ -20,6 +20,7 @@ import {
   QrCode,
   Receipt,
   Search,
+  ShoppingBag,
   Sun,
   TrendingDown,
   TrendingUp,
@@ -32,10 +33,11 @@ import {
 import { useAuth } from '@/components/auth-provider';
 import { apiFetch } from '@/lib/api';
 import { getErrorMessage } from '@/lib/errors';
-import { MovementModal } from '@/components/cash/movement-modal';
+import { EditableCashMovement, MovementModal } from '@/components/cash/movement-modal';
 import { CashCountModal } from '@/components/cash/cash-count-modal';
 import { PaymentModal, PendingStay } from '@/components/cash/payment-modal';
 import { RegisterGroupModal, CheckInForm } from '@/components/stays/register-group-modal';
+import { RegisterExternalSaleModal, ExternalSaleForm } from '@/components/cash/register-external-sale-modal';
 import {
   getPricingForMinutes,
   getComplimentaryPerks,
@@ -89,6 +91,8 @@ export interface ShiftPaymentItem {
     endTime?: string | null;
     peopleCount?: number;
     totalMinutes?: number | null;
+    notes?: string | null;
+    requestedHours?: number | null;
   } | null;
   details?: PaymentDetailItem[];
 }
@@ -261,6 +265,9 @@ export default function CashDashboardPage() {
     // Excluir grupos que ya estén totalmente saldados sin cobro pendiente
     const activeList = pendingStays.filter((stay) => {
       if (stay.paymentStatus === 'PAGADO') return false;
+      // Las ventas externas siempre se muestran mientras no estén pagadas
+      const isExternal = Boolean(stay.isExternalSale || stay.notes?.includes('VENTA_EXTERNA') || stay.requestedHours === 0);
+      if (isExternal) return true;
       const unpaidMembers = (stay.members || []).filter((m) => m.paymentStatus !== 'PAGADO');
       const unpaidOrders = (stay.additionalOrders || []).filter((o) => !o.isPaid);
       if (unpaidMembers.length === 0 && unpaidOrders.length === 0 && (stay.remainingBalance ?? 0) <= 0) {
@@ -325,6 +332,7 @@ export default function CashDashboardPage() {
 
   // Modales
   const [isMovementModalOpen, setIsMovementModalOpen] = useState(false);
+  const [movementToEdit, setMovementToEdit] = useState<EditableCashMovement | null>(null);
   const [isCashCountModalOpen, setIsCashCountModalOpen] = useState(false);
   const [isEditingInitialCash, setIsEditingInitialCash] = useState(false);
   const [initialCashEditInput, setInitialCashEditInput] = useState('');
@@ -340,6 +348,11 @@ export default function CashDashboardPage() {
   const [isRegisterGroupOpen, setIsRegisterGroupOpen] = useState(false);
   const [isRegisteringGroup, setIsRegisteringGroup] = useState(false);
   const [registerForm, setRegisterForm] = useState<CheckInForm>(createRegisterGroupForm);
+
+  // Registro de venta externa (sin permanencia en sala)
+  const [isExternalSaleOpen, setIsExternalSaleOpen] = useState(false);
+  const [isRegisteringExternalSale, setIsRegisteringExternalSale] = useState(false);
+  const [externalSaleForm, setExternalSaleForm] = useState<ExternalSaleForm>({ clientName: '', notes: '' });
 
   // Selección de integrantes específicos por grupo para cobro
   const [selectedMembersByStay, setSelectedMembersByStay] = useState<Record<string, string[]>>({});
@@ -400,6 +413,7 @@ export default function CashDashboardPage() {
       const unpaidProducts = (stay.additionalOrders || []).filter((o) => !o.isPaid);
       const now = new Date();
       const membersList = (stay.members || []).filter((m) => selectedMemberIds.includes(m.id));
+      const isExternalSale = Boolean(stay.isExternalSale || stay.notes?.includes('VENTA_EXTERNA') || stay.requestedHours === 0);
 
       setSelectedStayToPay({
         id: stay.id,
@@ -407,6 +421,8 @@ export default function CashDashboardPage() {
         clientName: stay.clientName,
         peopleCount: membersList.length,
         totalMinutes: stay.totalMinutes,
+        isExternalSale: isExternalSale,
+        notes: stay.notes,
         stayMemberIds: selectedMemberIds,
         selectedMembersList: membersList.map((m) => {
           const minutes =
@@ -416,7 +432,7 @@ export default function CashDashboardPage() {
           return {
             id: m.id,
             name: m.name,
-            totalMinutes: minutes,
+            totalMinutes: isExternalSale ? 0 : minutes,
             status: m.status,
           };
         }),
@@ -427,6 +443,38 @@ export default function CashDashboardPage() {
       });
     } catch (err) {
       setErrorMsg(getErrorMessage(err, 'Error al abrir el cobro de las personas seleccionadas'));
+    }
+  };
+
+  // Cobro específico de Venta Externa (sin cálculo de permanencia en sala)
+  const handlePayExternalSale = (stay: PendingStay) => {
+    try {
+      setErrorMsg(null);
+      const unpaidProducts = (stay.additionalOrders || []).filter((o) => !o.isPaid);
+      const memberIds = (stay.members || []).map((m) => m.id);
+
+      setSelectedStayToPay({
+        id: stay.id,
+        stayId: stay.id,
+        clientName: stay.clientName,
+        peopleCount: 1,
+        totalMinutes: stay.totalMinutes || 0,
+        isExternalSale: true,
+        notes: stay.notes,
+        stayMemberIds: memberIds,
+        selectedMembersList: (stay.members || []).map((m) => ({
+          id: m.id,
+          name: m.name,
+          totalMinutes: 0,
+          status: m.status,
+        })),
+        additionalOrders: stay.additionalOrders,
+        selectedOrderItemsList: unpaidProducts,
+        selectedOrderItemIds: unpaidProducts.map((p) => p.id),
+        isFullGroup: true,
+      });
+    } catch (err) {
+      setErrorMsg(getErrorMessage(err, 'Error al abrir cobro de venta externa'));
     }
   };
 
@@ -477,6 +525,44 @@ export default function CashDashboardPage() {
       setErrorMsg(getErrorMessage(err, 'Error al registrar grupo'));
     } finally {
       setIsRegisteringGroup(false);
+    }
+  };
+
+  // Registro de Venta Externa directamente desde Caja
+  const handleCreateExternalSale = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setIsRegisteringExternalSale(true);
+      const now = new Date();
+      const current24h = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+      const clientName = externalSaleForm.clientName?.trim() || current24h;
+      const combinedNotes = externalSaleForm.notes?.trim()
+        ? `[VENTA_EXTERNA] ${externalSaleForm.notes.trim()}`
+        : '[VENTA_EXTERNA] Venta Externa de Cafetería';
+
+      const createdStay = await apiFetch<{ id: string }>('/stays', {
+        method: 'POST',
+        body: JSON.stringify({
+          clientName: clientName,
+          peopleCount: 1,
+          requestedHours: 1,
+          notes: combinedNotes,
+        }),
+      });
+
+      setIsExternalSaleOpen(false);
+      setExternalSaleForm({ clientName: '', notes: '' });
+
+      // Redirigir directamente al pedido de la venta externa
+      if (createdStay?.id) {
+        router.push(`/dashboard/orders?stayId=${createdStay.id}`);
+      } else {
+        router.push('/dashboard/orders');
+      }
+    } catch (err) {
+      setErrorMsg(getErrorMessage(err, 'Error al registrar venta externa'));
+    } finally {
+      setIsRegisteringExternalSale(false);
     }
   };
 
@@ -724,6 +810,20 @@ export default function CashDashboardPage() {
             >
               <Plus className="h-4 w-4" /> Registrar Grupo
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                const nowTime = getStrict24HourTime();
+                setExternalSaleForm({
+                  clientName: nowTime,
+                  notes: '',
+                });
+                setIsExternalSaleOpen(true);
+              }}
+              className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 px-3.5 py-2 text-xs font-black text-white shadow-md transition hover:brightness-110 active:scale-95"
+            >
+              <ShoppingBag className="h-4 w-4" /> Venta Externa
+            </button>
             {hasRole('ADMINISTRADOR') && (
               <button
                 type="button"
@@ -734,7 +834,10 @@ export default function CashDashboardPage() {
               </button>
             )}
             <button
-              onClick={() => setIsMovementModalOpen(true)}
+              onClick={() => {
+                setMovementToEdit(null);
+                setIsMovementModalOpen(true);
+              }}
               className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#111a2e]/80 px-3.5 py-2 text-xs font-bold text-slate-300 transition hover:bg-white/5"
             >
               <ArrowDownRight className="h-4 w-4" /> Ingresos y Egresos
@@ -1149,6 +1252,108 @@ export default function CashDashboardPage() {
                   ) : (
                     <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
                       {filteredPendingStays.map((stay) => {
+                        const isExternal = Boolean(stay.isExternalSale || stay.notes?.includes('VENTA_EXTERNA') || stay.requestedHours === 0);
+
+                        if (isExternal) {
+                          const unpaidOrders = (stay.additionalOrders || []).filter((o) => !o.isPaid);
+                          const productsSubtotal = unpaidOrders.reduce((sum, item) => sum + (item.unitPrice || 0) * (item.quantity || 1), 0);
+
+                          return (
+                            <div
+                              key={stay.id}
+                              className="jar-enter flex flex-col justify-between overflow-hidden rounded-[1.6rem] border border-emerald-500/40 bg-gradient-to-b from-[#11242e]/90 to-[#0e1b29]/90 shadow-[0_20px_50px_rgba(0,0,0,.35)] ring-1 ring-emerald-500/20"
+                            >
+                              {/* Cabecera Venta Externa */}
+                              <div className="border-b border-white/8 bg-[#0b1b1f]/70 px-5 py-4">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-2">
+                                      <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">
+                                        <ShoppingBag className="h-4 w-4" />
+                                      </span>
+                                      <div>
+                                        <h5 className="truncate text-3xl font-black text-white">
+                                          {formatStrict24h(stay.startTime, stay.clientName)}
+                                        </h5>
+                                      </div>
+                                    </div>
+
+                                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                                      <span className="inline-flex items-center gap-1 font-bold text-emerald-300 bg-emerald-500/15 px-2 py-0.5 rounded-md border border-emerald-500/30">
+                                        🛍️ Venta Externa (Sin sala)
+                                      </span>
+                                      <span className="inline-flex items-center gap-1 font-mono text-slate-400 bg-[#0b1220] px-2 py-0.5 rounded-md border border-white/5">
+                                        ⏱ {formatStrict24h(stay.startTime)}
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  <span className="shrink-0 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[12px] font-bold text-emerald-300">
+                                    1 pers.
+                                  </span>
+                                </div>
+
+                                {stay.notes && !stay.notes.includes('VENTA_EXTERNA') && (
+                                  <div className="mt-2 text-xs text-slate-300 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
+                                    Nota: {stay.notes}
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Cuerpo Venta Externa */}
+                              <div className="p-5 space-y-4">
+                                <div className="space-y-2 rounded-2xl border border-white/8 bg-[#0b1220]/70 p-3.5">
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-[11px] font-black uppercase tracking-wider text-slate-300">
+                                      Productos de Cafetería ({unpaidOrders.length}):
+                                    </span>
+                                  </div>
+
+                                  {unpaidOrders.length > 0 ? (
+                                    <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                                      {unpaidOrders.map((item) => (
+                                        <div key={item.id} className="flex items-center justify-between gap-2 text-xs py-1.5 px-2 rounded-lg bg-white/5 border border-white/5">
+                                          <div className="flex items-center gap-2 min-w-0">
+                                            <Coffee className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                                            <span className="font-semibold text-white truncate">{item.name}</span>
+                                            <span className="text-[10px] text-slate-400">x{item.quantity}</span>
+                                          </div>
+                                          <span className="font-mono font-bold text-emerald-300 shrink-0">
+                                            Bs {Number((item.unitPrice || 0) * item.quantity).toFixed(2)}
+                                          </span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  ) : (
+                                    <div className="py-4 text-center text-xs text-slate-400">
+                                      No hay productos cargados en este pedido todavía.
+                                    </div>
+                                  )}
+
+                                  <div className="pt-2 border-t border-white/8 flex justify-between items-center text-xs">
+                                    <span className="text-slate-400 font-bold">Total a cobrar:</span>
+                                    <span className="font-mono font-black text-emerald-400 text-sm">
+                                      Bs {productsSubtotal.toFixed(2)}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {/* Botón de cobro venta externa */}
+                                <div className="pt-2 border-t border-white/8">
+                                  <button
+                                    type="button"
+                                    onClick={() => handlePayExternalSale(stay)}
+                                    className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-[#34d399] py-2.5 px-4 text-xs font-black text-white shadow-md transition hover:brightness-110 active:scale-[0.99] cursor-pointer"
+                                  >
+                                    <Banknote className="h-4 w-4 text-white shrink-0" />
+                                    <span>Cobrar Venta Externa (Bs {productsSubtotal.toFixed(2)})</span>
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        }
+
                         const finalizedCount = stay.finalizedUnpaidCount || 0;
                         const activeCount = stay.activeMembersCount || 0;
                         const paidCount = stay.paidMembersCount || 0;
@@ -1415,7 +1620,10 @@ export default function CashDashboardPage() {
                 </h3>
                 <button
                   type="button"
-                  onClick={() => setIsMovementModalOpen(true)}
+                  onClick={() => {
+                    setMovementToEdit(null);
+                    setIsMovementModalOpen(true);
+                  }}
                   className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#C659A2] via-[#7c5cff] to-[#0387C0] px-3.5 py-1.5 text-xs font-black text-white shadow-sm transition hover:opacity-90"
                 >
                   <ArrowUpRight className="h-3.5 w-3.5" /> + Nuevo Registro
@@ -1454,12 +1662,20 @@ export default function CashDashboardPage() {
                           </div>
                           <p className="mt-1.5 text-xs font-bold text-slate-200">{m.reason}</p>
                         </div>
-                        <span
-                          className={`shrink-0 text-sm font-black ${m.type === 'EGRESO' ? 'text-[#fb7185]' : 'text-[#34d399]'
-                            }`}
-                        >
-                          {m.type === 'EGRESO' ? '-' : '+'} Bs {Number(m.amount).toFixed(2)}
-                        </span>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span className={`text-sm font-black ${m.type === 'EGRESO' ? 'text-[#fb7185]' : 'text-[#34d399]'}`}>
+                            {m.type === 'EGRESO' ? '-' : '+'} Bs {Number(m.amount).toFixed(2)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setMovementToEdit(m)}
+                            className="rounded-lg border border-white/10 p-1.5 text-slate-400 transition hover:border-[#7c5cff]/45 hover:bg-[#7c5cff]/15 hover:text-[#c4b5fd]"
+                            aria-label={`Editar ${m.type.toLowerCase()} ${m.reason}`}
+                            title="Editar monto o medio"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1474,6 +1690,7 @@ export default function CashDashboardPage() {
                           <th className="px-5 py-3">Concepto / Motivo</th>
                           <th className="px-5 py-3 text-center">Medio</th>
                           <th className="px-5 py-3 text-right">Monto</th>
+                          <th className="px-5 py-3 text-right">Acción</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-white/6">
@@ -1502,6 +1719,15 @@ export default function CashDashboardPage() {
                               <span className={m.type === 'EGRESO' ? 'text-[#fb7185]' : 'text-[#34d399]'}>
                                 {m.type === 'EGRESO' ? '-' : '+'}Bs {Number(m.amount).toFixed(2)}
                               </span>
+                            </td>
+                            <td className="px-5 py-3 text-right">
+                              <button
+                                type="button"
+                                onClick={() => setMovementToEdit(m)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-[10px] font-black text-slate-300 transition hover:border-[#7c5cff]/45 hover:bg-[#7c5cff]/15 hover:text-[#c4b5fd]"
+                              >
+                                <Pencil className="h-3 w-3" /> Editar
+                              </button>
                             </td>
                           </tr>
                         ))}
@@ -1631,10 +1857,23 @@ export default function CashDashboardPage() {
                       <div className="divide-y divide-white/6 md:hidden">
                         {filteredPayments.map((p) => {
                           const cashierName = p.user?.firstName || p.user?.username || 'Cajero';
+                          const isExternal = Boolean(
+                            p.stay?.notes?.includes('VENTA_EXTERNA') ||
+                            p.notes?.includes('VENTA_EXTERNA') ||
+                            p.notes?.includes('Venta Externa') ||
+                            (p.stay && p.stay.requestedHours === 0)
+                          );
                           const groupIdent = p.stay?.clientName || formatStrict24h(p.startTime, 'Grupo');
-                          const pCount = p.peopleCount || (p.details ? p.details.filter((d) => d.type === 'ESTADIA').length : null) || 1;
+                          const pCount = isExternal ? 1 : (p.peopleCount || (p.details ? p.details.filter((d) => d.type === 'ESTADIA').length : null) || 1);
                           const endHour = formatStrict24h(p.endTime || p.createdAt);
-                          const totalMins = p.totalMinutes || (p.details ? Math.max(0, ...p.details.map((d) => d.totalMinutes || 0)) : 0) || 0;
+                          let totalMins = p.totalMinutes || (p.details ? Math.max(0, ...p.details.map((d) => d.totalMinutes || 0)) : 0) || 0;
+                          if (isExternal && totalMins === 0 && p.startTime) {
+                            try {
+                              const startMs = new Date(p.startTime).getTime();
+                              const endMs = new Date(p.endTime || p.createdAt).getTime();
+                              totalMins = Math.max(1, Math.round((endMs - startMs) / 60000));
+                            } catch {}
+                          }
 
                           return (
                             <div key={p.id} className="p-4 space-y-3">
@@ -1645,6 +1884,11 @@ export default function CashDashboardPage() {
                                   <h4 className="mt-0.5 text-sm font-black text-white flex items-center gap-1.5">
                                     <Clock3 className="h-3.5 w-3.5 text-[#38bdf8]" />
                                     {groupIdent}
+                                    {isExternal && (
+                                      <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 text-[9px] font-bold text-emerald-400">
+                                        Venta Externa
+                                      </span>
+                                    )}
                                   </h4>
                                   <p className="text-[11px] text-slate-400">
                                     Cajero: <strong className="text-slate-300">{cashierName}</strong>
@@ -1733,10 +1977,23 @@ export default function CashDashboardPage() {
                           <tbody className="divide-y divide-white/6">
                             {filteredPayments.map((p) => {
                               const cashierName = p.user?.username || p.user?.firstName || 'Cajero';
+                              const isExternal = Boolean(
+                                p.stay?.notes?.includes('VENTA_EXTERNA') ||
+                                p.notes?.includes('VENTA_EXTERNA') ||
+                                p.notes?.includes('Venta Externa') ||
+                                (p.stay && p.stay.requestedHours === 0)
+                              );
                               const groupIdent = p.stay?.clientName || formatStrict24h(p.startTime, 'Grupo');
-                              const pCount = p.peopleCount || (p.details ? p.details.filter((d) => d.type === 'ESTADIA').length : null) || 1;
+                              const pCount = isExternal ? 1 : (p.peopleCount || (p.details ? p.details.filter((d) => d.type === 'ESTADIA').length : null) || 1);
                               const endHour = formatStrict24h(p.endTime || p.createdAt);
-                              const totalMins = p.totalMinutes || (p.details ? Math.max(0, ...p.details.map((d) => d.totalMinutes || 0)) : 0) || 0;
+                              let totalMins = p.totalMinutes || (p.details ? Math.max(0, ...p.details.map((d) => d.totalMinutes || 0)) : 0) || 0;
+                              if (isExternal && totalMins === 0 && p.startTime) {
+                                try {
+                                  const startMs = new Date(p.startTime).getTime();
+                                  const endMs = new Date(p.endTime || p.createdAt).getTime();
+                                  totalMins = Math.max(1, Math.round((endMs - startMs) / 60000));
+                                } catch {}
+                              }
                               const cashPortion = p.amountCash !== null && p.amountCash !== undefined ? Number(p.amountCash) : (p.method === 'EFECTIVO' ? Number(p.amount) : 0);
                               const qrPortion = p.amountQr !== null && p.amountQr !== undefined ? Number(p.amountQr) : (p.method === 'QR' ? Number(p.amount) : 0);
 
@@ -1744,9 +2001,14 @@ export default function CashDashboardPage() {
                                 <tr key={p.id} className="transition hover:bg-white/4">
                                   {/* Grupo / Inicio */}
                                   <td className="px-4 py-3.5">
-                                    <span className="block font-black text-white text-xs truncate max-w-[130px] flex items-center gap-1.5">
+                                    <span className="block font-black text-white text-xs truncate max-w-[150px] flex items-center gap-1.5">
                                       <Clock3 className="h-3.5 w-3.5 text-[#38bdf8] shrink-0" />
                                       {groupIdent}
+                                      {isExternal && (
+                                        <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 text-[9px] font-bold text-emerald-400">
+                                          Externa
+                                        </span>
+                                      )}
                                     </span>
 
                                   </td>
@@ -1858,8 +2120,12 @@ export default function CashDashboardPage() {
           shiftId={shift.id}
           availableCash={totalCashBalance}
           availableQr={totalQrBalance}
-          isOpen={isMovementModalOpen}
-          onClose={() => setIsMovementModalOpen(false)}
+          isOpen={isMovementModalOpen || Boolean(movementToEdit)}
+          movementToEdit={movementToEdit}
+          onClose={() => {
+            setIsMovementModalOpen(false);
+            setMovementToEdit(null);
+          }}
           onSuccess={loadData}
           apiFetch={apiFetch}
         />
@@ -1971,6 +2237,19 @@ export default function CashDashboardPage() {
           onChange={setRegisterForm}
           onClose={() => setIsRegisterGroupOpen(false)}
           onSubmit={handleCreateGroupFromCash}
+        />
+      )}
+
+      {/* Modal para registrar venta externa directamente desde Caja */}
+      {isExternalSaleOpen && (
+        <RegisterExternalSaleModal
+          open={isExternalSaleOpen}
+          form={externalSaleForm}
+          username={user?.username}
+          submitting={isRegisteringExternalSale}
+          onChange={setExternalSaleForm}
+          onClose={() => setIsExternalSaleOpen(false)}
+          onSubmit={handleCreateExternalSale}
         />
       )}
 

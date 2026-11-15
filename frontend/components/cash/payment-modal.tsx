@@ -12,6 +12,7 @@ import {
   Plus,
   QrCode,
   RotateCcw,
+  ShoppingBag,
   User,
   Users,
   X,
@@ -36,7 +37,7 @@ export interface AdditionalOrderItem {
   id: string;
   menuItemId: number;
   name: string;
-  /** Unidades que aún faltan liquidar. */
+  /** Unidades base que aún faltan liquidar; es 0 cuando la bebida es cortesía. */
   quantity: number;
   totalQuantity?: number;
   paidQuantity?: number;
@@ -90,6 +91,9 @@ export interface PendingStay {
   selectedOrderItemsList?: AdditionalOrderItem[];
   selectedOrderItemIds?: string[];
   isFullGroup?: boolean;
+  isExternalSale?: boolean;
+  notes?: string | null;
+  requestedHours?: number | null;
 }
 
 interface PaymentModalProps {
@@ -194,9 +198,12 @@ export function PaymentModal({
     const target = allOrders.find((item) => item.id === productId);
     if (areAdditionalSelectionsLocked || !target || target.isPaid) return;
     const selectedProductQuantity = selectedProductQuantities[productId] || 0;
+    const coveredDrinks = target.isComplimentary
+      ? target.totalQuantity ?? target.quantity
+      : (target.paidQuantity || 0) + selectedProductQuantity;
     const maxUpsizes = Math.min(
       target.upsizeQuantity || 0,
-      Math.max(0, (target.paidQuantity || 0) + selectedProductQuantity - (target.paidUpsizeQuantity || 0)),
+      Math.max(0, coveredDrinks - (target.paidUpsizeQuantity || 0)),
     );
     setSelectedUpsizeQuantities((prev) => ({
       ...prev,
@@ -222,8 +229,18 @@ export function PaymentModal({
     }
   };
 
+  const isExternalSale = Boolean(
+    stay.isExternalSale ||
+    stay.notes?.includes('VENTA_EXTERNA') ||
+    stay.clientName?.toLowerCase().includes('venta externa'),
+  );
+
   // ─── 1. Cálculo de Tiempo e Integrantes ───
   const membersPricing = useMemo(() => {
+    if (isExternalSale) {
+      return [];
+    }
+
     if (stay.selectedMembersList && stay.selectedMembersList.length > 0) {
       return stay.selectedMembersList.map((m) => {
         const mins = m.totalMinutes || 1;
@@ -390,7 +407,9 @@ export function PaymentModal({
       const isSingle = membersPricing.length === 1;
 
       const memberNamesStr = membersPricing.map((m) => m.name).join(', ');
-      const defaultNote = isMulti
+      const defaultNote = isExternalSale
+        ? `Venta externa de cafetería - ${stay.clientName || 'Cliente mostrador'}`
+        : isMulti
         ? `Cobro a ${membersPricing.length} personas (${memberNamesStr}) - Entrada: ${stay.clientName}`
         : isSingle
           ? `Cobro a ${membersPricing[0].name} - Entrada: ${stay.clientName}`
@@ -475,61 +494,85 @@ export function PaymentModal({
         <form onSubmit={handleSubmit} className="p-5 space-y-4 max-h-[78vh] overflow-y-auto">
 
           {/* ── 1. Resumen de Personas y Tarifario por Tiempo ── */}
-          <div className="rounded-2xl border border-white/10 bg-[#0b1220]/70 p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-black uppercase tracking-wider text-[#a78bfa] flex items-center gap-1.5">
-                <Users className="h-3.5 w-3.5" /> Permanencia y Tarifa:
-              </span>
-              <span className="text-xs font-black text-[#6ee7b7]">
-                Subtotal: Bs. {timeSubtotal.toFixed(2)}
-              </span>
-            </div>
-
-            <div className="space-y-2">
-              {membersPricing.map((m) => (
-                <div
-                  key={m.id}
-                  className="rounded-xl border border-white/5 bg-white/4 p-2.5 space-y-1.5 transition hover:bg-white/7"
-                >
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-white flex items-center gap-1.5 truncate">
-                      <User className="h-3.5 w-3.5 text-[#38bdf8] shrink-0" />
-                      {m.name}
+          {isExternalSale ? (
+            <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 p-4 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400">
+                  <ShoppingBag className="h-5 w-5" />
+                </span>
+                <div>
+                  <h4 className="text-xs font-black text-white flex items-center gap-1.5">
+                    Venta Externa de Cafetería
+                    <span className="rounded-full bg-emerald-500/20 border border-emerald-500/30 px-2 py-0.5 text-[9px] font-black text-emerald-300 uppercase">
+                      Directo
                     </span>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] font-mono text-slate-300 bg-white/5 px-2 py-0.5 rounded-md">
-                        ⏱ {m.minutes} min
-                      </span>
-                      <span className="font-black text-[#34d399] text-xs">
-                        Bs. {m.price.toFixed(2)}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Alertas de Cortesías Alcanzadas (3h y 6h) */}
-                  {m.perks && m.perks.length > 0 && (
-                    <div className="flex flex-wrap gap-1 pt-0.5">
-                      {m.perks.map((perk, idx) => (
-                        <span
-                          key={idx}
-                          className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300"
-                        >
-                          <Gift className="h-3 w-3 text-amber-400 shrink-0" />
-                          {perk}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                  </h4>
+                  <p className="text-[11px] text-emerald-300/80 mt-0.5">
+                    Sin cobro de sala de juegos · Solo productos adicionales
+                  </p>
                 </div>
-              ))}
+              </div>
+              <span className="text-xs font-mono font-black text-emerald-400 bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 rounded-lg">
+                Bs. 0.00
+              </span>
             </div>
-          </div>
+          ) : (
+            <div className="rounded-2xl border border-white/10 bg-[#0b1220]/70 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-black uppercase tracking-wider text-[#a78bfa] flex items-center gap-1.5">
+                  <Users className="h-3.5 w-3.5" /> Permanencia y Tarifa:
+                </span>
+                <span className="text-xs font-black text-[#6ee7b7]">
+                  Subtotal: Bs. {timeSubtotal.toFixed(2)}
+                </span>
+              </div>
+
+              <div className="space-y-2">
+                {membersPricing.map((m) => (
+                  <div
+                    key={m.id}
+                    className="rounded-xl border border-white/5 bg-white/4 p-2.5 space-y-1.5 transition hover:bg-white/7"
+                  >
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-white flex items-center gap-1.5 truncate">
+                        <User className="h-3.5 w-3.5 text-[#38bdf8] shrink-0" />
+                        {m.name}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-mono text-slate-300 bg-white/5 px-2 py-0.5 rounded-md">
+                          ⏱ {m.minutes} min
+                        </span>
+                        <span className="font-black text-[#34d399] text-xs">
+                          Bs. {m.price.toFixed(2)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Alertas de Cortesías Alcanzadas (3h y 6h) */}
+                    {m.perks && m.perks.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {m.perks.map((perk, idx) => (
+                          <span
+                            key={idx}
+                            className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300"
+                          >
+                            <Gift className="h-3 w-3 text-amber-400 shrink-0" />
+                            {perk}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* ── 2. Pedidos Adicionales del Grupo (Tickeables / Cobro Automático) ── */}
           <div className="rounded-2xl border border-white/10 bg-[#0b1220]/70 p-4 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-black uppercase tracking-wider text-[#fcd34d] flex items-center gap-1.5">
-                <Coffee className="h-3.5 w-3.5" /> Pedidos Adicionales:
+                <Coffee className="h-3.5 w-3.5" /> Adicionales y agrandados:
               </span>
               <span className="text-xs font-black text-[#fcd34d]">
                 Subtotal: Bs. {productsSubtotal.toFixed(2)}
@@ -539,8 +582,8 @@ export function PaymentModal({
             <div className="flex items-center justify-between text-[11px] text-slate-400">
               <span>
                 {areAdditionalSelectionsLocked
-                  ? 'Al liquidar a todos, todos los adicionales pendientes se cobran obligatoriamente.'
-                  : 'Marca cada adicional y define cuántas unidades cobrar ahora:'}
+                  ? 'Al liquidar a todos, todos los adicionales y agrandados pendientes se cobran obligatoriamente.'
+                  : 'Marca cada adicional o agrandado y define cuántas unidades cobrar ahora:'}
               </span>
               {!areAdditionalSelectionsLocked && allOrders.filter((o) => !o.isPaid).length > 1 && (
                 <button
@@ -560,7 +603,7 @@ export function PaymentModal({
 
             {allOrders.length === 0 ? (
               <div className="rounded-xl border border-white/5 bg-white/3 p-3 text-center text-xs text-slate-500">
-                No hay pedidos adicionales registrados para este grupo.
+                No hay adicionales ni agrandados pendientes para este grupo.
               </div>
             ) : (
               <div className="divide-y divide-white/6 max-h-48 overflow-y-auto pr-1 space-y-1">
@@ -618,12 +661,18 @@ export function PaymentModal({
                           <p className="text-xs font-black text-white leading-snug truncate">
                             {isPaid
                               ? `${totalQuantity}x ${ord.name}`
-                              : ord.quantity > 0
+                              : ord.isComplimentary
+                                ? `Agrandado de cortesía · ${ord.name}`
+                                : ord.quantity > 0
                                 ? `${ord.quantity} pend. · ${ord.name}`
                                 : `Agrandados pend. · ${ord.name}`}
                           </p>
                           <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-400 mt-0.5">
-                            <span>· Unit: Bs. {unitPrice.toFixed(2)}</span>
+                            {ord.isComplimentary ? (
+                              <span className="font-bold text-sky-200">· Bebida de cortesía</span>
+                            ) : (
+                              <span>· Unit: Bs. {unitPrice.toFixed(2)}</span>
+                            )}
                             {!isPaid && (ord.paidQuantity || 0) > 0 && (
                               <span>· {ord.paidQuantity} ya pagada{ord.paidQuantity === 1 ? '' : 's'}</span>
                             )}
@@ -712,7 +761,11 @@ export function PaymentModal({
                                     onClick={() => setUpsizeQuantity(ord.id, upsizeQuantity + 1)}
                                     disabled={upsizeQuantity >= Math.min(
                                       pendingUpsizeQuantity,
-                                      Math.max(0, (ord.paidQuantity || 0) + selectedQuantity - (ord.paidUpsizeQuantity || 0)),
+                                      Math.max(
+                                        0,
+                                        (ord.isComplimentary ? (ord.totalQuantity ?? ord.quantity) : (ord.paidQuantity || 0) + selectedQuantity) -
+                                          (ord.paidUpsizeQuantity || 0),
+                                      ),
                                     )}
                                     className="flex h-6 w-6 items-center justify-center rounded-md bg-violet-500/20 text-violet-100 transition hover:bg-violet-500/30 disabled:cursor-not-allowed disabled:opacity-35"
                                     aria-label={`Cobrar un agrandado más de ${ord.name}`}
@@ -739,10 +792,12 @@ export function PaymentModal({
 
           {/* ── 3. Resumen y Monto Total a Cobrar Automático ── */}
           <div className="rounded-2xl border border-white/10 bg-[#0b1220] p-4 space-y-3">
-            <div className="flex items-center justify-between text-xs border-b border-white/8 pb-2 text-slate-300">
-              <span>Tiempo ({membersPricing.length} personas):</span>
-              <strong className="text-white font-mono">Bs. {timeSubtotal.toFixed(2)}</strong>
-            </div>
+            {!isExternalSale && (
+              <div className="flex items-center justify-between text-xs border-b border-white/8 pb-2 text-slate-300">
+                <span>Tiempo ({membersPricing.length} personas):</span>
+                <strong className="text-white font-mono">Bs. {timeSubtotal.toFixed(2)}</strong>
+              </div>
+            )}
             <div className="flex items-center justify-between text-xs border-b border-white/8 pb-2 text-slate-300">
               <span>
                 Consumos adicionales ({selectedProducts.reduce((total, product) => total + product.selectedQuantity, 0)} unidades
@@ -775,6 +830,7 @@ export function PaymentModal({
                   min="0"
                   required
                   value={totalAmount}
+                  onFocus={(e) => e.target.select()}
                   onChange={(e) => {
                     const val = e.target.value;
                     setTotalAmount(val);
@@ -861,7 +917,22 @@ export function PaymentModal({
               <span className="text-xs font-black uppercase tracking-wide text-slate-300">
                 División de Pago
               </span>
-
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => { setCashAmount(parsedTotal.toFixed(2)); setQrAmount('0.00'); }}
+                  className="rounded-lg border border-[#34d399]/30 bg-[#34d399]/10 px-2.5 py-1 text-[10px] font-bold text-[#6ee7b7] hover:bg-[#34d399]/20 transition cursor-pointer"
+                >
+                  Todo Efectivo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setQrAmount(parsedTotal.toFixed(2)); setCashAmount('0.00'); }}
+                  className="rounded-lg border border-[#818cf8]/30 bg-[#7c5cff]/15 px-2.5 py-1 text-[10px] font-bold text-[#c4b5fd] hover:bg-[#7c5cff]/25 transition cursor-pointer"
+                >
+                  Todo QR
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2 sm:gap-3">
@@ -876,6 +947,7 @@ export function PaymentModal({
                   step="0.50"
                   min="0"
                   value={cashAmount}
+                  onFocus={(e) => e.target.select()}
                   onChange={(e) => {
                     const val = e.target.value;
                     setCashAmount(val);
@@ -898,6 +970,7 @@ export function PaymentModal({
                   step="0.50"
                   min="0"
                   value={qrAmount}
+                  onFocus={(e) => e.target.select()}
                   onChange={(e) => {
                     const val = e.target.value;
                     setQrAmount(val);

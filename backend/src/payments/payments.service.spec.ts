@@ -323,6 +323,80 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
     }));
   });
 
+  it('cobra el agrandado de una cortesía sin cobrar nuevamente la bebida base', async () => {
+    const stayId = 'stay-courtesy-upsize';
+    const orderItemId = 'item-courtesy-frappe';
+    mockPrisma.stay.findUnique.mockResolvedValue({
+      id: stayId,
+      clientName: 'Grupo con cortesía',
+      status: 'ACTIVA',
+      paymentStatus: 'PENDIENTE',
+      startTime: new Date(Date.now() - 20 * 60000),
+      totalMinutes: null,
+      timeCost: null,
+      paidAmount: 0,
+      peopleCount: 1,
+    });
+    mockPrisma.stayMember.findMany.mockResolvedValue([]);
+    mockPrisma.orderItem.findMany.mockResolvedValue([
+      {
+        id: orderItemId,
+        orderId: 'order-courtesy',
+        menuItemId: 11,
+        quantity: 1,
+        paidQuantity: 0,
+        upsizeQuantity: 1,
+        paidUpsizeQuantity: 0,
+        upsizeUnitPrice: 4,
+        isComplimentary: true,
+        isPaid: false,
+        menuItem: { id: 11, name: 'Frappe de fresa', price: 0 },
+        order: { id: 'order-courtesy', stayId },
+      },
+    ]);
+    mockPrisma.payment.create.mockImplementation((args: any) => ({ id: 'pay-courtesy-upsize', ...args.data }));
+    mockPrisma.payment.findUniqueOrThrow.mockResolvedValue({
+      id: 'pay-courtesy-upsize', paymentNumber: 6, amount: 4, method: 'EFECTIVO', details: [], stay: null, stayMember: null,
+    });
+
+    await paymentsService.processPayment(
+      {
+        stayId,
+        orderItems: [{ orderItemId, quantity: 0, upsizeQuantity: 1 }],
+        amount: 4,
+        method: 'EFECTIVO' as any,
+      },
+      'cashier-user',
+    );
+
+    expect(mockPrisma.paymentDetail.create).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.paymentDetail.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        orderItemId,
+        description: 'Frappe de fresa — Agrandado',
+        quantity: 1,
+        unitPrice: 4,
+        subtotal: 4,
+      }),
+    }));
+    expect(mockPrisma.orderItem.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: orderItemId },
+      data: expect.objectContaining({ paidQuantity: 0, paidUpsizeQuantity: 1, isPaid: true }),
+    }));
+    expect(mockAudit.log).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'PAYMENT_PROCESSED',
+      details: expect.objectContaining({
+        orderItems: expect.arrayContaining([
+          expect.objectContaining({
+            name: 'Frappe de fresa',
+            regular: expect.objectContaining({ quantity: 0, subtotal: 0 }),
+            upsize: expect.objectContaining({ quantity: 1, unitPrice: 4, subtotal: 4 }),
+          }),
+        ]),
+      }),
+    }));
+  });
+
   it('getPendingStays debe excluir estadías con paymentStatus PAGADO o donde todos los integrantes están saldados y no hay saldo pendiente', async () => {
     mockPrisma.stay.findMany.mockResolvedValue([
       {
@@ -467,5 +541,109 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
       }),
     }));
     expect(mockPrisma.payment.count).toHaveBeenCalledWith(expect.objectContaining({ where: expect.any(Object) }));
+  });
+
+  it('en una venta externa, solo cobra productos adicionales sin costo de tiempo y registra peopleCount=1', async () => {
+    const stayId = 'stay-ext-1';
+    const memberId = 'member-ext-1';
+    const orderItemId = 'item-ext-1';
+
+    mockPrisma.stay.findUnique.mockResolvedValue({
+      id: stayId,
+      clientName: '18:10',
+      peopleCount: 1,
+      requestedHours: 0,
+      notes: 'VENTA_EXTERNA',
+      status: 'ACTIVA',
+      paymentStatus: 'PENDIENTE',
+      paidAmount: 0,
+      timeCost: 0,
+      startTime: new Date(Date.now() - 3 * 60000), // 3 min transcurridos
+    });
+
+    mockPrisma.stayMember.findMany.mockResolvedValue([
+      {
+        id: memberId,
+        stayId,
+        name: 'Cliente Externo',
+        startTime: new Date(Date.now() - 3 * 60000),
+        status: 'ACTIVO',
+        paymentStatus: 'PENDIENTE',
+        totalMinutes: null,
+        timeCost: 0,
+        stay: { id: stayId, clientName: '18:10', status: 'ACTIVA', paidAmount: 0, notes: 'VENTA_EXTERNA', requestedHours: 0 },
+      },
+    ]);
+
+    mockPrisma.orderItem.findMany.mockImplementation((args: any) => {
+      if (args?.where?.id?.notIn) {
+        return Promise.resolve([]);
+      }
+      return Promise.resolve([
+        {
+          id: orderItemId,
+          quantity: 1,
+          paidQuantity: 0,
+          upsizeQuantity: 0,
+          paidUpsizeQuantity: 0,
+          upsizeUnitPrice: 0,
+          isComplimentary: false,
+          isPaid: false,
+          menuItem: { id: 1, name: 'Café Expreso', price: 11 },
+          order: { stayId },
+        },
+      ]);
+    });
+
+    mockPrisma.stayMember.count.mockResolvedValue(0);
+
+    mockPrisma.payment.create.mockImplementation((args: any) => ({
+      id: 'pay-ext-1',
+      ...args.data,
+    }));
+
+    mockPrisma.payment.findUniqueOrThrow.mockResolvedValue({
+      id: 'pay-ext-1',
+      paymentNumber: 8,
+      amount: 11,
+      method: 'EFECTIVO',
+      peopleCount: 1,
+      stay: null,
+      stayMember: null,
+      details: [],
+    });
+
+    await paymentsService.processPayment(
+      {
+        stayId,
+        orderItemIds: [orderItemId],
+        amount: 11,
+        method: 'EFECTIVO' as any,
+      },
+      'cashier-user',
+    );
+
+    // Debe registrar el pago con peopleCount=1 y monto correcto de productos
+    expect(mockPrisma.payment.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          peopleCount: 1,
+          amount: 11,
+          stayId,
+        }),
+      }),
+    );
+
+    // No debe haber cobrado tiempo a la estadía
+    expect(mockPrisma.stay.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: stayId },
+        data: expect.objectContaining({
+          paymentStatus: 'PAGADO',
+          status: 'FINALIZADA',
+          timeCost: 0,
+        }),
+      }),
+    );
   });
 });

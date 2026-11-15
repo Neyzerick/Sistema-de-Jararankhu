@@ -12,10 +12,10 @@ export class CreateStayDto {
   peopleCount: number;
 
   @IsInt()
-  @Min(1)
+  @Min(0, { message: 'Las horas solicitadas no pueden ser menores a 0' })
   @Max(12, { message: 'Las horas solicitadas no pueden exceder 12' })
   @IsOptional()
-  requestedHours?: number; // Opcional (por defecto 1, cronómetro abierto)
+  requestedHours?: number; // Opcional (0 para ventas externas sin tiempo, 1 por defecto para sala)
 
   @IsArray()
   @ArrayMaxSize(100, { message: 'No se pueden registrar más de 100 integrantes' })

@@ -96,6 +96,7 @@ export class OrdersService {
         requestedHours: stay.requestedHours,
         startTime: stay.startTime,
         status: stay.status,
+        notes: stay.notes,
         attendedBy: stay.user,
         orders: stay.orders,
         // Para compatibilidad: expone el batch activo como 'order'

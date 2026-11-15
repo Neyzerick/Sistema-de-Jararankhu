@@ -17,6 +17,7 @@ import { CashService } from './cash.service.js';
 import { OpenShiftDto } from './dto/open-shift.dto.js';
 import { CloseShiftDto } from './dto/close-shift.dto.js';
 import { CreateMovementDto } from './dto/create-movement.dto.js';
+import { UpdateMovementDto } from './dto/update-movement.dto.js';
 import { UpdateInitialCashDto } from './dto/update-initial-cash.dto.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
@@ -108,6 +109,17 @@ export class CashController {
     @CurrentUser('sub') currentUserId: string,
   ) {
     return this.cashService.createMovement(id, dto, currentUserId);
+  }
+
+  @Patch(':id/movements/:movementId')
+  @Roles('ADMINISTRADOR', 'CAJERO')
+  updateMovement(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('movementId', ParseUUIDPipe) movementId: string,
+    @Body() dto: UpdateMovementDto,
+    @CurrentUser('sub') currentUserId: string,
+  ) {
+    return this.cashService.updateMovement(id, movementId, dto, currentUserId);
   }
 
   @Get(':id/movements')

@@ -1,8 +1,16 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, Banknote, QrCode, X } from 'lucide-react';
 import { getErrorMessage } from '@/lib/errors';
+
+export interface EditableCashMovement {
+  id: string;
+  type: 'INGRESO' | 'EGRESO';
+  method?: 'EFECTIVO' | 'QR';
+  amount: number;
+  reason: string;
+}
 
 interface MovementModalProps {
   shiftId: string;
@@ -12,6 +20,7 @@ interface MovementModalProps {
   onClose: () => void;
   onSuccess: () => void;
   apiFetch: <T = unknown>(endpoint: string, options?: RequestInit) => Promise<T>;
+  movementToEdit?: EditableCashMovement | null;
 }
 
 export function MovementModal({
@@ -22,6 +31,7 @@ export function MovementModal({
   onClose,
   onSuccess,
   apiFetch,
+  movementToEdit = null,
 }: MovementModalProps) {
   const [type, setType] = useState<'EGRESO' | 'INGRESO'>('EGRESO');
   const [method, setMethod] = useState<'EFECTIVO' | 'QR'>('EFECTIVO');
@@ -29,6 +39,23 @@ export function MovementModal({
   const [reason, setReason] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const isEditing = Boolean(movementToEdit);
+  const originalAmountInSelectedMedium =
+    isEditing && movementToEdit?.type === 'EGRESO' && (movementToEdit.method || 'EFECTIVO') === method
+      ? Number(movementToEdit.amount)
+      : 0;
+  const availableForSelectedMethod =
+    (method === 'QR' ? availableQr : availableCash) + originalAmountInSelectedMedium;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setType(movementToEdit?.type ?? 'EGRESO');
+    setMethod(movementToEdit?.method ?? 'EFECTIVO');
+    setAmount(movementToEdit ? Number(movementToEdit.amount).toFixed(2) : '');
+    setReason(movementToEdit?.reason ?? '');
+    setError(null);
+  }, [isOpen, movementToEdit]);
 
   if (!isOpen) return null;
 
@@ -42,7 +69,7 @@ export function MovementModal({
       return;
     }
 
-    if (!reason.trim()) {
+    if (!isEditing && !reason.trim()) {
       setError('El concepto o motivo del movimiento es obligatorio');
       return;
     }
@@ -52,27 +79,30 @@ export function MovementModal({
       return;
     }
 
-    const available = method === 'QR' ? availableQr : availableCash;
-    if (type === 'EGRESO' && parsedAmount > available) {
-      setError(`El egreso supera el saldo disponible en ${method === 'QR' ? 'QR' : 'efectivo'}: Bs ${available.toFixed(2)}`);
+    if (type === 'EGRESO' && parsedAmount > availableForSelectedMethod) {
+      setError(`El egreso supera el saldo disponible en ${method === 'QR' ? 'QR' : 'efectivo'}: Bs ${availableForSelectedMethod.toFixed(2)}`);
       return;
     }
 
     try {
       setIsSubmitting(true);
-      await apiFetch(`/cash/${shiftId}/movements`, {
-        method: 'POST',
-        body: JSON.stringify({
-          type,
-          method,
-          amount: parsedAmount,
-          reason: reason.trim(),
-        }),
-      });
+      await apiFetch(
+        isEditing
+          ? `/cash/${shiftId}/movements/${movementToEdit!.id}`
+          : `/cash/${shiftId}/movements`,
+        {
+          method: isEditing ? 'PATCH' : 'POST',
+          body: JSON.stringify({
+            method,
+            amount: parsedAmount,
+            ...(!isEditing ? { type, reason: reason.trim() } : {}),
+          }),
+        },
+      );
       onSuccess();
       onClose();
     } catch (err) {
-      setError(getErrorMessage(err, 'Error al registrar el movimiento'));
+      setError(getErrorMessage(err, isEditing ? 'Error al corregir el movimiento' : 'Error al registrar el movimiento'));
     } finally {
       setIsSubmitting(false);
     }
@@ -87,17 +117,19 @@ export function MovementModal({
               {type === 'EGRESO' ? (
                 <>
                   <ArrowUpRight className="h-5 w-5 text-[#fda4af]" />
-                  Registrar Gasto / Egreso
+                  {isEditing ? 'Corregir Gasto / Egreso' : 'Registrar Gasto / Egreso'}
                 </>
               ) : (
                 <>
                   <ArrowDownRight className="h-5 w-5 text-[#6ee7b7]" />
-                  Registrar Ingreso Extra
+                  {isEditing ? 'Corregir Ingreso Extra' : 'Registrar Ingreso Extra'}
                 </>
               )}
             </h3>
             <p className="text-xs text-slate-400">
-              Registro de ingresos y egresos durante el turno
+              {isEditing
+                ? 'Corrige monto o medio mientras el turno siga abierto.'
+                : 'Registro de ingresos y egresos durante el turno'}
             </p>
           </div>
           <button
@@ -117,7 +149,7 @@ export function MovementModal({
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           {/* Selector de Tipo */}
-          <div>
+          {!isEditing ? <div>
             <label className="mb-1.5 block text-xs font-bold text-slate-300">
               Tipo de Movimiento
             </label>
@@ -145,7 +177,12 @@ export function MovementModal({
                 (+) Ingreso Extra
               </button>
             </div>
-          </div>
+          </div> : (
+            <div className="rounded-xl border border-white/10 bg-[#0b1220] px-3 py-2.5 text-xs text-slate-300">
+              Tipo: <strong className={type === 'EGRESO' ? 'text-[#fda4af]' : 'text-[#6ee7b7]'}>{type}</strong>
+              <span className="ml-2 text-slate-500">El tipo no se modifica en una corrección.</span>
+            </div>
+          )}
 
           {/* Selector de Medio (EFEC / QR) */}
           <div>
@@ -204,11 +241,11 @@ export function MovementModal({
 
           <div className="rounded-xl border border-[#38bdf8]/20 bg-[#0387C0]/8 px-3 py-2 text-[11px] text-slate-300">
             Saldo disponible en {method === 'QR' ? 'QR' : 'efectivo'}:{' '}
-            <strong className="text-[#7dd3fc]">Bs {(method === 'QR' ? availableQr : availableCash).toFixed(2)}</strong>
+            <strong className="text-[#7dd3fc]">Bs {availableForSelectedMethod.toFixed(2)}</strong>
           </div>
 
           {/* Motivo / Concepto */}
-          <div>
+          {!isEditing ? <div>
             <label className="mb-1 block text-xs font-bold text-slate-300">
               Concepto / Motivo *
             </label>
@@ -220,7 +257,12 @@ export function MovementModal({
               placeholder="Ej. Compra de azúcar, insumos de limpieza, cambio..."
               className="w-full rounded-xl border border-white/10 bg-[#0b1220] px-3 py-2 text-xs text-white outline-none placeholder:text-slate-500 focus:border-[#7c5cff] focus:ring-2 focus:ring-[#7c5cff]/25"
             />
-          </div>
+          </div> : (
+            <div className="rounded-xl border border-white/10 bg-[#0b1220] px-3 py-2.5 text-xs text-slate-300">
+              <span className="block text-[10px] font-black uppercase tracking-wider text-slate-500">Concepto sin modificar</span>
+              <span className="mt-1 block font-bold text-white">{reason}</span>
+            </div>
+          )}
 
           <div className="flex gap-2 pt-2">
             <button
@@ -235,7 +277,7 @@ export function MovementModal({
               disabled={isSubmitting}
               className="w-1/2 rounded-xl bg-gradient-to-r from-[#C659A2] to-[#7c5cff] py-2.5 text-xs font-black text-white transition hover:brightness-110 disabled:opacity-50"
             >
-              {isSubmitting ? 'Guardando...' : 'Registrar'}
+              {isSubmitting ? 'Guardando...' : isEditing ? 'Guardar corrección' : 'Registrar'}
             </button>
           </div>
         </form>

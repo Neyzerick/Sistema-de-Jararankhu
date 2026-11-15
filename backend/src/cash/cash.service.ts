@@ -8,6 +8,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { OpenShiftDto } from './dto/open-shift.dto.js';
 import { CloseShiftDto } from './dto/close-shift.dto.js';
 import { CreateMovementDto } from './dto/create-movement.dto.js';
+import { UpdateMovementDto } from './dto/update-movement.dto.js';
 
 @Injectable()
 export class CashService {
@@ -147,6 +148,8 @@ export class CashService {
                 totalMinutes: true,
                 timeCost: true,
                 paidAmount: true,
+                notes: true,
+                requestedHours: true,
               },
             },
             details: {
@@ -472,6 +475,92 @@ export class CashService {
     return {
       ...movement,
       amount: Number(movement.amount),
+    };
+  }
+
+  async updateMovement(shiftId: string, movementId: string, dto: UpdateMovementDto, userId: string) {
+    this.assertCurrencyAmount(dto.amount, 'El monto del movimiento');
+
+    // Se excluye el movimiento que se corrige para validar el saldo contra el
+    // resto del turno. Así cambiar, por ejemplo, un egreso de efectivo a QR no
+    // puede dejar negativo ninguno de los dos libros.
+    const updatedMovement = await this.prisma.$transaction(async (tx) => {
+      const shift = await tx.cashShift.findUnique({
+        where: { id: shiftId },
+        include: {
+          payments: { where: { status: 'COMPLETADO' } },
+          movements: true,
+        },
+      });
+
+      if (!shift) throw new NotFoundException('Turno de caja no encontrado');
+      if (shift.status !== 'ABIERTO') {
+        throw new BadRequestException('Solo se pueden corregir movimientos en un turno de caja abierto');
+      }
+
+      const movement = shift.movements.find((item) => item.id === movementId);
+      if (!movement) {
+        throw new NotFoundException('El movimiento indicado no pertenece a este turno');
+      }
+      if (Number(movement.amount) === dto.amount && movement.method === dto.method) {
+        throw new BadRequestException('El movimiento ya tiene ese monto y medio de pago');
+      }
+
+      const balances = this.calculateBalances(
+        Number(shift.initialCash),
+        shift.payments,
+        shift.movements.filter((item) => item.id !== movementId),
+      );
+      if (movement.type === 'EGRESO') {
+        const available = dto.method === 'QR' ? balances.qrBalance : balances.expectedCash;
+        if (dto.amount > available) {
+          const medium = dto.method === 'QR' ? 'QR' : 'efectivo';
+          throw new BadRequestException(
+            `El egreso de Bs ${dto.amount.toFixed(2)} supera el saldo disponible en ${medium} (Bs ${available.toFixed(2)})`,
+          );
+        }
+      }
+
+      return {
+        previous: movement,
+        current: await tx.cashMovement.update({
+          where: { id: movementId },
+          data: {
+            amount: dto.amount,
+            method: dto.method,
+          },
+          include: {
+            user: {
+              select: { id: true, username: true, email: true },
+            },
+          },
+        }),
+      };
+    }, { isolationLevel: 'Serializable' });
+
+    await this.auditService.log({
+      action: 'CASH_MOVEMENT_CORRECTED',
+      entity: 'CashMovement',
+      entityId: movementId,
+      userId,
+      details: {
+        shiftId,
+        type: updatedMovement.previous.type,
+        reason: updatedMovement.previous.reason,
+        previous: {
+          amount: Number(updatedMovement.previous.amount),
+          method: updatedMovement.previous.method,
+        },
+        current: {
+          amount: Number(updatedMovement.current.amount),
+          method: updatedMovement.current.method,
+        },
+      },
+    });
+
+    return {
+      ...updatedMovement.current,
+      amount: Number(updatedMovement.current.amount),
     };
   }
 

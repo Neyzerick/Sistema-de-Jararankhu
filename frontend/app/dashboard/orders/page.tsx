@@ -24,6 +24,7 @@ import {
   Receipt,
   RefreshCw,
   Search,
+  ShoppingBag,
   Snowflake,
   Sprout,
   Trash2,
@@ -85,6 +86,7 @@ interface ActiveGroupData {
   requestedHours: number;
   startTime: string;
   status: string;
+  notes?: string | null;
   attendedBy: { id: string; username: string };
   order: OrderData | null;       // batch PENDIENTE actual (no enviado)
   orders: OrderData[];           // todos los batches
@@ -328,6 +330,13 @@ export default function OrdersPage() {
       return () => clearTimeout(t);
     }
   }, [readyAlert]);
+
+  // Auto-cambiar a tab "adicionales" cuando se selecciona una venta externa
+  useEffect(() => {
+    if (selectedGroup?.notes?.includes('VENTA_EXTERNA') || selectedGroup?.requestedHours === 0) {
+      setMenuTab('adicionales');
+    }
+  }, [selectedGroup?.id]);
 
   // ───────────────────────────────────────────────────────────────────────────
   // SELECCIÓN Y DESPLIEGUE DE GRUPO → ABRIR PEDIDO
@@ -673,6 +682,12 @@ export default function OrdersPage() {
     `flex-1 rounded-xl py-2 text-[11px] font-black transition ${active ? 'bg-[#086CA2] text-white shadow-sm' : 'bg-white/5 text-slate-400 hover:bg-white/10'
     }`;
 
+  // Venta externa: identificar el grupo seleccionado si es una venta sin sala
+  const selectedGroupIsExternalSale = Boolean(
+    selectedGroup?.notes?.includes('VENTA_EXTERNA') ||
+    selectedGroup?.requestedHours === 0
+  );
+
   return (
     <div className="flex h-full flex-col gap-1 overflow-hidden lg:flex-row lg:gap-0">
 
@@ -709,18 +724,20 @@ export default function OrdersPage() {
             </h3>
           </div>
 
-          {/* TABS: Cortesía / Adicionales */}
+          {/* TABS: Cortesía / Adicionales – se oculta Cortesía para ventas externas */}
           <div className="flex gap-1 mb-3 bg-white/5 p-1 rounded-2xl border border-white/8">
-            <button
-              type="button"
-              onClick={() => setMenuTab('cortesia')}
-              className={`flex-1 rounded-xl py-2 text-xs font-black transition flex items-center justify-center gap-1.5 ${menuTab === 'cortesia'
-                ? 'bg-gradient-to-r from-[#C659A2] to-[#a44190] text-white shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-                }`}
-            >
-              <Coffee className="h-3.5 w-3.5" /> Cortesía
-            </button>
+            {!selectedGroupIsExternalSale && (
+              <button
+                type="button"
+                onClick={() => setMenuTab('cortesia')}
+                className={`flex-1 rounded-xl py-2 text-xs font-black transition flex items-center justify-center gap-1.5 ${menuTab === 'cortesia'
+                  ? 'bg-gradient-to-r from-[#C659A2] to-[#a44190] text-white shadow-sm'
+                  : 'text-slate-400 hover:text-slate-200'
+                  }`}
+              >
+                <Coffee className="h-3.5 w-3.5" /> Cortesía
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setMenuTab('adicionales')}
@@ -729,16 +746,22 @@ export default function OrdersPage() {
                 : 'text-slate-400 hover:text-slate-200'
                 }`}
             >
-              <Receipt className="h-3.5 w-3.5" /> Adicionales
+              <Receipt className="h-3.5 w-3.5" /> Adicionales{selectedGroupIsExternalSale ? ' (Venta Externa)' : ''}
             </button>
           </div>
 
           {/* Banner de grupo activo */}
           {selectedGroup ? (
-            <div className="mb-3 flex items-center justify-between gap-2 rounded-xl bg-gradient-to-r from-[#086CA2]/25 to-[#C659A2]/25 border border-[#086CA2]/40 px-3 py-2 text-xs">
+            <div className={`mb-3 flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs border ${selectedGroupIsExternalSale
+              ? 'bg-gradient-to-r from-emerald-600/20 to-teal-600/20 border-emerald-500/40'
+              : 'bg-gradient-to-r from-[#086CA2]/25 to-[#C659A2]/25 border-[#086CA2]/40'
+              }`}>
               <div className="min-w-0">
                 <p className="font-black text-white truncate">
-                  Agregando a: <span className="text-[#5ec3f5]">{formatStrict24h(selectedGroup.startTime)}</span> ({selectedGroup.peopleCount} pers.)
+                  {selectedGroupIsExternalSale
+                    ? <>🛍️ Venta Externa · <span className="text-emerald-400">{formatStrict24h(selectedGroup.startTime)}</span> · <span className="text-slate-300">Solo productos</span></>
+                    : <>Agregando a: <span className="text-[#5ec3f5]">{formatStrict24h(selectedGroup.startTime)}</span> ({selectedGroup.peopleCount} pers.)</>
+                  }
                 </p>
                 {menuTab === 'cortesia' && (complimentaryLeft > 0 ? (
                   <p className="text-[11px] text-amber-300 font-bold mt-0.5">
@@ -1198,6 +1221,10 @@ export default function OrdersPage() {
               // ── Caso 1: GRUPO DESPLEGADO CON SU COMANDA / PEDIDO ──
               if (isExpanded) {
                 const isAwaitingFirstStart = group.status === 'PENDIENTE';
+                const isExternalSale = Boolean(
+                  group.notes?.includes('VENTA_EXTERNA') ||
+                  group.requestedHours === 0
+                );
                 // Todos los batches enviados (ya con sentAt) del grupo actual
                 const sentBatches = (selectedGroup?.orders || [])
                   .filter((o) => o.sentAt)
@@ -1233,13 +1260,29 @@ export default function OrdersPage() {
                     <div className="p-3.5 border-b border-slate-700/50 flex items-center justify-between gap-2 bg-white/5">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          {isAwaitingFirstStart ? <Receipt className="h-5 w-5 text-amber-300 shrink-0" /> : <Clock3 className="h-5 w-5 text-[#38bdf8] shrink-0" />}
+                          {isExternalSale
+                            ? <ShoppingBag className="h-5 w-5 text-emerald-400 shrink-0" />
+                            : isAwaitingFirstStart
+                              ? <Receipt className="h-5 w-5 text-amber-300 shrink-0" />
+                              : <Clock3 className="h-5 w-5 text-[#38bdf8] shrink-0" />
+                          }
                           <h3 className="text-2xl font-black text-white tracking-tight">
-                            {isAwaitingFirstStart ? 'Pedido previo' : formatStrict24h(group.startTime, group.clientName)}
+                            {isExternalSale
+                              ? formatStrict24h(group.startTime, group.clientName)
+                              : isAwaitingFirstStart
+                                ? 'Pedido previo'
+                                : formatStrict24h(group.startTime, group.clientName)
+                            }
                           </h3>
-                          <span className="text-xs text-slate-300 font-semibold inline-flex items-center gap-1 bg-white/10 px-2.5 py-0.5 rounded-full">
-                            <Users className="h-3 w-3" /> {group.peopleCount} pers.
-                          </span>
+                          {isExternalSale ? (
+                            <span className="text-[10px] font-black px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                              🛍️ Venta Externa
+                            </span>
+                          ) : (
+                            <span className="text-xs text-slate-300 font-semibold inline-flex items-center gap-1 bg-white/10 px-2.5 py-0.5 rounded-full">
+                              <Users className="h-3 w-3" /> {group.peopleCount} pers.
+                            </span>
+                          )}
                         </div>
                       </div>
 
@@ -1518,9 +1561,17 @@ export default function OrdersPage() {
                               type="button"
                               onClick={handleStartStay}
                               disabled={isStartingStay || isCancellingRegistration}
-                              className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 py-2.5 text-xs font-black text-slate-950 shadow-lg transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                              className={`flex-1 flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-black text-white shadow-lg transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 ${isExternalSale
+                                ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-[#34d399]'
+                                : 'bg-gradient-to-r from-[#086CA2] via-[#C659A2] to-[#F86A7B]'
+                              }`}
                             >
-                              <Play className="h-4 w-4" /> {isStartingStay ? 'Iniciando...' : orderStats.total > 0 ? `Iniciar y enviar a cocina (${orderStats.total})` : 'Iniciar estadía'}
+                              <Play className="h-4 w-4" /> {isStartingStay
+                                ? 'Confirmando...'
+                                : isExternalSale
+                                  ? orderStats.total > 0 ? `Confirmar Pedido y Enviar a Cocina (${orderStats.total})` : 'Confirmar y Enviar a Cocina'
+                                  : orderStats.total > 0 ? `Iniciar y enviar a cocina (${orderStats.total})` : 'Iniciar estadía'
+                              }
                             </button>
                           </> : <>
                             <button

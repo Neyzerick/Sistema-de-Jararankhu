@@ -15,7 +15,10 @@ describe('CashService - ingresos, egresos y arqueo', () => {
   const makeService = (shift = openShift()) => {
     const tx = {
       cashShift: { findUnique: vi.fn(async () => shift) },
-      cashMovement: { create: vi.fn(async ({ data }) => ({ id: 'movement-1', ...data, user: { id: 'user-1', username: 'admin', email: null } })) },
+      cashMovement: {
+        create: vi.fn(async ({ data }) => ({ id: 'movement-1', ...data, user: { id: 'user-1', username: 'admin', email: null } })),
+        update: vi.fn(async ({ data }) => ({ id: 'movement-1', ...data, user: { id: 'user-1', username: 'admin', email: null } })),
+      },
     };
     const prisma = {
       $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
@@ -30,7 +33,7 @@ describe('CashService - ingresos, egresos y arqueo', () => {
       },
     };
     const auditService = { log: vi.fn(async () => undefined) };
-    return { service: new CashService(prisma as never, auditService as never), prisma, tx };
+    return { service: new CashService(prisma as never, auditService as never), prisma, tx, auditService };
   };
 
   it('rechaza un egreso QR cuando no existe saldo QR', async () => {
@@ -100,5 +103,49 @@ describe('CashService - ingresos, egresos y arqueo', () => {
     }, 'user-1')).rejects.toBeInstanceOf(BadRequestException);
 
     expect(prisma.cashShift.update).not.toHaveBeenCalled();
+  });
+
+  it('corrige monto y medio de un movimiento dejando la operación trazable', async () => {
+    const movement = {
+      id: 'movement-1',
+      type: 'EGRESO',
+      method: 'EFECTIVO',
+      amount: 10,
+      reason: 'Compra de insumo',
+    };
+    const { service, tx, auditService } = makeService(openShift({
+      payments: [{ method: 'QR', amount: 30 }],
+      movements: [movement],
+    }));
+
+    await service.updateMovement('shift-1', 'movement-1', {
+      amount: 20,
+      method: 'QR' as never,
+    }, 'user-1');
+
+    expect(tx.cashMovement.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'movement-1' },
+      data: { amount: 20, method: 'QR' },
+    }));
+    expect(auditService.log).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'CASH_MOVEMENT_CORRECTED',
+      details: expect.objectContaining({
+        previous: { amount: 10, method: 'EFECTIVO' },
+        current: { amount: 20, method: 'QR' },
+      }),
+    }));
+  });
+
+  it('rechaza corregir un egreso a un medio sin saldo suficiente', async () => {
+    const { service, tx } = makeService(openShift({
+      movements: [{ id: 'movement-1', type: 'EGRESO', method: 'EFECTIVO', amount: 10, reason: 'Insumo' }],
+    }));
+
+    await expect(service.updateMovement('shift-1', 'movement-1', {
+      amount: 1,
+      method: 'QR' as never,
+    }, 'user-1')).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(tx.cashMovement.update).not.toHaveBeenCalled();
   });
 });

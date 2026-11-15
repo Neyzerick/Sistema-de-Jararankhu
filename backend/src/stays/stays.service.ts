@@ -194,8 +194,14 @@ export class StaysService {
   // ─── REGISTRAR GRUPO (AÚN SIN INICIAR EL TIEMPO) ──────────────────────────
 
   async registerStay(createStayDto: CreateStayDto, currentUserId: string) {
-    const requestedHours = createStayDto.requestedHours || 1;
-    const count = Math.max(1, createStayDto.peopleCount);
+    const isExternalSale = Boolean(
+      createStayDto.requestedHours === 0 || createStayDto.notes?.includes('VENTA_EXTERNA'),
+    );
+    // Para respetar la restricción CHECK de PostgreSQL (requested_hours > 0) sin migraciones,
+    // se guarda 1 hora técnica para ventas externas, las cuales quedan identificadas por [VENTA_EXTERNA]
+    // y con costo de tiempo 0.
+    const requestedHours = isExternalSale ? 1 : Math.max(1, createStayDto.requestedHours || 1);
+    const count = isExternalSale ? 1 : Math.max(1, createStayDto.peopleCount);
     const registeredAt = new Date();
     const hours = registeredAt.getHours().toString().padStart(2, '0');
     const minutes = registeredAt.getMinutes().toString().padStart(2, '0');
@@ -209,7 +215,9 @@ export class StaysService {
       const name =
         createStayDto.memberNames && createStayDto.memberNames[i]
           ? createStayDto.memberNames[i]
-          : `Persona ${i + 1}`;
+          : isExternalSale
+            ? 'Venta Externa'
+            : `Persona ${i + 1}`;
 
       membersData.push({
         name,
@@ -218,6 +226,7 @@ export class StaysService {
         startTime: registeredAt,
         status: 'ACTIVO' as const,
         paymentStatus: 'PENDIENTE' as const,
+        timeCost: isExternalSale ? 0 : null,
       });
     }
 
@@ -229,6 +238,7 @@ export class StaysService {
         userId: currentUserId,
         startTime: registeredAt,
         status: 'PENDIENTE',
+        timeCost: isExternalSale ? 0 : null,
         notes: createStayDto.notes,
         members: {
           create: membersData,
@@ -250,23 +260,26 @@ export class StaysService {
         peopleCount: stay.peopleCount,
         membersCount: membersData.length,
         status: 'PENDIENTE',
+        isExternalSale,
       },
     });
 
     const members = stay.members.map((m) => ({
       ...m,
-      timeCost: null,
+      timeCost: isExternalSale ? 0 : null,
       paidAmount: 0,
       elapsedMinutes: 0,
     }));
 
     const activeScheme = await this.pricingService.getActivePricingScheme();
-    const pricing = this.pricingService.calculateStayPricing(requestedHours * 60, count, activeScheme, requestedHours);
+    const pricing = isExternalSale
+      ? { totalCost: 0, minutesCharged: 0, effectiveMinutes: 0, rateApplied: 0, breakdown: [] }
+      : this.pricingService.calculateStayPricing(requestedHours * 60, count, activeScheme, requestedHours);
 
     return {
       ...stay,
       requestedHours,
-      timeCost: null,
+      timeCost: isExternalSale ? 0 : null,
       paidAmount: 0,
       elapsedMinutes: 0,
       estimatedCost: pricing.totalCost,
@@ -284,14 +297,25 @@ export class StaysService {
         throw new BadRequestException('La estadía ya fue iniciada o no puede iniciarse');
       }
 
+      const isExternalSale = Boolean(
+        current.notes?.includes('VENTA_EXTERNA') || current.requestedHours === 0,
+      );
+
       await tx.stayMember.updateMany({
         where: { stayId, status: 'ACTIVO' },
-        data: { startTime: startedAt },
+        data: {
+          startTime: startedAt,
+          ...(isExternalSale ? { timeCost: 0 } : {}),
+        },
       });
 
       const stay = await tx.stay.update({
         where: { id: stayId },
-        data: { status: 'ACTIVA', startTime: startedAt },
+        data: {
+          status: 'ACTIVA',
+          startTime: startedAt,
+          ...(isExternalSale ? { timeCost: 0 } : {}),
+        },
         include: { user: STAY_USER_SELECT, members: true },
       });
 
