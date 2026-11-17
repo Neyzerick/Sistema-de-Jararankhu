@@ -111,6 +111,13 @@ coverage/
 # ==================================================
 # 7. Carpetas y archivos de IDEs, Editores y Asistentes
 # ==================================================
+# Estado local de asistentes. Las guías del proyecto (`AGENTS.md`, `docs/`) y
+# las futuras skills portables en `.agents/skills/` sí se versionan.
+.codex/cache/
+.codex/session/
+.agents/cache/
+.agents/tmp/
+
 .idea/
 *.sublime-workspace
 *.sublime-project

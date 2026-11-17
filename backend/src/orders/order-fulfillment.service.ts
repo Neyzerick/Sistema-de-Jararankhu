@@ -45,29 +45,6 @@ export class OrderFulfillmentService {
     return orders.filter((order) => order.items.length > 0);
   }
 
-  async markItemsBatchReady(orderId: string, itemIds: string[], userId: string) {
-    const order = await this.prisma.order.findUnique({ where: { id: orderId } });
-    if (!order) throw new NotFoundException('Pedido no encontrado');
-    if (itemIds.length === 0) throw new BadRequestException('Debes seleccionar al menos un ítem para confirmar');
-
-    const items = await this.prisma.orderItem.findMany({ where: { id: { in: itemIds }, orderId } });
-    if (items.length !== itemIds.length) throw new BadRequestException('Uno o más ítems no pertenecen a este pedido');
-
-    await this.prisma.$transaction(items.map((item) => this.prisma.orderItem.update({
-      where: { id: item.id },
-      data: {
-        status: 'LISTO',
-        preparedRegularQuantity: item.quantity - item.upsizeQuantity,
-        preparedUpsizeQuantity: item.upsizeQuantity,
-      },
-    })));
-    await this.syncOrderStatus(orderId);
-    await this.auditService.log({
-      action: 'ORDER_ITEMS_BATCH_READY', entity: 'Order', entityId: orderId, userId,
-      details: { itemIds, count: itemIds.length },
-    });
-    return this.getOrder(orderId);
-  }
 
   async updateItemFulfillment(orderId: string, itemId: string, dto: UpdateItemFulfillmentDto, userId: string) {
     const item = await this.prisma.orderItem.findUnique({ where: { id: itemId } });

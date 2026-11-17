@@ -8,7 +8,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { PricingService } from './pricing.service.js';
 import { CreateMenuItemDto, UpdateMenuItemDto } from './dto/catalog.dto.js';
 import { CreatePricingSchemeDto } from './dto/pricing.dto.js';
-import { MenuCategory, MenuSubcategory, Prisma } from '@prisma/client';
+import { MenuCategory, Prisma } from '@prisma/client';
 
 @Injectable()
 export class SettingsService {
@@ -84,12 +84,6 @@ export class SettingsService {
     }));
   }
 
-  async getCatalogCategories() {
-    return {
-      categories: Object.values(MenuCategory),
-      subcategories: Object.values(MenuSubcategory),
-    };
-  }
 
   async createMenuItem(dto: CreateMenuItemDto, userId: string) {
     const price = dto.isComplimentary ? null : dto.price ?? null;

@@ -3,6 +3,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { PricingService } from '../src/settings/pricing.service.js';
 import { E2E_ADMIN_PASSWORD, prepareAdminForE2E } from './helpers/e2e-admin.js';
 
 describe('Cash & Payments Module (e2e)', () => {
@@ -162,8 +163,8 @@ describe('Cash & Payments Module (e2e)', () => {
   });
 
   describe('Cobro de Estadías y Pagos', () => {
-    it('debe crear y finalizar una estadía para que quede pendiente de pago', async () => {
-      // Iniciar estadía
+    it('debe registrar e iniciar una estadía para cobrarla desde Caja', async () => {
+      // Registrar primero; el tiempo comienza al iniciar desde Pedidos.
       const stayRes = await request(app.getHttpServer())
         .post('/stays')
         .set('Authorization', `Bearer ${adminToken}`)
@@ -176,15 +177,17 @@ describe('Cash & Payments Module (e2e)', () => {
       stayId = stayRes.body.id;
       expect(stayRes.body.paymentStatus).toBe('PENDIENTE');
 
-      // Finalizar estadía (close)
-      const checkoutRes = await request(app.getHttpServer())
-        .post(`/stays/${stayId}/close`)
+      expect(stayRes.body.status).toBe('PENDIENTE');
+      const startRes = await request(app.getHttpServer())
+        .post(`/stays/${stayId}/start`)
         .set('Authorization', `Bearer ${adminToken}`)
         .expect(201);
 
-      stayAmount = Number(checkoutRes.body.timeCost) > 0 ? Number(checkoutRes.body.timeCost) : 15.0;
-      expect(checkoutRes.body.status).toBe('FINALIZADA');
-      expect(checkoutRes.body.paymentStatus).toBe('PENDIENTE');
+      const pricing = app.get(PricingService);
+      const scheme = await pricing.getActivePricingScheme();
+      stayAmount = pricing.getPriceForMinutes(1, scheme) * 2;
+      expect(startRes.body.stay.status).toBe('ACTIVA');
+      expect(startRes.body.stay.paymentStatus).toBe('PENDIENTE');
     });
 
     it('debe listar la estadía en GET /payments/pending', async () => {
@@ -231,6 +234,11 @@ describe('Cash & Payments Module (e2e)', () => {
       expect(res.body.amountReceived).toBe(amountReceived);
       expect(res.body.change).toBe(20.0);
       expect(res.body.status).toBe('COMPLETADO');
+
+      // El cobro, no una ruta de cierre separada, finaliza el tiempo del grupo.
+      const paidStay = await app.get(PrismaService).stay.findUniqueOrThrow({ where: { id: stayId } });
+      expect(paidStay.status).toBe('FINALIZADA');
+      expect(paidStay.endTime).not.toBeNull();
     });
 
     it('debe rechazar cobrar nuevamente una estadía ya pagada', async () => {
@@ -327,7 +335,7 @@ describe('Cash & Payments Module (e2e)', () => {
     });
 
     it('debe permitir dividir una cuenta y registrar pagos parciales hasta completarla (HU-M04-06 y HU-M04-07)', async () => {
-      // 1. Crear estadía para 2 personas y cerrarla con costo de Bs. 40.00
+      // 1. Crear e iniciar estadía para 2 personas.
       const stayRes = await request(app.getHttpServer())
         .post('/stays')
         .set('Authorization', `Bearer ${adminToken}`)
@@ -339,9 +347,9 @@ describe('Cash & Payments Module (e2e)', () => {
 
       splitStayId = stayRes.body.id;
 
-      // Finalizar estadía
+      // Iniciar el tiempo; los pagos finalizan la estadía.
       await request(app.getHttpServer())
-        .post(`/stays/${splitStayId}/close`)
+        .post(`/stays/${splitStayId}/start`)
         .set('Authorization', `Bearer ${adminToken}`)
         .expect(201);
 

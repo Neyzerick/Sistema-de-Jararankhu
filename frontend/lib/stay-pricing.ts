@@ -30,7 +30,6 @@ export interface PricingSchemeModel {
   perks?: PricingPerkModel[];
 }
 
-export const FALLBACK_ALL_DAY_RATE = 30.0;
 
 /**
  * Valida estrictamente un conjunto de tramos para asegurar contigüidad, cobertura y coherencia.
@@ -146,9 +145,6 @@ export function getPricingForMinutes(
   return 30;
 }
 
-export function getPricingForSeconds(totalSeconds: number, scheme?: PricingSchemeModel | null): number {
-  return getPricingForMinutes(Math.floor(totalSeconds / 60), scheme);
-}
 
 /**
  * Retorna las cortesías ganadas según los minutos de permanencia y las reglas del tarifario activo.

@@ -6,13 +6,10 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcryptjs';
-import crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { AUTH_CONSTANTS } from './auth.constants.js';
 import { LoginDto } from './dto/login.dto.js';
-import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
-import { ResetPasswordDto } from './dto/reset-password.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { evaluatePasswordStrength } from './utils/password-strength.js';
 
@@ -222,87 +219,6 @@ export class AuthService {
       accessStatus: user.accessStatus,
       mustChangePassword: user.mustChangePassword ?? false,
       roles: user.userRoles.map((ur) => ur.role.name),
-    };
-  }
-
-  async forgotPassword(_dto: ForgotPasswordDto) {
-    return {
-      message:
-        'Para restablecer tu contraseña, solicita una clave temporal directamente al Administrador del sistema.',
-    };
-  }
-
-  async resetPassword(dto: ResetPasswordDto) {
-    const tokenHash = crypto
-      .createHash('sha256')
-      .update(dto.token)
-      .digest('hex');
-
-    const tokenRecord = await this.prisma.passwordResetToken.findFirst({
-      where: {
-        tokenHash,
-        usedAt: null,
-        expiresAt: { gt: new Date() },
-      },
-      include: { user: true },
-    });
-
-    if (!tokenRecord) {
-      throw new BadRequestException(
-        'El enlace de recuperación es inválido o ha expirado. Solicita una nueva clave temporal al Administrador.',
-      );
-    }
-
-    const user = tokenRecord.user;
-
-    const pwdEval = evaluatePasswordStrength(dto.password);
-    if (!pwdEval.isValid) {
-      throw new BadRequestException(
-        `La nueva contraseña es demasiado débil (Nivel: ${pwdEval.level}). ${pwdEval.feedback.join('. ')}. Debe ser al menos nivel intermedio.`,
-      );
-    }
-
-    const hashedPassword = await bcrypt.hash(
-      dto.password,
-      AUTH_CONSTANTS.BCRYPT_SALT_ROUNDS,
-    );
-
-    await this.prisma.$transaction(async (tx) => {
-      const updateResult = await tx.passwordResetToken.updateMany({
-        where: {
-          id: tokenRecord.id,
-          usedAt: null,
-          expiresAt: { gt: new Date() },
-        },
-        data: { usedAt: new Date() },
-      });
-
-      if (updateResult.count === 0) {
-        throw new BadRequestException(
-          'El enlace de recuperación ya fue utilizado o ha expirado.',
-        );
-      }
-
-      await tx.user.update({
-        where: { id: user.id },
-        data: {
-          passwordHash: hashedPassword,
-          accessStatus: 'ACTIVE',
-          mustChangePassword: false,
-        },
-      });
-    });
-
-    await this.auditService.log({
-      action: 'PASSWORD_RESET_COMPLETED',
-      entity: 'User',
-      entityId: user.id,
-      userId: user.id,
-      details: { username: user.username },
-    });
-
-    return {
-      message: 'Contraseña restablecida exitosamente. Ya puedes iniciar sesión.',
     };
   }
 

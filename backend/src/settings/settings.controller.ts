@@ -42,11 +42,6 @@ export class SettingsController {
     });
   }
 
-  @Get('catalog/categories')
-  @Roles('ADMINISTRADOR')
-  getCatalogCategories() {
-    return this.settingsService.getCatalogCategories();
-  }
 
   @Post('catalog')
   @Roles('ADMINISTRADOR')

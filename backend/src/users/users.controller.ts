@@ -7,10 +7,10 @@ import {
   Delete,
   Param,
   UseGuards,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { UsersService } from './users.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
-import { UpdateUserDto } from './dto/update-user.dto.js';
 import { AssignRolesDto } from './dto/assign-roles.dto.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
@@ -37,27 +37,13 @@ export class UsersController {
     return this.usersService.findAll();
   }
 
-  @Get('roles')
-  @Roles('ADMINISTRADOR')
-  findAllRoles() {
-    return this.usersService.findAllRoles();
-  }
 
   @Get(':id')
   @Roles('ADMINISTRADOR')
-  findOne(@Param('id') id: string) {
+  findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.usersService.findOne(id);
   }
 
-  @Patch(':id')
-  @Roles('ADMINISTRADOR')
-  update(
-    @Param('id') id: string,
-    @Body() updateUserDto: UpdateUserDto,
-    @CurrentUser('sub') currentUserId: string,
-  ) {
-    return this.usersService.update(id, updateUserDto, currentUserId);
-  }
 
   @Patch(':id/toggle-active')
   @Roles('ADMINISTRADOR')
@@ -88,14 +74,6 @@ export class UsersController {
     return this.usersService.resetAccessByAdmin(id, currentUserId);
   }
 
-  @Post(':id/reset-access')
-  @Roles('ADMINISTRADOR')
-  resetAccess(
-    @Param('id') id: string,
-    @CurrentUser('sub') currentUserId: string,
-  ) {
-    return this.usersService.resetAccessByAdmin(id, currentUserId);
-  }
 
   @Delete(':id')
   @Roles('ADMINISTRADOR')

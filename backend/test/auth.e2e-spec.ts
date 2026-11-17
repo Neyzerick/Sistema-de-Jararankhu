@@ -276,7 +276,7 @@ describe('Auth & Users Module (e2e)', () => {
 
     it('debe permitir al administrador iniciar el restablecimiento de acceso sin conocer la clave', async () => {
       const res = await request(app.getHttpServer())
-        .post(`/users/${createdUserId}/reset-access`)
+        .post(`/users/${createdUserId}/reset-password`)
         .set('Authorization', `Bearer ${adminToken}`)
         .expect(201);
 
@@ -284,19 +284,16 @@ describe('Auth & Users Module (e2e)', () => {
       expect(typeof res.body.temporaryPassword).toBe('string');
     });
 
-    it('recuperación de contraseña debe prevenir la enumeración de emails', async () => {
-      const resExisting = await request(app.getHttpServer())
+    it('las rutas públicas de recuperación retiradas deben responder 404', async () => {
+      await request(app.getHttpServer())
         .post('/auth/forgot-password')
         .send({ email: testEmail })
-        .expect(201);
+        .expect(404);
 
-      const resNonExisting = await request(app.getHttpServer())
-        .post('/auth/forgot-password')
-        .send({ email: 'no_existe_este_correo_123@gmail.com' })
-        .expect(201);
-
-      // La respuesta debe ser idéntica para ambos casos
-      expect(resExisting.body.message).toBe(resNonExisting.body.message);
+      await request(app.getHttpServer())
+        .post('/auth/reset-password')
+        .send({ token: 'token-retirado', password: 'ClaveNueva123!' })
+        .expect(404);
     });
 
     it('debe actualizar los roles del usuario', async () => {

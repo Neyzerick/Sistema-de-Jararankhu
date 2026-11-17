@@ -16,8 +16,6 @@ import {
 import { StaysService } from './stays.service.js';
 import { CreateStayDto } from './dto/create-stay.dto.js';
 import { RenameMemberDto } from './dto/rename-member.dto.js';
-import { ExtendTimeDto } from './dto/extend-time.dto.js';
-import { CancelStayDto } from './dto/cancel-stay.dto.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
@@ -83,24 +81,7 @@ export class StaysController {
     return this.staysService.cancelPendingStay(id, currentUserId);
   }
 
-  @Post(':id/close')
-  @Roles('ADMINISTRADOR', 'CAJERO', 'MESERO')
-  closeStay(
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser('sub') currentUserId: string,
-  ) {
-    return this.staysService.closeStay(id, currentUserId);
-  }
 
-  @Post(':id/members/:memberId/checkout')
-  @Roles('ADMINISTRADOR', 'CAJERO', 'MESERO')
-  checkoutMember(
-    @Param('id', ParseUUIDPipe) stayId: string,
-    @Param('memberId', ParseUUIDPipe) memberId: string,
-    @CurrentUser('sub') currentUserId: string,
-  ) {
-    return this.staysService.checkoutMember(stayId, memberId, currentUserId);
-  }
 
   @Patch(':id/members/:memberId')
   @Roles('ADMINISTRADOR', 'CAJERO', 'MESERO')
@@ -113,23 +94,5 @@ export class StaysController {
     return this.staysService.renameMember(stayId, memberId, dto.name, currentUserId);
   }
 
-  @Patch(':id/extend-time')
-  @Roles('ADMINISTRADOR', 'CAJERO', 'MESERO')
-  extendTime(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: ExtendTimeDto,
-    @CurrentUser('sub') currentUserId: string,
-  ) {
-    return this.staysService.extendTime(id, dto.additionalHours, currentUserId);
-  }
 
-  @Post(':id/cancel')
-  @Roles('ADMINISTRADOR', 'CAJERO')
-  cancelStay(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: CancelStayDto,
-    @CurrentUser('sub') currentUserId: string,
-  ) {
-    return this.staysService.cancelStay(id, dto.reason, currentUserId);
-  }
 }

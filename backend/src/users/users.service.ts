@@ -8,7 +8,6 @@ import bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
-import { UpdateUserDto } from './dto/update-user.dto.js';
 import { AssignRolesDto } from './dto/assign-roles.dto.js';
 import { generateTemporaryPassword } from '../auth/utils/temporary-password.js';
 import { AUTH_CONSTANTS } from '../auth/auth.constants.js';
@@ -132,57 +131,6 @@ export class UsersService {
     return this.mapUser(user);
   }
 
-  async update(id: string, updateUserDto: UpdateUserDto, currentUserId?: string) {
-    const user = await this.prisma.user.findUnique({ where: { id } });
-    if (!user) throw new NotFoundException('Usuario no encontrado');
-
-    const dataToUpdate: Prisma.UserUpdateInput = {};
-
-    if (updateUserDto.firstName) {
-      dataToUpdate.firstName = updateUserDto.firstName.trim();
-    }
-
-    if (updateUserDto.lastName) {
-      dataToUpdate.lastName = updateUserDto.lastName.trim();
-    }
-
-    if (updateUserDto.username) {
-      const newUsername = updateUserDto.username.trim().toLowerCase();
-      if (/\s/.test(newUsername)) {
-        throw new BadRequestException('El nombre de usuario no puede contener espacios');
-      }
-      if (newUsername !== user.username) {
-        const existing = await this.prisma.user.findUnique({ where: { username: newUsername } });
-        if (existing) throw new ConflictException('El nombre de usuario ya está en uso');
-        dataToUpdate.username = newUsername;
-      }
-    }
-
-    if (updateUserDto.email) {
-      const newEmail = updateUserDto.email.toLowerCase().trim();
-      if (newEmail !== user.email) {
-        const existing = await this.prisma.user.findUnique({ where: { email: newEmail } });
-        if (existing) throw new ConflictException('El correo electrónico ya está registrado');
-        dataToUpdate.email = newEmail;
-      }
-    }
-
-    const updated = await this.prisma.user.update({
-      where: { id },
-      data: dataToUpdate,
-      include: { userRoles: { include: { role: true } } },
-    });
-
-    await this.auditService.log({
-      action: 'USER_UPDATED',
-      entity: 'User',
-      entityId: updated.id,
-      userId: currentUserId,
-      details: { updatedFields: Object.keys(dataToUpdate) },
-    });
-
-    return this.mapUser(updated);
-  }
 
   async toggleActive(id: string, currentUserId?: string) {
     const user = await this.prisma.user.findUnique({
@@ -315,9 +263,6 @@ export class UsersService {
     return this.mapUser(updated!);
   }
 
-  async findAllRoles() {
-    return this.prisma.role.findMany({ orderBy: { name: 'asc' } });
-  }
 
   async remove(id: string, currentUserId?: string) {
     const user = await this.prisma.user.findUnique({

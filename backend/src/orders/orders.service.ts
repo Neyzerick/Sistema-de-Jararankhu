@@ -7,7 +7,6 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { AddOrderItemDto } from './dto/add-order-item.dto.js';
 import { UpdateOrderItemDto } from './dto/update-order-item.dto.js';
-import { UpdateOrderNotesDto } from './dto/update-order-notes.dto.js';
 import { PricingService } from '../settings/pricing.service.js';
 
 // Incluye relaciones completas para respuesta al frontend
@@ -405,26 +404,6 @@ export class OrdersService {
     return this.getOrderById(orderId);
   }
 
-  async updateNotes(orderId: string, dto: UpdateOrderNotesDto, currentUserId: string) {
-    const order = await this.prisma.order.findUnique({ where: { id: orderId } });
-    if (!order) throw new NotFoundException('Pedido no encontrado');
-
-    const updated = await this.prisma.order.update({
-      where: { id: orderId },
-      data: { notes: dto.notes },
-      include: ORDER_INCLUDE,
-    });
-
-    await this.auditService.log({
-      action: 'ORDER_NOTES_UPDATED',
-      entity: 'Order',
-      entityId: orderId,
-      userId: currentUserId,
-      details: { stayId: order.stayId, notes: dto.notes ?? null },
-    });
-
-    return updated;
-  }
 
   /**
    * Marca el envío como "enviado a cocina" (EN_PREPARACION).

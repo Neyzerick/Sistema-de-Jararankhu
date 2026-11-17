@@ -11,11 +11,6 @@ export const AUTH_CONSTANTS = {
   MIN_PASSWORD_LENGTH: 8,
 
   /**
-   * Validity duration for password recovery tokens (in hours).
-   */
-  PASSWORD_RESET_TOKEN_EXPIRATION_HOURS: 2,
-
-  /**
    * JWT algorithm explicitly configured.
    */
   JWT_ALGORITHM: 'HS256' as const,

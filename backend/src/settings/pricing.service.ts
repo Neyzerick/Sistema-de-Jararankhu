@@ -13,10 +13,6 @@ export interface TierInput {
   orderIndex?: number;
 }
 
-export interface PerkInput {
-  afterMinutes: number;
-  description: string;
-}
 
 export interface SchemeWithDetails {
   id: string;

@@ -14,8 +14,6 @@ import { OrdersService } from './orders.service.js';
 import { OrderFulfillmentService } from './order-fulfillment.service.js';
 import { AddOrderItemDto } from './dto/add-order-item.dto.js';
 import { UpdateOrderItemDto } from './dto/update-order-item.dto.js';
-import { UpdateOrderNotesDto } from './dto/update-order-notes.dto.js';
-import { BatchReadyItemsDto } from './dto/batch-ready-items.dto.js';
 import { UpdateItemFulfillmentDto } from './dto/update-item-fulfillment.dto.js';
 import { KitchenQueryDto } from './dto/kitchen-query.dto.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
@@ -76,23 +74,6 @@ export class OrdersController {
     return this.ordersService.getOrderById(orderId);
   }
 
-  // ─── ÍTEMS ────────────────────────────────────────────────────────────────
-
-  /**
-   * El Chef confirma que los ítems seleccionados están listos (multi-select).
-   * Body: { itemIds: string[] }
-   * NOTA CRÍTICA: Esta ruta DEBE registrarse ANTES de ':orderId/items/:itemId'
-   * para que ':itemId' no intercepte 'batch-ready'.
-   */
-  @Patch(':orderId/items/batch-ready')
-  @Roles('ADMINISTRADOR', 'COCINERO', 'MESERO', 'CAJERO')
-  markItemsBatchReady(
-    @Param('orderId', ParseUUIDPipe) orderId: string,
-    @Body() dto: BatchReadyItemsDto,
-    @CurrentUser('sub') userId: string,
-  ) {
-    return this.fulfillmentService.markItemsBatchReady(orderId, dto.itemIds, userId);
-  }
 
   @Post(':orderId/items')
   @Roles('ADMINISTRADOR', 'CAJERO', 'MESERO')
@@ -136,15 +117,6 @@ export class OrdersController {
     return this.ordersService.removeItem(orderId, itemId, userId);
   }
 
-  @Patch(':orderId/notes')
-  @Roles('ADMINISTRADOR', 'CAJERO', 'MESERO')
-  updateNotes(
-    @Param('orderId', ParseUUIDPipe) orderId: string,
-    @Body() dto: UpdateOrderNotesDto,
-    @CurrentUser('sub') userId: string,
-  ) {
-    return this.ordersService.updateNotes(orderId, dto, userId);
-  }
 
   @Post(':orderId/send-to-kitchen')
   @Roles('ADMINISTRADOR', 'CAJERO', 'MESERO')

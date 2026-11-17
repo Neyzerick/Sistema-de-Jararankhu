@@ -70,7 +70,6 @@ La fuente de verdad de la estructura es [`backend/prisma/schema.prisma`](backend
 | Dominio | Modelos Prisma | Tablas PostgreSQL | Propósito |
 |---|---|---|---|
 | Identidad | `User`, `Role`, `UserRole` | `usuarios`, `roles`, `usuario_roles` | Usuarios y asignación de múltiples roles. |
-| Recuperación | `ActivationToken`, `PasswordResetToken` | `tokens_activacion`, `tokens_recuperacion` | Tokens de activación/recuperación heredados. |
 | Estadías | `Stay`, `StayMember` | `estadias`, `estadia_miembros` | Grupo, integrantes, tiempo, costo y estado de cobro. |
 | Caja | `CashShift`, `CashMovement` | `turnos_caja`, `movimientos_caja` | Apertura/cierre por turno y entradas/salidas manuales. |
 | Cobros | `Payment`, `PaymentDetail` | `pagos`, `detalles_pago` | Pago principal y cada línea liquidada. |
@@ -123,9 +122,9 @@ El backend arranca en el puerto `3001`, usa prefijo global `/api`, CORS local y 
 
 | Dominio | Rutas principales | Permisos |
 |---|---|---|
-| Auth | `POST /auth/login`, `POST /auth/logout`, `GET /auth/profile`, activación, recuperación, cambio y evaluación de clave | Público excepto logout/profile/cambio. |
-| Usuarios | CRUD de `/users`, roles, activar/desactivar y restablecer clave | `ADMINISTRADOR`. |
-| Estadías | `/stays/active`, historial, crear, cerrar, checkout de miembro, renombrar, extender y cancelar | Admin/Cajero/Mesero; cancelar solo Admin/Cajero. |
+| Auth | `POST /auth/login`, `POST /auth/logout`, `GET /auth/profile`, renovación, cambio y evaluación de clave | Login/evaluación públicos; las demás operaciones requieren sesión. |
+| Usuarios | Crear/listar/consultar/eliminar usuarios, asignar roles, activar/desactivar y restablecer clave | `ADMINISTRADOR`. |
+| Estadías | `/stays/active`, historial, detalle, registrar, iniciar, renombrar integrantes y cancelar registros pendientes | Admin/Cajero/Mesero. La finalización se realiza al cobrar en Caja. |
 | Pedidos | menú, grupos activos, pedidos, ítems, envío a cocina, listo y entrega | Varía por acción; cocina para `COCINERO`. |
 | Pagos | crear cobro, pendientes e historial | Cobro/historial: Admin/Cajero. |
 | Caja | turno actual, abrir, cerrar, movimientos, historial | Admin/Cajero. |
@@ -147,13 +146,13 @@ Roles disponibles:
 | `MESERO` | Registrar/consultar estadías y tomar/gestionar pedidos. |
 | `COCINERO` | Consultar pedidos/menú y gestionar preparación. |
 
-La creación de usuarios devuelve una contraseña temporal y obliga a cambiarla en el primer acceso. La recuperación pública actual no manda correo: indica que se debe solicitar una nueva clave temporal al administrador.
+La creación de usuarios devuelve una contraseña temporal y obliga a cambiarla en el primer acceso. La recuperación de acceso se realiza exclusivamente mediante el administrador desde Usuarios, con auditoría y cambio obligatorio de la nueva clave temporal. No hay recuperación pública por correo ni por token.
 
 ### 4.3 Estadías y tarifación
 
 Una estadía guarda el nombre del grupo, cantidad de personas, horas solicitadas, creador y estado. Al crearla, el sistema genera un `StayMember` por persona.
 
-Cada integrante puede salir y liquidarse de forma independiente. El grupo puede cerrarse completamente, extender las horas solicitadas —hasta un máximo de 12— o cancelarse.
+Cada integrante puede liquidarse de forma independiente desde Caja: el cobro registra su salida. La liquidación de todos los integrantes finaliza el grupo. El registro comienza como `PENDIENTE` y se inicia desde Pedidos; solo los registros pendientes pueden cancelarse desde la interfaz. Se retiraron las rutas antiguas de cierre, checkout separado, extensión y cancelación de estadías activas.
 
 El tarifario vigente es escalonado por persona:
 
@@ -234,8 +233,6 @@ El frontend usa App Router. Toda petición del cliente pasa por `frontend/app/ap
 |---|---|
 | `/` | Redirección a login o módulo inicial según sesión/rol. |
 | `/login` | Inicio de sesión. |
-| `/forgot-password` | Indica solicitar clave temporal al administrador. |
-| `/activate-account` | Flujo heredado de activación por token. |
 | `/change-password` | Cambio obligatorio o voluntario de clave. |
 | `/dashboard` | Inicio y accesos por rol. |
 | `/dashboard/users` | Gestión de usuarios para administrador. |
@@ -324,7 +321,7 @@ No se ejecutaron las pruebas E2E, porque operan contra la base de datos configur
 ### Documentación y consistencia
 
 1. El `README.md` histórico dice que pagos/caja son pendientes y menciona mesas. El código actual ya implementa pagos/caja y no tiene modelo de mesas; la documentación debe actualizarse.
-2. Existen rutas, modelos y pantallas de activación/reset por token, pero el alta vigente utiliza contraseña temporal y el recupero público deriva al administrador. Conviene decidir si se conservará o retirará el flujo por token.
+2. El flujo heredado de recuperación pública por token fue retirado. El login conserva la ayuda para solicitar una clave temporal al administrador; la eliminación de la tabla de tokens antiguos se incluye en una migración nueva.
 3. La pantalla `/dashboard/stays` es solo una redirección; el flujo está integrado dentro de Caja.
 
 ### Funcionalidades aún no implementadas

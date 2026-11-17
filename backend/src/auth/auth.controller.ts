@@ -2,8 +2,6 @@ import { Controller, Post, Get, Body, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service.js';
 import { LoginDto } from './dto/login.dto.js';
-import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
-import { ResetPasswordDto } from './dto/reset-password.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { EvaluatePasswordDto } from './dto/evaluate-password.dto.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
@@ -44,18 +42,6 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   async getProfile(@CurrentUser('sub') userId: string) {
     return this.authService.getProfile(userId);
-  }
-
-  @Post('forgot-password')
-  @Throttle({ default: { limit: 3, ttl: 300000 } }) // Máx 3 solicitudes de recuperación cada 5 minutos por IP
-  async forgotPassword(@Body() dto: ForgotPasswordDto) {
-    return this.authService.forgotPassword(dto);
-  }
-
-  @Post('reset-password')
-  @Throttle({ default: { limit: 5, ttl: 60000 } }) // Máx 5 intentos de reseteo por minuto por IP
-  async resetPassword(@Body() dto: ResetPasswordDto) {
-    return this.authService.resetPassword(dto);
   }
 
   @Post('change-password')
