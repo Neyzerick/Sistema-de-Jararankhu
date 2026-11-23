@@ -11,6 +11,11 @@ import { AuditService } from '../audit/audit.service.js';
 import { AddOrderItemDto } from './dto/add-order-item.dto.js';
 import { UpdateOrderItemDto } from './dto/update-order-item.dto.js';
 import { PricingService } from '../settings/pricing.service.js';
+import { selectYapa, yapaSlots } from './yapa.js';
+
+const ORDER_ITEM_INCLUDE = {
+  menuItem: true,
+} as const;
 
 // Incluye relaciones completas para respuesta al frontend
 const ORDER_INCLUDE = {
@@ -27,9 +32,7 @@ const ORDER_INCLUDE = {
   },
   user: { select: { id: true, username: true } },
   items: {
-    include: {
-      menuItem: true,
-    },
+    include: ORDER_ITEM_INCLUDE,
     orderBy: { createdAt: 'asc' as const },
   },
 } as const;
@@ -66,11 +69,16 @@ export class OrdersService {
       where: { status: { in: ['PENDIENTE', 'ACTIVA'] } },
       include: {
         user: { select: { id: true, username: true } },
+        members: {
+          where: { status: 'ACTIVO', paymentStatus: { not: 'PAGADO' } },
+          select: { id: true, startTime: true },
+          orderBy: { createdAt: 'asc' },
+        },
         orders: {
           include: {
             user: { select: { id: true, username: true } },
             items: {
-              include: { menuItem: true },
+              include: ORDER_ITEM_INCLUDE,
               orderBy: { createdAt: 'asc' },
             },
           },
@@ -83,7 +91,7 @@ export class OrdersService {
     return activeStays.map((stay) => {
       const allItems = stay.orders.flatMap((o) => o.items);
       const complimentaryCount = allItems
-        .filter((i) => i.isComplimentary)
+        .filter((i) => i.isComplimentary && !i.yapaMemberId)
         .reduce((s, i) => s + i.quantity, 0);
 
       // Batch PENDIENTE actual (no enviado)
@@ -104,6 +112,11 @@ export class OrdersService {
         orders: stay.orders,
         // Para compatibilidad: expone el batch activo como 'order'
         order: currentBatch,
+        yapaMembers: stay.status === 'ACTIVA' && !isExternalSale(stay) && stay.yapaThresholds.length > 0
+          ? stay.members.map(({ id, startTime }) => ({
+            id, slots: yapaSlots(stay.yapaThresholds, stay.startTime, startTime),
+          }))
+          : [],
         pendingComplimentary: !isExternalSale(stay) && complimentaryCount < stay.peopleCount,
       };
     });
@@ -184,7 +197,7 @@ export class OrdersService {
       throw new BadRequestException('Las ventas externas solo admiten productos de la sección Adicional');
     }
     const total = await tx.orderItem.aggregate({
-      where: { order: { stayId: estadia.id }, isComplimentary: true },
+      where: { order: { stayId: estadia.id }, isComplimentary: true, yapaMemberId: null },
       _sum: { quantity: true },
     });
     if ((total._sum.quantity ?? 0) + unidadesNuevas > estadia.peopleCount) {
@@ -207,6 +220,7 @@ export class OrdersService {
     if (order.status !== 'PENDIENTE' || order.sentAt) {
       throw new BadRequestException('Solo se pueden agregar ítems a un pedido sin enviar');
     }
+    if (dto.yapa) return this.addYapa(orderId, order.stayId, dto, currentUserId);
 
     // Verificar que el ítem del menú existe
     const menuItem = await this.prisma.menuItem.findUnique({
@@ -266,6 +280,7 @@ export class OrdersService {
           orderId,
           menuItemId: dto.menuItemId,
           isComplimentary,
+          yapaMemberId: null,
           unitPrice,
           destination: menuItem.destination,
           notes: dto.notes ?? null,
@@ -326,6 +341,49 @@ export class OrdersService {
     return this.getOrderById(orderId);
   }
 
+  private async addYapa(orderId: string, stayId: string, dto: AddOrderItemDto, userId: string) {
+    if ((dto.quantity ?? 1) !== 1 || dto.upsizeQuantity || dto.isComplimentary) {
+      throw new BadRequestException('Cada Yapita se pide como una unidad sin agrandar');
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "estadias" WHERE id = ${stayId} FOR UPDATE`;
+      const order = await tx.order.findUnique({ where: { id: orderId }, include: { stay: true } });
+      if (!order || order.status !== 'PENDIENTE' || order.sentAt ||
+        order.stay.status !== 'ACTIVA' || isExternalSale(order.stay)) {
+        throw new BadRequestException('La Yapita está disponible en pedidos sin enviar de estadías activas en sala');
+      }
+      const members = await tx.stayMember.findMany({
+        where: { stayId, status: 'ACTIVO', paymentStatus: { not: 'PAGADO' } },
+        select: { id: true, startTime: true },
+      });
+
+      await tx.$queryRaw`SELECT id FROM "items_menu" WHERE id = ${dto.menuItemId} FOR SHARE`;
+      const product = await tx.menuItem.findUnique({ where: { id: dto.menuItemId } });
+      if (!product?.isYapa || !product.isAvailable || product.isArchived) {
+        throw new BadRequestException('El producto no está disponible en Yapa');
+      }
+      const redeemed = await tx.orderItem.findMany({
+        where: { yapaMemberId: { in: members.map(({ id }) => id) } },
+        select: { yapaMemberId: true, yapaAfterMinutes: true },
+      });
+      const slot = selectYapa(order.stay.yapaThresholds, order.stay.startTime, members, redeemed, new Date());
+      if (!slot) throw new BadRequestException('Este grupo todavía no tiene una Yapita disponible');
+      const memberId = slot.memberId;
+
+      const item = await tx.orderItem.create({
+        data: {
+          orderId, menuItemId: product.id, destination: product.destination, isComplimentary: true,
+          yapaMemberId: memberId, yapaAfterMinutes: slot.afterMinutes, notes: dto.notes,
+        },
+      });
+      await this.auditService.log({
+        action: 'YAPA_RESERVADA', entity: 'OrderItem', entityId: item.id, userId,
+        details: { orderId, stayId, memberId, afterMinutes: slot.afterMinutes, menuItemId: product.id, unitPrice: 0 },
+      }, tx);
+    }, { timeout: 10000 });
+    return this.getOrderById(orderId);
+  }
+
   async updateItem(
     orderId: string,
     itemId: string,
@@ -362,6 +420,9 @@ export class OrdersService {
 
       const nextQuantity = dto.quantity ?? item.quantity;
       const nextUpsizeQuantity = dto.upsizeQuantity ?? item.upsizeQuantity;
+      if (item.yapaMemberId && (nextQuantity !== 1 || nextUpsizeQuantity !== 0)) {
+        throw new BadRequestException('Cada Yapita se pide como una unidad sin agrandar');
+      }
       if (nextUpsizeQuantity > nextQuantity) {
         throw new BadRequestException('Los agrandados no pueden superar la cantidad pedida');
       }
@@ -419,31 +480,39 @@ export class OrdersService {
   }
 
   async removeItem(orderId: string, itemId: string, currentUserId: string) {
-    const item = await this.prisma.orderItem.findUnique({
-      where: { id: itemId },
-      include: { order: { include: { stay: true } }, menuItem: true },
-    });
+    const order = await this.prisma.order.findUnique({ where: { id: orderId }, select: { stayId: true } });
+    if (!order) throw new NotFoundException('Ítem no encontrado en este pedido');
 
-    if (!item || item.orderId !== orderId) {
-      throw new NotFoundException('Ítem no encontrado en este pedido');
-    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "estadias" WHERE id = ${order.stayId} FOR UPDATE`;
+      const item = await tx.orderItem.findUnique({
+        where: { id: itemId },
+        include: { order: { include: { stay: true } }, menuItem: true },
+      });
 
-    if (!canManagePendingOrder(item.order.stay.status)) {
-      throw new BadRequestException('El grupo ya fue cerrado');
-    }
-    if (item.order.status !== 'PENDIENTE' || item.order.sentAt || item.status !== 'PENDIENTE') {
-      throw new BadRequestException('Solo se pueden eliminar ítems de un pedido sin enviar');
-    }
+      if (!item || item.orderId !== orderId) {
+        throw new NotFoundException('Ítem no encontrado en este pedido');
+      }
 
-    await this.prisma.orderItem.delete({ where: { id: itemId } });
+      if (!canManagePendingOrder(item.order.stay.status)) {
+        throw new BadRequestException('El grupo ya fue cerrado');
+      }
+      if (item.order.status !== 'PENDIENTE' || item.order.sentAt || item.status !== 'PENDIENTE') {
+        throw new BadRequestException('Solo se pueden eliminar ítems de un pedido sin enviar');
+      }
 
-    await this.auditService.log({
-      action: 'ORDER_ITEM_REMOVED',
-      entity: 'OrderItem',
-      entityId: itemId,
-      userId: currentUserId,
-      details: { orderId, menuItemName: item.menuItem.name },
-    });
+      await tx.orderItem.delete({ where: { id: itemId } });
+      await this.auditService.log({
+        action: item.yapaMemberId ? 'YAPA_LIBERADA' : 'ORDER_ITEM_REMOVED',
+        entity: 'OrderItem',
+        entityId: itemId,
+        userId: currentUserId,
+        details: {
+          orderId, menuItemName: item.menuItem.name,
+          ...(item.yapaMemberId && { memberId: item.yapaMemberId, afterMinutes: item.yapaAfterMinutes }),
+        },
+      }, tx);
+    }, { timeout: 10000 });
 
     return this.getOrderById(orderId);
   }

@@ -56,7 +56,12 @@ const getDetailPaymentSplit = (
 
 type ReportFormat = 'xlsx' | 'pdf';
 
-type ProductRow = { name: string; quantity: number; amount: number; kind: 'CORTESIA' | 'ADICIONAL' };
+type ProductRow = { name: string; quantity: number; amount: number; kind: 'CORTESIA' | 'ADICIONAL' | 'YAPA' };
+
+function productLabel(product?: ProductRow) {
+  if (!product) return '';
+  return product.kind === 'YAPA' ? `Yapa · ${product.name}` : product.name;
+}
 
 @Injectable()
 export class ShiftReportService {
@@ -143,9 +148,11 @@ export class ShiftReportService {
         include: { menuItem: { select: { name: true } } },
       });
       for (const item of requestedCourtesyItems) {
-        const current = courtesy.get(item.menuItem.name) || { name: item.menuItem.name, quantity: 0, amount: 0, kind: 'CORTESIA' as const };
+        const kind = item.yapaMemberId ? 'YAPA' : 'CORTESIA';
+        const key = `${kind}:${item.menuItem.name}`;
+        const current = courtesy.get(key) || { name: item.menuItem.name, quantity: 0, amount: 0, kind };
         current.quantity += item.quantity + item.upsizeQuantity;
-        courtesy.set(current.name, current);
+        courtesy.set(key, current);
       }
     }
 
@@ -315,7 +322,7 @@ export class ShiftReportService {
     }
     const courtesy = new Map<string, number>();
     if (stayIds.size) {
-      const items = await this.prisma.orderItem.findMany({ where: { isComplimentary: true, status: { not: 'CANCELADO' }, order: { stayId: { in: [...stayIds] } } }, include: { menuItem: { select: { name: true } } } });
+      const items = await this.prisma.orderItem.findMany({ where: { isComplimentary: true, yapaMemberId: null, status: { not: 'CANCELADO' }, order: { stayId: { in: [...stayIds] } } }, include: { menuItem: { select: { name: true } } } });
       for (const item of items) courtesy.set(item.menuItem.name, (courtesy.get(item.menuItem.name) || 0) + item.quantity + item.upsizeQuantity);
     }
     const rank = (items: Map<string, number>) => [...items.entries()].map(([name, quantity]) => ({ name, quantity })).sort((a, b) => b.quantity - a.quantity).slice(0, 5);
@@ -373,7 +380,7 @@ export class ShiftReportService {
       row.getCell(4).numFmt = '"Bs "#,##0.00';
     });
 
-    const courtesyProducts = report.products.filter((product) => product.kind === 'CORTESIA');
+    const courtesyProducts = report.products.filter((product) => product.kind !== 'ADICIONAL');
     const additionalProducts = report.products.filter((product) => product.kind === 'ADICIONAL');
     sheet.addRow([]);
     sheet.mergeCells(`A${sheet.rowCount + 1}:D${sheet.rowCount + 1}`);
@@ -382,7 +389,7 @@ export class ShiftReportService {
     sheet.lastRow!.alignment = { horizontal: 'center' };
     sheet.mergeCells(`A${sheet.rowCount + 1}:B${sheet.rowCount + 1}`);
     sheet.mergeCells(`C${sheet.rowCount + 1}:D${sheet.rowCount + 1}`);
-    sheet.addRow(['CORTESÍA', '', 'ADICIONAL', '']);
+    sheet.addRow(['CORTESÍA / YAPA', '', 'ADICIONAL', '']);
     sheet.lastRow!.font = { bold: true };
     sheet.lastRow!.alignment = { horizontal: 'center' };
     sheet.getCell(`A${sheet.rowCount}`).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFCDEBF4' } };
@@ -391,7 +398,7 @@ export class ShiftReportService {
     for (let index = 0; index < Math.max(courtesyProducts.length, additionalProducts.length); index += 1) {
       const courtesyProduct = courtesyProducts[index];
       const additionalProduct = additionalProducts[index];
-      sheet.addRow([courtesyProduct?.name || '', courtesyProduct?.quantity || '', additionalProduct?.name || '', additionalProduct?.quantity || '']);
+      sheet.addRow([productLabel(courtesyProduct), courtesyProduct?.quantity || '', additionalProduct?.name || '', additionalProduct?.quantity || '']);
     }
     const buffer = Buffer.from(await book.xlsx.writeBuffer());
     return { buffer, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', filename: `reporte-turno-${suffix}.xlsx` };
@@ -454,7 +461,7 @@ export class ShiftReportService {
         y += 22;
       }
 
-      const courtesyProducts = report.products.filter((product) => product.kind === 'CORTESIA');
+      const courtesyProducts = report.products.filter((product) => product.kind !== 'ADICIONAL');
       const additionalProducts = report.products.filter((product) => product.kind === 'ADICIONAL');
       let detailY = y + 16;
       doc.font('Helvetica-Bold').fontSize(11).fillColor('#0f172a').text('Detalle de productos', 45, detailY);
@@ -464,7 +471,7 @@ export class ShiftReportService {
         // mantienen los cuatro títulos en la columna correcta.
         doc.rect(45, headerY, 250, 22).fillAndStroke('#bfe3f0', '#8fc5d8');
         doc.rect(295, headerY, 255, 22).fillAndStroke('#cfe5b8', '#a9cb8e');
-        doc.font('Helvetica-Bold').fontSize(8).fillColor('#17324d').text('CORTESÍA', 45, headerY + 7, { width: 250, align: 'center' });
+        doc.font('Helvetica-Bold').fontSize(8).fillColor('#17324d').text('CORTESÍA / YAPA', 45, headerY + 7, { width: 250, align: 'center' });
         doc.text('ADICIONAL', 295, headerY + 7, { width: 255, align: 'center' });
         const columnY = headerY + 22;
         doc.rect(45, columnY, 170, 20).fillAndStroke('#eaf2f6', '#cbd5e1');
@@ -494,7 +501,7 @@ export class ShiftReportService {
         doc.moveTo(465, rowY).lineTo(465, rowY + 22).stroke('#e2e8f0');
         const courtesyProduct = courtesyProducts[index];
         const additionalProduct = additionalProducts[index];
-        doc.font('Helvetica').fontSize(8).fillColor('#0f172a').text(courtesyProduct?.name || '', 56, rowY + 7, { width: 150, ellipsis: true });
+        doc.font('Helvetica').fontSize(8).fillColor('#0f172a').text(productLabel(courtesyProduct), 56, rowY + 7, { width: 150, ellipsis: true });
         doc.font('Helvetica-Bold').text(courtesyProduct ? String(courtesyProduct.quantity) : '', 220, rowY + 7, { width: 65, align: 'right' });
         doc.font('Helvetica').text(additionalProduct?.name || '', 306, rowY + 7, { width: 150, ellipsis: true });
         doc.text(additionalProduct ? String(additionalProduct.quantity) : '', 470, rowY + 7, { width: 65, align: 'right' });

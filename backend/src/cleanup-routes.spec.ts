@@ -61,6 +61,24 @@ describe('Limpieza de rutas sin consumidores de la interfaz', () => {
   afterAll(async () => { await app.close(); });
   beforeEach(() => { vi.clearAllMocks(); });
 
+  it('recibe el archivo y los datos del catálogo en la misma solicitud de administrador', async () => {
+    const bytes = Buffer.from('imagen de prueba');
+    const product = { name: 'Café', category: 'BEBIDA_CALIENTE', isAdditional: true, price: 10 };
+    await request(app.getHttpServer()).post('/api/settings/catalog')
+      .set('x-test-role', 'ADMINISTRADOR')
+      .field('product', JSON.stringify(product))
+      .attach('image', bytes, { filename: 'foto.png', contentType: 'image/png' })
+      .expect(201);
+    expect(settings.createMenuItem).toHaveBeenCalledWith(product, id, expect.objectContaining({ buffer: bytes }));
+
+    await request(app.getHttpServer()).patch('/api/settings/catalog/1')
+      .set('x-test-role', 'MESERO')
+      .field('product', '{}')
+      .attach('image', bytes, 'foto.png')
+      .expect(403);
+    expect(settings.updateMenuItem).not.toHaveBeenCalled();
+  });
+
   const retired = [
     ['post', `/stays/${id}/close`, 404],
     ['post', `/stays/${id}/members/${memberId}/checkout`, 404],

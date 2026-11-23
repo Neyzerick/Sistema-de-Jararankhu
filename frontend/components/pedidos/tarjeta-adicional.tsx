@@ -8,9 +8,10 @@ interface Props {
   grupoSeleccionado: boolean;
   onAgregar?: () => void;
   vistaPrevia?: boolean;
+  yapa?: boolean;
 }
 
-export function TarjetaAdicional({ item, cantidad, agregando, grupoSeleccionado, onAgregar, vistaPrevia }: Props) {
+export function TarjetaAdicional({ item, cantidad, agregando, grupoSeleccionado, onAgregar, vistaPrevia, yapa }: Props) {
   return (
     <div
       className="flex flex-col rounded-2xl border border-white/10 bg-white/4 overflow-hidden hover:border-white/20 hover:bg-white/7 transition shadow-sm group"
@@ -37,7 +38,7 @@ export function TarjetaAdicional({ item, cantidad, agregando, grupoSeleccionado,
         )}
         {/* Badge de cantidad en el pedido */}
         {cantidad > 0 && (
-          <span className="absolute top-2 right-2 text-[11px] font-black px-2 py-0.5 rounded-full bg-menu-adicional text-slate-950 shadow-lg">
+          <span className={`absolute top-2 right-2 text-[11px] font-black px-2 py-0.5 rounded-full text-slate-950 shadow-lg ${yapa ? 'bg-menu-yapa' : 'bg-menu-adicional'}`}>
             ×{cantidad}
           </span>
         )}
@@ -58,14 +59,16 @@ export function TarjetaAdicional({ item, cantidad, agregando, grupoSeleccionado,
 
         {/* Precio + botón agregar */}
         {(onAgregar || vistaPrevia) && <div className="flex items-center justify-between gap-2 mt-auto pt-2 border-t border-white/5">
-          <span className="text-sm font-black text-menu-adicional">
-            Bs. {item.price == null ? '—' : Number(item.price).toFixed(2)}
+          <span className={`text-sm font-black ${yapa ? 'text-menu-yapa' : 'text-menu-adicional'}`}>
+            {yapa ? 'Bs. 0.00' : `Bs. ${item.price == null ? '—' : Number(item.price).toFixed(2)}`}
           </span>
           <button
             type="button"
             onClick={onAgregar}
             disabled={!onAgregar || agregando}
-            className="flex items-center gap-1 rounded-xl bg-gradient-to-r from-[#086CA2] to-[#0a5d9b] px-3 py-1.5 text-xs font-black text-white shadow transition hover:opacity-90 active:scale-95 disabled:cursor-not-allowed disabled:opacity-30"
+            className={`flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-black shadow transition hover:opacity-90 active:scale-95 disabled:cursor-not-allowed disabled:opacity-30 ${yapa
+              ? 'bg-menu-yapa text-slate-950' : 'bg-gradient-to-r from-[#086CA2] to-[#0a5d9b] text-white'}`}
+            aria-label={yapa ? `Agregar Yapita de ${item.name}` : undefined}
             title={vistaPrevia ? 'Vista previa' : !grupoSeleccionado ? 'Selecciona un grupo primero' : 'Agregar al pedido'}
           >
             {agregando ? (

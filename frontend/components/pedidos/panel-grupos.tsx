@@ -4,6 +4,8 @@ import { Bell, CheckCircle2, ChevronDown, Clock3, Coffee, Receipt, RefreshCw, Se
 import { getGroupLabel, isExternalSale } from '@/lib/hora-estadia';
 import { DetalleGrupo } from './detalle-grupo';
 import type { EstadoPedidos } from './use-pedidos';
+import { estadoYapa } from './estado-yapa';
+import { AvisosYapa } from './avisos-yapa';
 
 export function PanelGrupos({ pedidos }: { pedidos: EstadoPedidos }) {
   const {
@@ -211,6 +213,7 @@ export function PanelGrupos({ pedidos }: { pedidos: EstadoPedidos }) {
                           <CheckCircle2 className="h-3 w-3" /> Cortesías pedidas
                         </span>
                       ))}
+                      {!externalSale && <AvisosYapa {...estadoYapa(group, pedidos.yapaNow)} />}
                     </div>
 
                     <button

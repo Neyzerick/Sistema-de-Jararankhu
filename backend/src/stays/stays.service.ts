@@ -315,6 +315,7 @@ export class StaysService {
         data: {
           status: 'ACTIVA',
           startTime: startedAt,
+          yapaThresholds: externalSale ? [] : await this.pricingService.getYapaThresholds(tx),
           clientName: externalSale && current.clientName ? current.clientName : formatStayStartTime(startedAt),
           ...(externalSale ? { timeCost: 0 } : {}),
         },

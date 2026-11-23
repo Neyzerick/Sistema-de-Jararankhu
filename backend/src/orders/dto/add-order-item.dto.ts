@@ -1,4 +1,4 @@
-import { IsOptional, IsInt, Min, Max, IsString, MaxLength } from 'class-validator';
+import { IsOptional, IsInt, Min, Max, IsString, MaxLength, IsBoolean } from 'class-validator';
 
 export class AddOrderItemDto {
   @IsInt()
@@ -23,4 +23,8 @@ export class AddOrderItemDto {
 
   @IsOptional()
   isComplimentary?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  yapa?: boolean;
 }

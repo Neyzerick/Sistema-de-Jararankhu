@@ -61,6 +61,12 @@ un borrador por sección mientras se edita y confirma la lista completa en
 sobrescribir otro cambio. La vista previa del mesero usa la cuadrícula y las
 tarjetas de Pedidos. Muestra los productos disponibles según el orden del
 borrador y permite simular el panel de celular o de computadora.
+Al guardar un producto con una foto, el proxy reenvía la solicitud multipart a
+Configuración. El backend valida y convierte la foto a WebP y guarda los datos del
+producto y la imagen en una sola transacción. Cada producto conserva una sola foto
+subida en la tabla `fotos_items_menu`. Una URL pública con un identificador nuevo
+por versión permite mostrarla en el catálogo y en los menús. Las rutas de las
+imágenes anteriores siguen siendo compatibles.
 La pestaña Categorías usa `/api/settings/categories` para gestionar el ciclo de vida
 de las categorías del menú. Archivar con traslado actualiza la categoría y sus
 productos en una transacción. El catálogo y Pedidos consultan el nombre vigente
@@ -79,6 +85,10 @@ datos y comunican las acciones a la página. El comprobante recibe el pago
 seleccionado con los campos definidos en `tipos-cobro.ts` y muestra el detalle
 histórico. El registro de grupos pertenece a `components/stays/` y el cálculo
 de tarifas compartido con Configuración está en `lib/stay-pricing.ts`.
+Pedidos calcula la Yapa sobre los umbrales guardados al iniciar la estadía.
+El canje queda en el ítem con su integrante y umbral, y se valida dentro del
+bloqueo por estadía. Cocina conserva el destino del producto. Caja y Reportes
+distinguen la Yapa como beneficio de Bs 0.
 Cada pantalla debe conservar los permisos recibidos del backend; ocultar un botón
 en frontend no reemplaza un guard o validación en NestJS.
 

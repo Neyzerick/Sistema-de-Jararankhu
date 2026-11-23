@@ -1,10 +1,11 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   MENU_SECTIONS, menuSections,
   type CategoriaMenu, type Destination, type MenuProduct,
 } from '@/lib/catalogo';
 import { getErrorMessage } from '@/lib/errors';
 import { DestinoProducto, TiposProducto } from './opciones-producto';
+import { ImagenProducto } from './imagen-producto';
 
 export interface CatalogProduct extends MenuProduct {
   price: number | null;
@@ -46,16 +47,31 @@ type ProductChange = Partial<Omit<Draft, 'price'> & { price: number | null }>;
 
 const inputClass = 'w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white';
 
-export type GuardarProducto = (changes: ProductChange) => Promise<void>;
+export type GuardarProducto = (changes: ProductChange, image?: File) => Promise<void>;
 
 export function useEditorProducto(product: CatalogProduct | undefined, onSave: GuardarProducto) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [photo, setPhoto] = useState<{ file: File; preview: string } | null>(null);
   const base = draftFor(product);
   const fields = draft ?? base;
   const keys = Object.keys(base) as (keyof Draft)[];
   const changed = keys.filter((key) => !product || fields[key] !== base[key]);
+
+  useEffect(() => {
+    if (photo) return () => URL.revokeObjectURL(photo.preview);
+  }, [photo]);
+
+  function selectImage(file: File) {
+    setPhoto({ file, preview: URL.createObjectURL(file) });
+    setError('');
+  }
+
+  function removeImage() {
+    setPhoto(null);
+    update('imageUrl', '');
+  }
 
   function update<Key extends keyof Draft>(key: Key, value: Draft[Key]) {
     setDraft((previous) => ({ ...previous ?? base, [key]: value }));
@@ -64,12 +80,13 @@ export function useEditorProducto(product: CatalogProduct | undefined, onSave: G
 
   function reset() {
     setDraft(null);
+    setPhoto(null);
     setError('');
   }
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (busy || !changed.length) return;
+    if (busy || (!changed.length && !photo)) return;
     if (!fields.category) {
       setError('Selecciona una categoría.');
       return;
@@ -89,8 +106,9 @@ export function useEditorProducto(product: CatalogProduct | undefined, onSave: G
     setBusy(true);
     setError('');
     try {
-      await onSave(Object.fromEntries(changed.map((key) => [key, payload[key]])));
+      await onSave(Object.fromEntries(changed.map((key) => [key, payload[key]])), photo?.file);
       setDraft(null);
+      setPhoto(null);
     } catch (error) {
       setError(getErrorMessage(error, 'No se pudo guardar el producto'));
     } finally {
@@ -98,7 +116,7 @@ export function useEditorProducto(product: CatalogProduct | undefined, onSave: G
     }
   }
 
-  return { fields, busy, changed: changed.length > 0, error, update, reset, save };
+  return { fields, busy, changed: changed.length > 0 || !!photo, error, update, reset, save, photo, selectImage, removeImage };
 }
 
 export function NuevoProducto({ categories, onSave, onClose }: {
@@ -133,7 +151,7 @@ export function EditorProducto({ product, categories, editor, onClose, id, showU
   id?: string;
   showUsage?: boolean;
 }) {
-  const { fields, update, save, busy, changed, error } = editor;
+  const { fields, update, save, busy, changed, error, photo, selectImage, removeImage } = editor;
   const priceAndAvailability = (
     <fieldset disabled={busy} className="flex min-w-0 flex-wrap items-end gap-x-4 gap-y-2">
       <label className="min-w-0 space-y-1 text-xs font-semibold text-slate-400">
@@ -178,9 +196,6 @@ export function EditorProducto({ product, categories, editor, onClose, id, showU
             <label>Nombre
               <input className={inputClass} value={fields.name} onChange={(event) => update('name', event.target.value)} />
             </label>
-            <label>URL de imagen
-              <input className={inputClass} value={fields.imageUrl} onChange={(event) => update('imageUrl', event.target.value)} />
-            </label>
             <label>Categoría
               <select required className={inputClass} value={fields.category} onChange={(event) => update('category', event.target.value)}>
                 <option value="" disabled>Selecciona una categoría</option>
@@ -191,6 +206,8 @@ export function EditorProducto({ product, categories, editor, onClose, id, showU
               <textarea className={inputClass} rows={2} value={fields.description}
                 onChange={(event) => update('description', event.target.value)} />
             </label>
+            <ImagenProducto image={photo?.preview ?? fields.imageUrl} pendingFile={photo?.file.name}
+              disabled={busy} onSelect={selectImage} onRemove={removeImage} />
           </fieldset>
         </details>
       </div>

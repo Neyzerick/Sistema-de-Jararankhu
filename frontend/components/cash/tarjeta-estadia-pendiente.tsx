@@ -1,5 +1,5 @@
 import { Banknote, CheckCircle2, Clock3, UserRound, Users, CheckSquare, Check, Pause, Trash2, Tv } from 'lucide-react';
-import { getPricingForMinutes, getComplimentaryPerks, type PricingSchemeModel } from '@/lib/stay-pricing';
+import { getPricingForMinutes, type PricingSchemeModel } from '@/lib/stay-pricing';
 import { getGroupLabel } from '@/lib/hora-estadia';
 import type { PendingStay } from './payment-modal';
 
@@ -184,7 +184,6 @@ export function TarjetaEstadiaPendiente({
                     ? member.totalMinutes
                     : Math.max(1, Math.ceil((currentTime - new Date(member.startTime).getTime()) / 60000));
                 const memberPrice = getPricingForMinutes(memberMinutes, activePricingScheme);
-                const memberPerks = getComplimentaryPerks(memberMinutes, activePricingScheme);
 
                 return (
                   <div
@@ -258,13 +257,13 @@ export function TarjetaEstadiaPendiente({
                             </span>
                           )}
 
-                          {!isPaid && memberPerks.map((p, idx) => (
+                          {member.yapaPending?.filter(({ availableAt }) => Date.parse(availableAt) <= currentTime).map(({ ordinal }) => (
                             <span
-                              key={idx}
+                              key={ordinal}
                               className="rounded-full border border-[#FDD263]/30 bg-[#FDD263]/15 px-1.5 py-0.5 text-[9px] font-bold text-[#fcd34d] font-sans"
-                              title={p}
+                              title="Yapita pendiente de entregar"
                             >
-                              {p.includes('24') ? '1ra Yapa' : '2da Yapa'}
+                              {ordinal === 1 ? '1ra' : ordinal === 2 ? '2da' : `${ordinal}.ª`} Yapa
                             </span>
                           ))}
                         </div>

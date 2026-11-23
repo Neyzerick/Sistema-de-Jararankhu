@@ -1,4 +1,4 @@
-import type { Destination, MenuProduct } from '@/lib/catalogo';
+import type { Destination, MenuProduct, MenuSection } from '@/lib/catalogo';
 
 export type MenuItemData = MenuProduct;
 
@@ -17,8 +17,14 @@ export interface OrderItemData {
   deliveredUpsizeQuantity: number;
   notes?: string;
   isComplimentary: boolean;
+  yapaMemberId?: string | null;
+  yapaAfterMinutes?: number | null;
   status: string;
   menuItem: Omit<MenuItemData, 'menuCategory'>;
+}
+
+export function seccionDelItem(item: Pick<OrderItemData, 'yapaMemberId' | 'isComplimentary'>): MenuSection {
+  return item.yapaMemberId ? 'YAPA' : item.isComplimentary ? 'CORTESIA' : 'ADICIONAL';
 }
 
 export interface OrderData {
@@ -44,6 +50,7 @@ export interface ActiveGroupData {
   order: OrderData | null;       // batch PENDIENTE actual (no enviado)
   orders: OrderData[];           // todos los batches
   pendingComplimentary: boolean;
+  yapaMembers?: { id: string; slots: { afterMinutes: number; availableAt: string }[] }[];
 }
 
 export interface EdicionProducto {

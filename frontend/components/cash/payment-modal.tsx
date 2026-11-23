@@ -90,6 +90,7 @@ export interface StayMemberPendingItem {
   status: 'ACTIVO' | 'FINALIZADO' | 'EXONERADO';
   paymentStatus: 'PENDIENTE' | 'PAGADO' | 'EXONERADO';
   elapsedMinutes?: number;
+  yapaPending?: { ordinal: number; availableAt: string }[];
 }
 
 export interface PendingStay {

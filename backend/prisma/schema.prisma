@@ -156,6 +156,7 @@ model Stay {
   paidAmount     Decimal           @default(0.00) @map("paid_amount") @db.Decimal(10, 2)
   tvFee          Decimal?          @map("tv_fee") @db.Decimal(10, 2)
   tvFeePaid      Boolean           @default(false) @map("tv_fee_paid")
+  yapaThresholds Int[]             @default([]) @map("yapa_thresholds")
   notes          String?
   createdAt      DateTime          @default(now()) @map("created_at")
   updatedAt      DateTime          @updatedAt @map("updated_at")
@@ -189,6 +190,7 @@ model StayMember {
   stay           Stay            @relation(fields: [stayId], references: [id], onDelete: Restrict)
   payments       Payment[]
   paymentDetails PaymentDetail[]
+  yapaItems      OrderItem[]       @relation("YapaMember")
 
   @@index([stayId])
   @@index([stayId, paymentStatus])
@@ -375,10 +377,20 @@ model MenuItem {
 
   menuCategory MenuCategory @relation(fields: [category], references: [id], onDelete: Restrict)
   orderItems   OrderItem[]
+  photo        MenuItemPhoto?
 
   @@index([category, isAvailable])
   @@index([isArchived])
   @@map("items_menu")
+}
+
+model MenuItemPhoto {
+  id         String   @id @db.Uuid
+  menuItemId Int      @unique @map("menu_item_id")
+  content    Bytes
+  menuItem   MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+
+  @@map("fotos_items_menu")
 }
 
 model Order {
@@ -417,6 +429,8 @@ model OrderItem {
   deliveredUpsizeQuantity  Int    @default(0) @map("delivered_upsize_quantity")
   notes           String?
   isComplimentary Boolean         @default(false) @map("is_complimentary")
+  yapaMemberId    String?         @map("yapa_member_id")
+  yapaAfterMinutes Int?           @map("yapa_after_minutes")
   status          OrderItemStatus @default(PENDIENTE)
   isPaid          Boolean         @default(false) @map("is_paid")
   paidQuantity    Int             @default(0) @map("paid_quantity")
@@ -430,7 +444,9 @@ model OrderItem {
   paymentId      String?         @map("payment_id")
   payment        Payment?        @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   paymentDetails PaymentDetail[]
+  yapaMember     StayMember?      @relation("YapaMember", fields: [yapaMemberId], references: [id], onDelete: Restrict)
 
+  @@unique([yapaMemberId, yapaAfterMinutes])
   @@index([orderId, status])
   @@index([menuItemId])
   @@index([paymentId])

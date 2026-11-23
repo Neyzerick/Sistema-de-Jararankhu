@@ -39,6 +39,7 @@ type PedidoMenu = {
   groupSelected: boolean;
   complimentaryLeft: number;
   addItem: (item: MenuItemData, complimentary: boolean) => void;
+  addYapa?: (item: MenuItemData) => void;
 };
 
 export type PantallaMenu = 'movil' | 'escritorio';
@@ -66,7 +67,7 @@ export function CuadriculaMenu({ section, items, order, preview }: {
               {products.map((item) => {
                 const props = {
                   item,
-                  cantidad: section === 'YAPA' ? 0 : order?.quantities.get(item.id) ?? 0,
+                  cantidad: order?.quantities.get(item.id) ?? 0,
                   agregando: order?.addingItemId === item.id,
                   grupoSeleccionado: order?.groupSelected ?? false,
                 };
@@ -74,8 +75,10 @@ export function CuadriculaMenu({ section, items, order, preview }: {
                   <TarjetaCortesia key={item.id} {...props} cortesiasDisponibles={order?.complimentaryLeft ?? 0}
                     onAgregar={order && (() => order.addItem(item, true))} />
                 ) : (
-                  <TarjetaAdicional key={item.id} {...props} vistaPrevia={Boolean(preview) && section === 'ADICIONAL'}
-                    onAgregar={order && section === 'ADICIONAL' ? () => order.addItem(item, false) : undefined} />
+                  <TarjetaAdicional key={item.id} {...props} yapa={section === 'YAPA'}
+                    vistaPrevia={Boolean(preview)}
+                    onAgregar={section === 'ADICIONAL' && order ? () => order.addItem(item, false)
+                      : order?.addYapa && (() => order.addYapa?.(item))} />
                 );
               })}
             </div>

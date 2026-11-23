@@ -9,6 +9,7 @@ import {
   Query,
   ParseIntPipe,
   UseGuards,
+  UploadedFile,
 } from '@nestjs/common';
 import { SettingsService } from './settings.service.js';
 import { CreateMenuItemDto, ReorderCatalogDto, UpdateMenuItemDto } from './dto/catalog.dto.js';
@@ -17,6 +18,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
+import { CatalogPhotoUpload, type CatalogImageFile } from './catalog-product-photo.js';
 
 @Controller('settings')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -44,11 +46,13 @@ export class SettingsController {
 
   @Post('catalog')
   @Roles('ADMINISTRADOR')
+  @CatalogPhotoUpload()
   createMenuItem(
     @Body() dto: CreateMenuItemDto,
     @CurrentUser('sub') userId: string,
+    @UploadedFile() file?: CatalogImageFile,
   ) {
-    return this.settingsService.createMenuItem(dto, userId);
+    return this.settingsService.createMenuItem(dto, userId, file);
   }
 
   @Patch('catalog/order')
@@ -62,12 +66,14 @@ export class SettingsController {
 
   @Patch('catalog/:id')
   @Roles('ADMINISTRADOR')
+  @CatalogPhotoUpload()
   updateMenuItem(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateMenuItemDto,
     @CurrentUser('sub') userId: string,
+    @UploadedFile() file?: CatalogImageFile,
   ) {
-    return this.settingsService.updateMenuItem(id, dto, userId);
+    return this.settingsService.updateMenuItem(id, dto, userId, file);
   }
 
   @Patch('catalog/:id/archive')

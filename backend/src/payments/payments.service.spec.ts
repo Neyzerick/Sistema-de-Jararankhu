@@ -495,6 +495,26 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
     }));
   });
 
+  it('Caja conserva avisos de Yapita solo para integrantes activos y tramos sin entregar', async () => {
+    const startTime = new Date(Date.now() - 400 * 60_000);
+    const member = { id: 'activo', name: 'Ana', startTime, status: 'ACTIVO', paymentStatus: 'PENDIENTE' };
+    mockPrisma.stay.findMany.mockResolvedValue([{
+      id: 'stay-yapa', status: 'ACTIVA', startTime, requestedHours: 1, peopleCount: 2,
+      paymentStatus: 'PENDIENTE', yapaThresholds: [156, 306],
+      members: [member, { ...member, id: 'salio', status: 'FINALIZADO' }],
+      orders: [{ items: [{
+        yapaMemberId: member.id, yapaAfterMinutes: 156, status: 'ENTREGADO',
+        isComplimentary: true, quantity: 1, upsizeQuantity: 0, paidUpsizeQuantity: 0,
+      }] }],
+    }]);
+    const [stay] = await paymentsService.getPendingStays();
+    expect(stay.members[0].yapaPending).toEqual([{
+      ordinal: 2, availableAt: new Date(startTime.getTime() + 306 * 60_000),
+    }]);
+    expect(stay.members[1].yapaPending).toEqual([]);
+    expect(stay.additionalOrders).toEqual([]);
+  });
+
   it('getPendingStays debe excluir estadías con paymentStatus PAGADO o donde todos los integrantes están saldados y no hay saldo pendiente', async () => {
     mockPrisma.stay.findMany.mockResolvedValue([
       {

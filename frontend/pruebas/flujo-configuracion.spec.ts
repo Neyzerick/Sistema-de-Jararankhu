@@ -282,6 +282,74 @@ async function navigateDashboard(page: Page, name: string) {
   await page.getByRole('link', { name, exact: true }).click();
 }
 
+test('previsualiza, guarda y quita la imagen de un producto', async ({ page }, testInfo) => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/1ioAAAAASUVORK5CYII=';
+  const bytes = Buffer.from(png, 'base64');
+  const item = { ...product(1, 'Café'), imageUrl: '/foto-anterior.png' };
+  const imageUrl = '/api/public/menu/images/b1da4192-454c-4a59-bb10-71e3702af309';
+  const saves: unknown[] = [];
+  await openCatalog(page, [item]);
+  await page.route(`**${imageUrl}`, (route) => route.fulfill({ contentType: 'image/png', body: bytes }));
+  await page.route('**/foto-anterior.png', (route) => route.fulfill({ contentType: 'image/png', body: bytes }));
+  await page.route('**/api/settings/catalog/1', async (route) => {
+    const request = route.request();
+    const contentType = request.headers()['content-type'];
+    if (contentType.startsWith('multipart/form-data')) {
+      const form = await new Response(new Uint8Array(request.postDataBuffer()!), {
+        headers: { 'content-type': contentType },
+      }).formData();
+      const file = form.get('image') as File;
+      saves.push({ changes: JSON.parse(String(form.get('product'))), name: file.name, size: file.size });
+      return route.fulfill({ json: { ...item, imageUrl } });
+    }
+    saves.push(request.postDataJSON());
+    return route.fulfill({ json: { ...item, imageUrl: null } });
+  });
+
+  const mobile = testInfo.project.name === 'movil';
+  const row = page.getByRole(mobile ? 'article' : 'row', { name: 'Café', exact: true });
+  const editor = page.getByRole('form', { name: 'Editar Café' });
+  async function edit() {
+    await row.getByRole('button', { name: 'Editar producto' }).click();
+    await editor.getByText('Detalles del producto').click();
+  }
+
+  await edit();
+  const input = editor.getByLabel('Imagen del producto', { exact: true });
+  const preview = editor.getByRole('img', { name: 'Vista previa de la imagen del producto' });
+  await expect(preview).toHaveAttribute('src', '/foto-anterior.png');
+  await input.setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: bytes });
+  await expect(preview).toHaveAttribute('src', /^blob:/);
+  await editor.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(row.locator('img')).toHaveAttribute('src', '/foto-anterior.png');
+  expect(saves).toHaveLength(0);
+
+  await edit();
+  if (mobile) {
+    await input.setInputFiles({ name: 'cafe.png', mimeType: 'image/png', buffer: bytes });
+  } else {
+    const dataTransfer = await page.evaluateHandle((base64) => {
+      const files = new DataTransfer();
+      const data = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+      files.items.add(new File([data], 'cafe.png', { type: 'image/png' }));
+      return files;
+    }, png);
+    await editor.getByText(/Arrastra una imagen/).dispatchEvent('drop', { dataTransfer });
+    await dataTransfer.dispose();
+  }
+  await expect(preview).toHaveAttribute('src', /^blob:/);
+  await editor.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(row.locator('img')).toHaveAttribute('src', imageUrl);
+  expect(saves).toEqual([{ changes: {}, name: 'cafe.png', size: bytes.length }]);
+
+  await edit();
+  await editor.getByRole('button', { name: 'Quitar imagen' }).click();
+  await editor.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(row.locator('img')).toHaveCount(0);
+  expect(saves[1]).toEqual({ imageUrl: '' });
+});
+
 test('cambia la disponibilidad al instante, cierra al guardar y descarta borradores al navegar', async ({ page }, testInfo) => {
   if (testInfo.project.name === 'movil') {
     await page.setViewportSize({ width: 320, height: 800 });
@@ -470,8 +538,7 @@ test('cambia la disponibilidad al instante, cierra al guardar y descarta borrado
   await price.fill('22');
   await yapa.click();
   await kitchen.click();
-  await power.click();
-  await expect(power).toHaveAttribute('aria-pressed', 'true');
+  await expect(power).toBeDisabled();
   await page.getByRole('button', { name: 'Orden del menú' }).click();
   await page.getByRole('button', { name: 'Productos', exact: true }).click();
   await edit.click();

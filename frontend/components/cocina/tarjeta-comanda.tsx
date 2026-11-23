@@ -4,6 +4,8 @@ import type { ComandaCocina } from './tipos-cocina';
 import { ProductosComanda } from './productos-comanda';
 import { formatElapsed, getElapsedColor } from './tiempo-cocina';
 import type { PreparacionCocina } from './use-preparacion';
+import { seccionDelItem } from '@/components/pedidos/tipos-pedido';
+import { menuSections } from '@/lib/catalogo';
 
 interface Props {
   order: ComandaCocina;
@@ -13,8 +15,6 @@ interface Props {
 
 export function TarjetaComanda({ order, currentTime, preparacion }: Props) {
   const { confirmando, isOrderFullySelected, toggleSelectAll, getSelectedUnitCount, handleConfirmSelected } = preparacion;
-  const cortesias = order.items.filter((i) => i.isComplimentary);
-  const adicionales = order.items.filter((i) => !i.isComplimentary);
   const isConfirming = confirmando.has(order.id);
   const elapsedColor = getElapsedColor(order.sentAt, currentTime);
   const preparedUnitCount = order.items.reduce(
@@ -93,8 +93,10 @@ export function TarjetaComanda({ order, currentTime, preparacion }: Props) {
 
       {/* ─ Ítems ─ */}
       <div className="divide-y divide-white/5 px-3.5 py-2">
-        <ProductosComanda items={cortesias} cortesia isConfirming={isConfirming} preparacion={preparacion} />
-        <ProductosComanda items={adicionales} isConfirming={isConfirming} preparacion={preparacion} />
+        {menuSections.map((section) => (
+          <ProductosComanda key={section} section={section} items={order.items.filter((item) => seccionDelItem(item) === section)}
+            isConfirming={isConfirming} preparacion={preparacion} />
+        ))}
       </div>
 
       {!isBatchAllReady && (

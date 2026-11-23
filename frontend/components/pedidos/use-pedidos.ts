@@ -8,7 +8,7 @@ import { getItemFulfillment } from './avance-pedido';
 
 function contarCortesias(pedidos: OrderData[]) {
   return pedidos.flatMap(pedido => pedido.items)
-    .reduce((total, item) => total + (item.isComplimentary ? item.quantity : 0), 0);
+    .reduce((total, item) => total + (item.isComplimentary && !item.yapaMemberId ? item.quantity : 0), 0);
 }
 
 function incluirPedido(pedidos: OrderData[], actualizado: OrderData) {
@@ -20,6 +20,7 @@ export function usePedidos() {
   // Estado global
   const [groups, setGroups] = useState<ActiveGroupData[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItemData[]>([]);
+  const [yapaNow, setYapaNow] = useState(Date.now);
   const [isLoading, setIsLoading] = useState(true);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -96,6 +97,7 @@ export function usePedidos() {
       // borrador antiguo cuando su respuesta llega después.
       if (versionAtStart !== dataVersionRef.current || loadId !== latestLoad.current) return;
       setGroups(groupsData);
+      setYapaNow(Date.now());
       setMenuItems(menuData);
 
       // Detectar nuevos pedidos LISTO para notificar al mesero
@@ -175,7 +177,7 @@ export function usePedidos() {
   // AGREGAR ÍTEM AL PEDIDO
   // ───────────────────────────────────────────────────────────────────────────
 
-  const handleAddItem = async (menuItem: MenuItemData, isComplimentary = false) => {
+  const handleAddItem = async (menuItem: MenuItemData, isComplimentary = false, yapa = false) => {
     if (!selectedGroup) {
       setFeedback({
         type: 'error',
@@ -208,6 +210,7 @@ export function usePedidos() {
           menuItemId: menuItem.id,
           quantity: 1,
           isComplimentary,
+          ...(yapa && { yapa }),
         }),
       });
       actualizarPedido(updated);
@@ -222,6 +225,7 @@ export function usePedidos() {
       }
     } catch (err) {
       setFeedback({ type: 'error', message: getErrorMessage(err, 'Error al agregar ítem') });
+      if (yapa) void loadData(true);
     } finally {
       setAddingItemId(null);
     }
@@ -362,6 +366,7 @@ export function usePedidos() {
 
   return {
     groups,
+    yapaNow,
     menuItems,
     isLoading,
     feedback,

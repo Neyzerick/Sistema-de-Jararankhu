@@ -1,5 +1,7 @@
 import { Pencil, Trash2 } from 'lucide-react';
 import type { OrderItemData } from './tipos-pedido';
+import { seccionDelItem } from './tipos-pedido';
+import { SECCION_MENU } from '@/components/etiqueta-seccion-menu';
 
 export function TarjetaProductoPedido({
   item,
@@ -11,6 +13,7 @@ export function TarjetaProductoPedido({
   onRemove: () => void;
 }) {
   const canEdit = item.status === 'PENDIENTE';
+  const section = seccionDelItem(item);
 
   return (
     <div className="flex justify-center items-center gap-1.5 p-3 rounded-2xl bg-white/4 border border-white/8 mb-2">
@@ -24,7 +27,8 @@ export function TarjetaProductoPedido({
 
         {(item.isComplimentary || item.destination === 'ENTREGA_DIRECTA') && (
           <p className="mt-0.5 text-[11px] text-slate-400">
-            {item.isComplimentary && <span className="text-menu-cortesia">Cortesía</span>}
+            {section === 'YAPA' && <span className="text-menu-yapa">Yapa</span>}
+            {section === 'CORTESIA' && <span className="text-menu-cortesia">Cortesía</span>}
             {item.destination === 'ENTREGA_DIRECTA' && (
               <>{item.isComplimentary && ' · '}Entrega directa</>
             )}
@@ -40,7 +44,7 @@ export function TarjetaProductoPedido({
 
       {canEdit && (
         <div className="flex items-center gap-1 shrink-0">
-          <span className={`shrink-0 rounded-xl px-2.5 py-1 text-center leading-none ${item.isComplimentary ? 'bg-menu-cortesia/15 text-menu-cortesia' : 'bg-menu-adicional/15 text-menu-adicional'}`}>
+          <span className={`shrink-0 rounded-xl px-2.5 py-1 text-center leading-none ${SECCION_MENU[section].tone}`}>
             <strong className="text-sm font-black">{item.quantity}</strong>
             <span className="ml-1 text-[9px] font-bold uppercase">{item.quantity === 1 ? 'unidad' : 'unidades'}</span>
           </span>

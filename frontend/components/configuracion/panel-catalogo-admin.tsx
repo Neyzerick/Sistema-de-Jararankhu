@@ -5,7 +5,7 @@ import { MENU_SECTIONS, type CategoriaMenu, type MenuSection } from '@/lib/catal
 import { getErrorMessage } from '@/lib/errors';
 import { OrdenMenu, type PanelOrdenMenu } from './orden-menu';
 import { PestanasMenu, type PantallaMenu } from '@/components/pedidos/menu-productos';
-import { NuevoProducto, type CatalogProduct } from './editor-producto';
+import { NuevoProducto, type CatalogProduct, type GuardarProducto } from './editor-producto';
 import { FilaProducto } from './fila-producto';
 import { TarjetaProducto } from './tarjeta-producto';
 import { filtrarProductos, filtrosIniciales, FiltrosProductos, ordenarProductos } from './filtros-productos';
@@ -14,6 +14,15 @@ import { PanelCategorias } from './panel-categorias';
 
 const catalogUrl = '/settings/catalog';
 const desktopTableQuery = '(min-width: 48rem)';
+
+function productBody(changes: Parameters<GuardarProducto>[0], image?: File) {
+  const data = JSON.stringify(changes);
+  if (!image) return data;
+  const body = new FormData();
+  body.set('product', data);
+  body.set('image', image);
+  return body;
+}
 
 function subscribeDesktopTable(listener: () => void) {
   const media = window.matchMedia(desktopTableQuery);
@@ -59,9 +68,9 @@ function Productos({ products, categories, onUpdate, onRemove }: {
   const Product = desktop ? FilaProducto : TarjetaProducto;
   const catalog = ordenarProductos(products, filters).map((product) => (
     <Product key={product.id} product={product} categories={categories} hidden={!visible.has(product.id)}
-      onSave={async (changes) => {
+      onSave={async (changes, image) => {
         const updated = await apiFetch<CatalogProduct>(`${catalogUrl}/${product.id}`, {
-          method: 'PATCH', body: JSON.stringify(changes),
+          method: 'PATCH', body: productBody(changes, image),
         });
         onUpdate(updated);
       }} onArchive={() => archive(product)} onRemove={() => remove(product)} />
@@ -72,8 +81,8 @@ function Productos({ products, categories, onUpdate, onRemove }: {
       <FiltrosProductos filters={filters} categories={categories} count={visible.size} creating={creating}
         onChange={setFilters} onCreate={() => setCreating(true)} />
       {creating && (
-        <NuevoProducto categories={categories} onClose={() => setCreating(false)} onSave={async (changes) => {
-          const product = await apiFetch<CatalogProduct>(catalogUrl, { method: 'POST', body: JSON.stringify(changes) });
+        <NuevoProducto categories={categories} onClose={() => setCreating(false)} onSave={async (changes, image) => {
+          const product = await apiFetch<CatalogProduct>(catalogUrl, { method: 'POST', body: productBody(changes, image) });
           onUpdate(product);
           setCreating(false);
         }} />

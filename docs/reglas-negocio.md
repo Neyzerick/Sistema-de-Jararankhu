@@ -51,7 +51,15 @@ actualizarse cuando una decisión de negocio cambie.
 
 - Cada producto puede aparecer en una o varias secciones del menú: Cortesía,
   Adicional y Yapa. La sección desde la que se agrega determina si usa el cupo
-  de cortesía o se cobra. Yapa se muestra en el menú para consulta.
+  de cortesía, el cupo de Yapa o se cobra.
+- Cada integrante activo de una estadía de sala gana una Yapa por cada umbral
+  de tiempo real alcanzado desde su ingreso. Los umbrales del tarifario se
+  guardan al iniciar la estadía. La Yapita se pide de a una unidad a Bs 0 y se
+  vincula automáticamente al integrante y al umbral que consume. Se prioriza
+  el primer tramo pendiente y a quien lo alcanzó antes. Quitarla del borrador
+  libera ese cupo. Al enviar la comanda se conserva el canje en el historial.
+  Caja y Pedidos muestran avisos de Yapa según los integrantes que siguen
+  activos en la estadía. Al entregar la unidad se retira el aviso.
 - Cada producto tiene una categoría. Dentro de cada sección, el menú agrupa
   los productos por categoría. Los grupos aparecen según la posición de su
   primer producto visible y cada grupo respeta el orden de sus productos.
@@ -70,6 +78,9 @@ actualizarse cuando una decisión de negocio cambie.
   El administrador confirma la edición de un producto o el orden con su botón de guardado.
   La edición del producto se cierra al guardarlo correctamente.
   Al salir de la pantalla o pestaña se descartan los cambios sin guardar.
+- El administrador puede elegir, arrastrar, reemplazar o quitar la foto de un
+  producto. La foto se guarda al confirmar el producto y se conserva la anterior
+  si se cancela la edición o falla el guardado.
 - El menú público de visitantes muestra únicamente los productos activos de la
   sección Adicional, agrupados por categoría. Es de consulta: no crea pedidos,
   no requiere inicio de sesión y no expone información operativa.

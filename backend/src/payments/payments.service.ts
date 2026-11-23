@@ -13,6 +13,8 @@ import { formatStayStartTime } from '../stays/stay-start-time.js';
 import { calculateBalances, getTenderAmounts, resolveTender, validateBalanceReduction } from '../cash/cash-balances.js';
 import { UpdatePaymentMethodDto } from './dto/update-payment-method.dto.js';
 import { presentPayment } from './payment-presenter.js';
+import { yapaSlots } from '../orders/yapa.js';
+import { isExternalSale as isExternalStay } from '../stays/external-sale.js';
 
 type ChargeableMember = StayMember;
 type ChargeableOrderItem = OrderItem & { menuItem: MenuItem };
@@ -804,8 +806,15 @@ export class PaymentsService {
     const now = new Date();
 
     const result = stays.map((s) => {
-      const additionalOrders = (s.orders || [])
-        .flatMap((o) => o.items)
+      const orderItems = (s.orders || []).flatMap((o) => o.items);
+      const closedYapas = new Set<string>();
+      for (const item of orderItems) {
+        if (item.yapaMemberId && (item.status === 'CANCELADO' || item.status === 'ENTREGADO' ||
+          item.deliveredRegularQuantity >= item.quantity)) {
+          closedYapas.add(`${item.yapaMemberId}:${item.yapaAfterMinutes}`);
+        }
+      }
+      const additionalOrders = orderItems
         .filter((item) => item.status !== 'CANCELADO' &&
           (!item.isComplimentary || item.upsizeQuantity > item.paidUpsizeQuantity))
         .map((item) => ({
@@ -852,6 +861,11 @@ export class PaymentsService {
           status: m.status,
           paymentStatus: m.paymentStatus,
           elapsedMinutes: mElapsed,
+          yapaPending: s.status === 'ACTIVA' && m.status === 'ACTIVO' && m.paymentStatus !== 'PAGADO' && !isExternalStay(s)
+            ? yapaSlots(s.yapaThresholds ?? [], s.startTime, m.startTime)
+              .filter(({ afterMinutes }) => !closedYapas.has(`${m.id}:${afterMinutes}`))
+              .map(({ ordinal, availableAt }) => ({ ordinal, availableAt }))
+            : [],
         };
       });
 

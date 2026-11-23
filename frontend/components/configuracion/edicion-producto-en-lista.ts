@@ -18,8 +18,8 @@ export function useEdicionProductoEnLista({ product, onSave, onArchive, onRemove
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const editor = useEditorProducto(product, async (changes) => {
-    await onSave(changes);
+  const editor = useEditorProducto(product, async (changes, image) => {
+    await onSave(changes, image);
     setEditing(false);
   });
   const action = accionArchivoProducto(product, onArchive, onRemove);

@@ -16,7 +16,10 @@ const venta = {
 };
 const grupo = {
   id: 'grupo-1', clientName: 'Mesa de prueba', peopleCount: 1, status: 'ACTIVA', startTime: fecha,
-  members: [{ id: 'persona-1', name: 'Ana', startTime: fecha, status: 'ACTIVO', paymentStatus: 'PENDIENTE' }],
+  members: [{
+    id: 'persona-1', name: 'Ana', startTime: fecha, status: 'ACTIVO', paymentStatus: 'PENDIENTE',
+    yapaPending: [{ ordinal: 1, availableAt: fecha }, { ordinal: 2, availableAt: '2099-01-01T00:00:00Z' }],
+  }],
 };
 const adicionalConAgrandado = {
   id: 'bebida', menuItemId: 5, name: 'Café especial', quantity: 1, unitPrice: 8,
@@ -159,6 +162,8 @@ test('cajero abre turno, cobra, imprime, corrige el medio, registra un ingreso y
   await expect(page.getByPlaceholder('100.00')).toHaveValue('20.00');
   await boton('Abrir Turno de Caja').click();
   await expect(boton('Historial de cierres')).toHaveCount(0);
+  await expect(page.getByText('1ra Yapa', { exact: true })).toBeVisible();
+  await expect(page.getByText('2da Yapa', { exact: true })).toHaveCount(0);
   await boton('Seleccionar todos').click();
   await expect(boton('Cobrar (1 integrante)')).toBeEnabled();
   await expect(page.getByRole('heading', { name: '13:42', exact: true })).toBeVisible();

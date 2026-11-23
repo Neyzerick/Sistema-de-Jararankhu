@@ -85,6 +85,15 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
 
   // Leer token desde cookie HttpOnly
   const sessionToken = request.cookies.get('session_token')?.value;
+  const uploadType = request.headers.get('content-type') ?? '';
+  const isCatalogUpload = uploadType.startsWith('multipart/form-data;') && (
+    (pathString === 'settings/catalog' && request.method === 'POST') ||
+    (/^settings\/catalog\/\d+$/.test(pathString) && request.method === 'PATCH')
+  );
+
+  if (isCatalogUpload && !sessionToken) {
+    return NextResponse.json({ message: 'No autenticado' }, { status: 401 });
+  }
 
   // El cliente llama a esta ruta únicamente tras actividad humana detectada
   // (clic, teclado, toque o desplazamiento). No se reenvía el JWT al navegador.
@@ -131,7 +140,7 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
 
   // Preparar headers para reenviar al backend
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+    'Content-Type': isCatalogUpload ? uploadType : 'application/json',
   };
 
   if (sessionToken) {
@@ -139,7 +148,7 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
   }
 
   // Construir opciones de fetch hacia el backend
-  const fetchOptions: RequestInit = {
+  const fetchOptions: RequestInit & { duplex?: 'half' } = {
     method: request.method,
     headers,
     // Los estados de pedidos/cocina son operativos y no deben reutilizar una
@@ -148,7 +157,10 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
   };
 
   // Incluir body para métodos que lo soportan
-  if (['POST', 'PUT', 'PATCH'].includes(request.method)) {
+  if (isCatalogUpload) {
+    fetchOptions.body = request.body;
+    fetchOptions.duplex = 'half';
+  } else if (['POST', 'PUT', 'PATCH'].includes(request.method)) {
     try {
       const body = await request.text();
       if (body) {
@@ -191,6 +203,16 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
   }
 
   const contentType = backendResponse.headers.get('content-type') || '';
+  if (pathString.startsWith('public/menu/images/') && contentType === 'image/webp') {
+    return new NextResponse(backendResponse.body, {
+      status: backendResponse.status,
+      headers: {
+        'Content-Type': contentType,
+        'Cache-Control': backendResponse.headers.get('cache-control') ?? 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+  }
   const isBinary = contentType.includes('application/pdf') ||
     contentType.includes('application/vnd.openxmlformats-officedocument');
 

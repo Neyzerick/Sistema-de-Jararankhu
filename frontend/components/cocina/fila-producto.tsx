@@ -13,7 +13,7 @@ interface ItemRowProps {
 }
 
 export function FilaProducto({ item, selection, isConfirming, onSelectionChange, onToggleSelection }: ItemRowProps) {
-  const selectedBg = item.isComplimentary
+  const selectedBg = item.yapaMemberId ? 'bg-menu-yapa/10 border-menu-yapa/25' : item.isComplimentary
     ? 'bg-menu-cortesia/10 border-menu-cortesia/25'
     : 'bg-menu-adicional/10 border-menu-adicional/25';
   const requestedRegular = item.quantity - item.upsizeQuantity;
@@ -23,7 +23,8 @@ export function FilaProducto({ item, selection, isConfirming, onSelectionChange,
     item.deliveredRegularQuantity === requestedRegular &&
     item.deliveredUpsizeQuantity === item.upsizeQuantity;
   const status = fullyDelivered ? 'ENTREGADO' : fullyPrepared ? 'LISTO' : item.status;
-  const quantityTone = item.isComplimentary ? 'bg-menu-cortesia/15 text-menu-cortesia' : 'bg-menu-adicional/15 text-menu-adicional';
+  const quantityTone = item.yapaMemberId ? 'bg-menu-yapa/15 text-menu-yapa'
+    : item.isComplimentary ? 'bg-menu-cortesia/15 text-menu-cortesia' : 'bg-menu-adicional/15 text-menu-adicional';
   const selectedUnits = selection.regular + selection.upsize;
   const isRepeatedProduct = item.quantity > 1;
 
@@ -46,6 +47,7 @@ export function FilaProducto({ item, selection, isConfirming, onSelectionChange,
             <EstadoPedido status={status} iconOnly className="h-8 w-8 justify-center rounded-lg" />
           </div>
         </div>
+        {item.yapaMemberId && <p className="text-[11px] font-bold text-menu-yapa">Yapa</p>}
         {item.upsizeQuantity > 0 && <p className="text-[11px] font-bold text-[#fcd34d] mt-0.5">{item.upsizeQuantity} agrandado{item.upsizeQuantity !== 1 ? 's' : ''}</p>}
         {item.notes && (
           <p className="mt-0.5 flex items-center gap-1 text-[11px] text-yellow-400/80"><NotebookPen aria-hidden="true" className="h-3 w-3 shrink-0" /> {item.notes}</p>

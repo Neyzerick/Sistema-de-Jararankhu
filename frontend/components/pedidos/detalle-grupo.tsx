@@ -1,11 +1,13 @@
 import { EstadoPedido, ESTADO_PEDIDO } from '@/components/estado-pedido';
-import { Bell, CheckCircle2, ChevronUp, ClipboardList, Clock3, Coffee, Receipt, ShoppingBag, Users } from 'lucide-react';
+import { Bell, CheckCircle2, ChevronUp, ClipboardList, Clock3, Coffee, Receipt, ShoppingBag, Sparkles, Users } from 'lucide-react';
 import type { ActiveGroupData } from './tipos-pedido';
 import { getItemFulfillment } from './avance-pedido';
 import { getExternalSaleReference, getGroupLabel, isExternalSale } from '@/lib/hora-estadia';
 import { FilaProductoEnviado } from './fila-producto-enviado';
 import { BorradorPedido } from './borrador-pedido';
 import type { EstadoPedidos } from './use-pedidos';
+import { estadoYapa } from './estado-yapa';
+import { AvisosYapa } from './avisos-yapa';
 
 export function DetalleGrupo({ pedidos, group }: { pedidos: EstadoPedidos; group: ActiveGroupData }) {
   const {
@@ -36,8 +38,9 @@ export function DetalleGrupo({ pedidos, group }: { pedidos: EstadoPedidos; group
     deliveredBatches.flatMap((batch) => batch.items)
       .filter((item) => item.status === 'ENTREGADO')
       .reduce((acc, item) => {
-        const key = String(item.menuItemId);
-        const current = acc.get(key) || { name: item.menuItem.name, quantity: 0 };
+        const key = `${item.menuItemId}:${Boolean(item.yapaMemberId)}`;
+        const name = item.yapaMemberId ? `${item.menuItem.name} · Yapa` : item.menuItem.name;
+        const current = acc.get(key) || { name, quantity: 0 };
         current.quantity += item.quantity;
         acc.set(key, current);
         return acc;
@@ -124,6 +127,7 @@ export function DetalleGrupo({ pedidos, group }: { pedidos: EstadoPedidos; group
             </p>
           </div>
         ))}
+        {!externalSale && <AvisosYapa {...estadoYapa(group, pedidos.yapaNow)} />}
 
         {/* ── PEDIDOS ACTIVOS (EN_PREPARACION / LISTO) ── */}
         {activeBatches.map((batch) => {
@@ -179,17 +183,25 @@ export function DetalleGrupo({ pedidos, group }: { pedidos: EstadoPedidos; group
 
               {/* Ítems del pedido (compactos) */}
               <div className="space-y-1">
-                {batch.items.filter((i) => i.isComplimentary).length > 0 && (
+                {batch.items.some((i) => i.isComplimentary && !i.yapaMemberId) && (
                   <div>
                     <p className="text-[9px] font-extrabold uppercase tracking-widest text-menu-cortesia mb-1 flex items-center gap-1">
                       <Coffee className="h-2.5 w-2.5" /> Cortesías
                     </p>
-                    {batch.items.filter((i) => i.isComplimentary).map((item) => (
+                    {batch.items.filter((i) => i.isComplimentary && !i.yapaMemberId).map((item) => (
                       <FilaProductoEnviado
                         key={item.id}
                         item={item}
                       />
                     ))}
+                  </div>
+                )}
+                {batch.items.some((item) => item.yapaMemberId) && (
+                  <div>
+                    <p className="mb-1 flex items-center gap-1 text-[9px] font-extrabold uppercase tracking-widest text-menu-yapa">
+                      <Sparkles aria-hidden="true" className="size-3" /> Yapitas
+                    </p>
+                    {batch.items.filter((item) => item.yapaMemberId).map((item) => <FilaProductoEnviado key={item.id} item={item} />)}
                   </div>
                 )}
                 {batch.items.filter((i) => !i.isComplimentary).length > 0 && (
@@ -223,8 +235,8 @@ export function DetalleGrupo({ pedidos, group }: { pedidos: EstadoPedidos; group
               {deliveredProducts.length > 0 && (
                 <div className="rounded-lg border border-estado-entregado/25 px-3 py-2 text-[10px]">
                   <p className="mb-1 font-black uppercase tracking-wide text-estado-entregado">Productos entregados</p>
-                  {deliveredProducts.map(([, item]) => (
-                    <div key={item.name} className="flex justify-between text-slate-300"><span>{item.name}</span><span className="font-black text-estado-entregado">×{item.quantity}</span></div>
+                  {deliveredProducts.map(([key, item]) => (
+                    <div key={key} className="flex justify-between text-slate-300"><span>{item.name}</span><span className="font-black text-estado-entregado">×{item.quantity}</span></div>
                   ))}
                 </div>
               )}

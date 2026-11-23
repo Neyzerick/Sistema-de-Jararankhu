@@ -17,7 +17,8 @@ export function ModalEditarProducto({ item, cortesiasDisponibles, onClose, onSav
   });
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string>();
-  const cantidadMaxima = item.isComplimentary ? Math.min(20, item.quantity + cortesiasDisponibles) : 20;
+  const esCortesia = item.isComplimentary && !item.yapaMemberId;
+  const cantidadMaxima = esCortesia ? Math.min(20, item.quantity + cortesiasDisponibles) : 20;
   const superaCupo = editForm.quantity > cantidadMaxima;
 
   async function guardar() {
@@ -50,7 +51,7 @@ export function ModalEditarProducto({ item, cortesiasDisponibles, onClose, onSav
         </div>
 
         {/* Cantidad */}
-        <div>
+        {!item.yapaMemberId && <div>
           <label className="block text-xs font-bold text-slate-400 mb-2">Cantidad</label>
           <div className="flex items-center gap-3">
             <button
@@ -75,15 +76,15 @@ export function ModalEditarProducto({ item, cortesiasDisponibles, onClose, onSav
               <Plus className="h-4 w-4" />
             </button>
           </div>
-          {item.isComplimentary && (
+          {esCortesia && (
             <p className="mt-2 text-xs text-slate-300" aria-live="polite">
               Puedes guardar hasta {cantidadMaxima} {cantidadMaxima === 1 ? 'unidad' : 'unidades'} de esta cortesía.
               {superaCupo && ' Reduce la cantidad para guardar.'}
             </p>
           )}
-        </div>
+        </div>}
 
-        {item.isComplimentary && ['FRAPPE', 'BEBIDA_FRIA'].includes(item.menuItem.category) && (
+        {esCortesia && ['FRAPPE', 'BEBIDA_FRIA'].includes(item.menuItem.category) && (
           <div>
             <label className="block text-xs font-bold text-slate-400 mb-1.5">
               Agrandados <span className="text-[#fcd34d]">(+ Bs {Number(item.upsizeUnitPrice || 4).toFixed(2)} c/u)</span>

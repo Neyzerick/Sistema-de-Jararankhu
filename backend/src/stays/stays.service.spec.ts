@@ -48,6 +48,7 @@ describe('StaysService - registro previo e inicio de estadía', () => {
     const audit = { log: vi.fn(async () => undefined) };
     const pricing = {
       getActivePricingScheme: vi.fn(async () => null),
+      getYapaThresholds: vi.fn(async () => [156, 306]),
       calculateStayPricing: vi.fn(() => ({ totalCost: 0 })),
     };
     return { service: new StaysService(prisma as never, audit as never, pricing as never), prisma, audit, startTransaction };
@@ -81,7 +82,7 @@ describe('StaysService - registro previo e inicio de estadía', () => {
     }));
     expect(startTransaction.stay.updateMany).toHaveBeenCalledWith({
       where: { id: 'stay-1', status: 'PENDIENTE' },
-      data: { status: 'ACTIVA', startTime: startedAt, clientName: '15:12' },
+      data: { status: 'ACTIVA', startTime: startedAt, clientName: '15:12', yapaThresholds: [156, 306] },
     });
     expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({
       action: 'STAY_STARTED',

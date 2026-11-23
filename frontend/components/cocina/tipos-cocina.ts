@@ -16,7 +16,8 @@ export interface ProductoCocina {
   deliveredRegularQuantity: number;
   deliveredUpsizeQuantity: number;
   notes?: string;
-  isComplimentary: boolean; // fuente de verdad: cortesía vs adicional
+  isComplimentary: boolean;
+  yapaMemberId?: string | null;
   status: 'PENDIENTE' | 'EN_PREPARACION' | 'LISTO' | 'ENTREGADO' | 'CANCELADO';
   menuItem: MenuItemData;
 }

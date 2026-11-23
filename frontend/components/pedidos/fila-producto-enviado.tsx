@@ -24,6 +24,7 @@ export function FilaProductoEnviado({ item }: { item: OrderItemData }) {
         </div>
 
         {item.destination === 'ENTREGA_DIRECTA' && <span className="text-[10px] font-semibold text-emerald-200">Entrega directa</span>}
+        {item.yapaMemberId && <p className="text-[10px] font-semibold text-menu-yapa">Yapa</p>}
         {item.upsizeQuantity > 0 && <span className="text-[10px] font-bold text-[#fcd34d] w-full">{item.upsizeQuantity} agrandado{item.upsizeQuantity !== 1 ? 's' : ''}</span>}
         {item.notes && <span className="text-[10px] italic text-yellow-300 w-full truncate">Nota: {item.notes}</span>}
       </div>

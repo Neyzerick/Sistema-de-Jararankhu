@@ -10,6 +10,7 @@ import { PricingService } from './pricing.service.js';
 import { CreateMenuItemDto, MenuSection, ReorderCatalogDto, UpdateMenuItemDto } from './dto/catalog.dto.js';
 import { CreatePricingSchemeDto } from './dto/pricing.dto.js';
 import { MenuItem, Prisma } from '@prisma/client';
+import { prepareProductPhoto, type CatalogImageFile } from './catalog-product-photo.js';
 
 const catalogDetails = {
   menuCategory: { select: { name: true } },
@@ -130,7 +131,16 @@ export class SettingsService {
     return { categories: [...categories.values()] };
   }
 
-  async createMenuItem(dto: CreateMenuItemDto, userId: string) {
+  async getProductPhoto(id: string) {
+    const photo = await this.prisma.menuItemPhoto.findUnique({
+      where: { id }, select: { content: true },
+    });
+    if (!photo) throw new NotFoundException('Imagen no encontrada');
+    return photo.content;
+  }
+
+  async createMenuItem(dto: CreateMenuItemDto, userId: string, file?: CatalogImageFile) {
+    const photo = await prepareProductPhoto(file);
     const data = {
       ...dto,
       name: dto.name.trim(),
@@ -145,16 +155,23 @@ export class SettingsService {
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`LOCK TABLE "items_menu" IN ROW EXCLUSIVE MODE`;
       await validateCategory(tx, dto.category);
-      const item = presentProduct(await tx.menuItem.create({ data, include: catalogDetails }));
+      const item = presentProduct(await tx.menuItem.create({
+        data: {
+          ...data,
+          ...(photo && { imageUrl: photo.url, photo: { create: { id: photo.id, content: photo.content } } }),
+        },
+        include: catalogDetails,
+      }));
       await this.auditService.log({
         action: 'CREAR_PRODUCTO_CATALOGO', entity: 'items_menu', entityId: String(item.id), userId,
-        details: { ...data, price: item.price },
+        details: { ...data, price: item.price, imageUrl: item.imageUrl },
       }, tx);
       return item;
     });
   }
 
-  async updateMenuItem(id: number, dto: UpdateMenuItemDto, userId: string) {
+  async updateMenuItem(id: number, dto: UpdateMenuItemDto, userId: string, file?: CatalogImageFile) {
+    const photo = await prepareProductPhoto(file);
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`LOCK TABLE "items_menu" IN ROW EXCLUSIVE MODE`;
       await tx.$queryRaw`SELECT id FROM "items_menu" WHERE id = ${id} FOR UPDATE`;
@@ -166,7 +183,7 @@ export class SettingsService {
         ...dto,
         name: dto.name?.trim(),
         description: dto.description === undefined ? undefined : dto.description?.trim() || null,
-        imageUrl: dto.imageUrl === undefined ? undefined : dto.imageUrl?.trim() || null,
+        imageUrl: photo?.url ?? (dto.imageUrl === undefined ? undefined : dto.imageUrl?.trim() || null),
         price: dto.price === undefined ? undefined : dto.price === null ? null : new Prisma.Decimal(dto.price),
       };
       validateProduct({
@@ -181,8 +198,16 @@ export class SettingsService {
       }
       const previous = presentProduct(current);
       const item = presentProduct(await tx.menuItem.update({ where: { id }, data, include: catalogDetails }));
+      if (data.imageUrl !== undefined && data.imageUrl !== current.imageUrl) {
+        await tx.menuItemPhoto.deleteMany({ where: { menuItemId: id } });
+        if (photo) {
+          await tx.menuItemPhoto.create({ data: { id: photo.id, menuItemId: id, content: photo.content } });
+        }
+      }
+      const changedFields = new Set(Object.keys(dto) as (keyof UpdateMenuItemDto)[]);
+      if (photo) changedFields.add('imageUrl');
       const changes: Prisma.InputJsonObject = Object.fromEntries(
-        (Object.keys(dto) as (keyof UpdateMenuItemDto)[])
+        [...changedFields]
           .filter((key) => previous[key] !== item[key])
           .map((key) => [key, { from: previous[key], to: item[key] }]),
       );

@@ -128,6 +128,15 @@ export class PricingService {
     }
   }
 
+  async getYapaThresholds(tx: Prisma.TransactionClient) {
+    const scheme = await tx.pricingScheme.findFirst({
+      where: { isActive: true },
+      orderBy: [{ startDate: 'desc' }, { id: 'asc' }],
+      select: { perks: { select: { afterMinutes: true }, orderBy: { afterMinutes: 'asc' } } },
+    });
+    return [...new Set(scheme?.perks.map(({ afterMinutes }) => afterMinutes) ?? [])];
+  }
+
   /**
    * Obtiene el tarifario activo desde PostgreSQL con sus tramos y cortesías.
    * Si no existe ninguno activo, arroja NotFoundException para bloquear cobros no parametrizados.

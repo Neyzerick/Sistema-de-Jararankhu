@@ -1,6 +1,6 @@
 import { EstadoPedido } from '@/components/estado-pedido';
 import { useMemo } from 'react';
-import { ArrowLeft, Bell, ClipboardList, Coffee, GlassWater, Play } from 'lucide-react';
+import { ArrowLeft, Bell, ClipboardList, Coffee, GlassWater, Play, Sparkles } from 'lucide-react';
 import { TarjetaProductoPedido } from './tarjeta-producto-pedido';
 import type { EstadoPedidos } from './use-pedidos';
 
@@ -29,7 +29,7 @@ export function BorradorPedido({ pedidos, isAwaitingFirstStart, isExternalSale }
     if (!currentOrder) return { total: 0, complimentary: 0, pending: 0 };
     const total = currentOrder.items.reduce((s, i) => s + i.quantity, 0);
     const complimentary = currentOrder.items
-      .filter((i) => i.isComplimentary)
+      .filter((i) => i.isComplimentary && !i.yapaMemberId)
       .reduce((s, i) => s + i.quantity, 0);
     const pending = currentOrder.items.filter((i) => i.status === 'PENDIENTE').length;
     return { total, complimentary, pending };
@@ -74,13 +74,13 @@ export function BorradorPedido({ pedidos, isAwaitingFirstStart, isExternalSale }
         ) : (
           <div className="space-y-3">
             {/* Cortesías */}
-            {currentOrder.items.filter((i) => i.isComplimentary).length > 0 && (
+            {currentOrder.items.some((i) => i.isComplimentary && !i.yapaMemberId) && (
               <div>
                 <span className="mb-1.5 flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-widest text-menu-cortesia">
                   <Coffee className="h-3 w-3" /> Bebidas de Cortesía
                 </span>
                 {currentOrder.items
-                  .filter((i) => i.isComplimentary)
+                  .filter((i) => i.isComplimentary && !i.yapaMemberId)
                   .map((item) => (
                     <TarjetaProductoPedido
                       key={item.id}
@@ -89,6 +89,18 @@ export function BorradorPedido({ pedidos, isAwaitingFirstStart, isExternalSale }
                       onRemove={() => handleRemoveItem(item.id)}
                     />
                   ))}
+              </div>
+            )}
+
+            {currentOrder.items.some((item) => item.yapaMemberId) && (
+              <div>
+                <p className="mb-1.5 flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-widest text-menu-yapa">
+                  <Sparkles aria-hidden="true" className="size-3" /> Yapitas
+                </p>
+                {currentOrder.items.filter((item) => item.yapaMemberId).map((item) => (
+                  <TarjetaProductoPedido key={item.id} item={item}
+                    onEdit={() => handleOpenEdit(item)} onRemove={() => handleRemoveItem(item.id)} />
+                ))}
               </div>
             )}
 
