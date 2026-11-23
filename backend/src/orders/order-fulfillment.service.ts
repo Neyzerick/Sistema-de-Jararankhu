@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -34,7 +34,7 @@ export class OrderFulfillmentService {
         },
         user: { select: { id: true, username: true } },
         items: {
-          where: { status: { notIn: ['ENTREGADO', 'CANCELADO'] } },
+          where: { destination: 'COCINA', status: { notIn: ['ENTREGADO', 'CANCELADO'] } },
           include: { menuItem: true },
           orderBy: { createdAt: 'asc' },
         },
@@ -46,34 +46,55 @@ export class OrderFulfillmentService {
   }
 
 
-  async updateItemFulfillment(orderId: string, itemId: string, dto: UpdateItemFulfillmentDto, userId: string) {
-    const item = await this.prisma.orderItem.findUnique({ where: { id: itemId } });
-    if (!item || item.orderId !== orderId) throw new NotFoundException('Ítem no encontrado en este pedido');
+  async updateItemFulfillment(
+    orderId: string,
+    itemId: string,
+    dto: UpdateItemFulfillmentDto,
+    userId: string,
+    roles: string[],
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "pedidos" WHERE id = ${orderId} FOR UPDATE`;
+      const item = await tx.orderItem.findUnique({ where: { id: itemId } });
+      if (!item || item.orderId !== orderId) throw new NotFoundException('Ítem no encontrado en este pedido');
+      if (item.status === 'PENDIENTE' || item.status === 'CANCELADO') {
+        throw new BadRequestException('Solo se puede actualizar un ítem enviado');
+      }
+      if (item.destination === 'ENTREGA_DIRECTA' && !roles.some((role) => role === 'ADMINISTRADOR' || role === 'MESERO')) {
+        throw new ForbiddenException('La entrega directa se confirma desde Pedidos');
+      }
 
-    const regularTotal = item.quantity - item.upsizeQuantity;
-    if (
-      dto.preparedRegularQuantity > regularTotal ||
-      dto.preparedUpsizeQuantity > item.upsizeQuantity ||
-      dto.deliveredRegularQuantity > dto.preparedRegularQuantity ||
-      dto.deliveredUpsizeQuantity > dto.preparedUpsizeQuantity
-    ) throw new BadRequestException('Las cantidades entregadas deben estar preparadas y no superar lo solicitado');
+      const regularTotal = item.quantity - item.upsizeQuantity;
+      if (
+        dto.preparedRegularQuantity > regularTotal ||
+        dto.preparedUpsizeQuantity > item.upsizeQuantity ||
+        dto.deliveredRegularQuantity > dto.preparedRegularQuantity ||
+        dto.deliveredUpsizeQuantity > dto.preparedUpsizeQuantity
+      ) throw new BadRequestException('Las cantidades entregadas deben estar preparadas y no superar lo solicitado');
+      if (
+        dto.preparedRegularQuantity < item.preparedRegularQuantity ||
+        dto.preparedUpsizeQuantity < item.preparedUpsizeQuantity ||
+        dto.deliveredRegularQuantity < item.deliveredRegularQuantity ||
+        dto.deliveredUpsizeQuantity < item.deliveredUpsizeQuantity
+      ) throw new ConflictException('El avance del pedido cambió. Actualiza la comanda e inténtalo de nuevo');
 
-    const allPrepared = dto.preparedRegularQuantity === regularTotal && dto.preparedUpsizeQuantity === item.upsizeQuantity;
-    const allDelivered = dto.deliveredRegularQuantity === regularTotal && dto.deliveredUpsizeQuantity === item.upsizeQuantity;
-    await this.prisma.orderItem.update({
-      where: { id: itemId },
-      data: { ...dto, status: allDelivered ? 'ENTREGADO' : allPrepared ? 'LISTO' : 'EN_PREPARACION' },
+      const allPrepared = dto.preparedRegularQuantity === regularTotal && dto.preparedUpsizeQuantity === item.upsizeQuantity;
+      const allDelivered = dto.deliveredRegularQuantity === regularTotal && dto.deliveredUpsizeQuantity === item.upsizeQuantity;
+      await tx.orderItem.update({
+        where: { id: itemId },
+        data: { ...dto, status: allDelivered ? 'ENTREGADO' : allPrepared ? 'LISTO' : 'EN_PREPARACION' },
+      });
+      await this.syncOrderStatus(tx, orderId);
+      await this.auditService.log({
+        action: 'ORDER_ITEM_FULFILLMENT_UPDATED', entity: 'OrderItem', entityId: itemId, userId,
+        details: { orderId, ...dto },
+      }, tx);
+      return this.getOrder(tx, orderId);
     });
-    await this.syncOrderStatus(orderId);
-    await this.auditService.log({
-      action: 'ORDER_ITEM_FULFILLMENT_UPDATED', entity: 'OrderItem', entityId: itemId, userId,
-      details: { orderId, ...dto },
-    });
-    return this.getOrder(orderId);
   }
 
-  private async syncOrderStatus(orderId: string) {
-    const items = await this.prisma.orderItem.findMany({ where: { orderId } });
+  private async syncOrderStatus(tx: Prisma.TransactionClient, orderId: string) {
+    const items = await tx.orderItem.findMany({ where: { orderId } });
     const activeItems = items.filter((item) => item.status !== 'CANCELADO');
     if (activeItems.length === 0) return;
     const isPrepared = (item: typeof activeItems[number]) =>
@@ -81,11 +102,11 @@ export class OrderFulfillmentService {
     const isDelivered = (item: typeof activeItems[number]) =>
       item.deliveredRegularQuantity === item.quantity - item.upsizeQuantity && item.deliveredUpsizeQuantity === item.upsizeQuantity;
     const status = activeItems.every(isDelivered) ? 'ENTREGADO' : activeItems.every(isPrepared) ? 'LISTO' : 'EN_PREPARACION';
-    await this.prisma.order.update({ where: { id: orderId }, data: { status } });
+    await tx.order.update({ where: { id: orderId }, data: { status } });
   }
 
-  private async getOrder(orderId: string) {
-    return this.prisma.order.findUniqueOrThrow({
+  private async getOrder(tx: Prisma.TransactionClient, orderId: string) {
+    return tx.order.findUniqueOrThrow({
       where: { id: orderId },
       include: {
         stay: { select: { id: true, clientName: true, peopleCount: true, requestedHours: true, startTime: true, status: true, user: { select: { id: true, username: true } } } },

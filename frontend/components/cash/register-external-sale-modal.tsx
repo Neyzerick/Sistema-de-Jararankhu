@@ -3,7 +3,6 @@
 import React from 'react';
 import {
   ArrowRight,
-  Clock3,
   FileText,
   ShoppingBag,
   User,
@@ -35,9 +34,6 @@ export function RegisterExternalSaleModal({
 }) {
   if (!open) return null;
 
-  const now = new Date();
-  const current24hTime = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
-
   return (
     <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-[#0b1220]/75 p-4 pt-10 pb-10 backdrop-blur-md sm:p-6 sm:pt-10 sm:pb-10">
       <div
@@ -59,7 +55,7 @@ export function RegisterExternalSaleModal({
                 Nueva Venta Externa
               </h3>
               <p className="mt-0.5 text-sm text-slate-400">
-                Venta directa de cafetería/productos sin permanencia ni costo de sala de juegos.
+                La hora de la venta se fija al confirmar el pedido.
               </p>
             </div>
           </div>
@@ -74,35 +70,19 @@ export function RegisterExternalSaleModal({
         </div>
 
         <form onSubmit={onSubmit} className="relative space-y-5">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {/* Hora del pedido (24h) – Se toma automáticamente como identificador */}
-            <div>
-              <label className="mb-2 block text-xs font-bold text-slate-300 flex items-center justify-between">
-                <span>Hora del Pedido</span>
-                <span className="text-[10px] text-[#34d399] font-bold">✓ Auto-generada</span>
-              </label>
-              <div className="flex items-center gap-2 rounded-2xl border border-[#34d399]/30 bg-[#34d399]/5 px-4 py-3">
-                <Clock3 className="h-5 w-5 text-[#34d399] shrink-0" />
-                <span className="text-2xl font-black tracking-wider text-[#38bdf8]">
-                  {current24hTime}
-                </span>
-              </div>
-            </div>
-
-            {/* Referencia o Nombre del Cliente */}
-            <div>
-              <label className="mb-2 block text-xs font-bold text-slate-300 flex items-center gap-1.5">
+          <div>
+              <label htmlFor="external-sale-reference" className="mb-2 flex items-center gap-1.5 text-xs font-bold text-slate-300">
                 <User className="h-3.5 w-3.5 text-slate-400" />
                 Cliente / Referencia (Opcional)
               </label>
               <input
+                id="external-sale-reference"
                 type="text"
                 placeholder="Ej. Mostrador, Para llevar, Juan..."
                 value={form.clientName || ''}
                 onChange={(e) => onChange({ ...form, clientName: e.target.value })}
                 className="w-full rounded-2xl border border-white/10 bg-[#0b1220] px-4 py-3 text-sm text-slate-200 outline-none placeholder:text-slate-500 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/25"
               />
-            </div>
           </div>
 
           {/* Notas u observaciones */}

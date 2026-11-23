@@ -146,7 +146,7 @@ export function CashCountModal({
           <div>
             <div className="flex items-center gap-2">
               <ClipboardList className="h-5 w-5" />
-              <h2 className="text-xl font-black uppercase tracking-wider sm:text-2xl">
+              <h2 className="text-lg font-black uppercase tracking-wider ">
                 Arqueo y Cierre de Turno
               </h2>
             </div>
@@ -160,17 +160,9 @@ export function CashCountModal({
                 TURNO
               </span>
               <span className="text-sm font-black text-[#FDD263]">
-                {shift.shiftType === 'MANANA' ? 'M (MAÑANA)' : 'T (TARDE)'}
+                {shift.shiftType === 'MANANA' ? 'MAÑANA' : 'TARDE'}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl bg-white/10 p-2 text-white/80 transition hover:bg-white/20 hover:text-white"
-              aria-label="Cerrar"
-            >
-              <X className="h-5 w-5" />
-            </button>
           </div>
         </div>
 

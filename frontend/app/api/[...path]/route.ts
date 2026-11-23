@@ -2,12 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 
 const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:3001';
 
-// En LAN se accede por HTTP y la cookie no puede llevar el atributo Secure.
-// En producción HTTPS (por ejemplo, mediante Cloudflare) sigue siendo segura
-// por defecto. COOKIE_SECURE=false solo debe usarse dentro de la red local.
-const COOKIE_SECURE =
-  process.env.COOKIE_SECURE === 'true' ||
-  (process.env.COOKIE_SECURE !== 'false' && process.env.NODE_ENV === 'production');
+/**
+ * En la LAN el navegador llega por HTTP, por lo que una cookie `Secure` no se
+ * conservaría. Cloudflare, en cambio, termina TLS y comunica el protocolo
+ * original mediante `x-forwarded-proto`. La decisión se toma por solicitud,
+ * así ambos accesos pueden coexistir en el mismo servidor.
+ */
+function isSecureRequest(request: NextRequest): boolean {
+  if (request.nextUrl.protocol === 'https:') return true;
+
+  return request.headers.get('x-forwarded-proto')?.toLowerCase() === 'https';
+}
 
 /**
  * La cookie no define su propio reloj: toma la duración directamente del `exp`
@@ -30,7 +35,11 @@ function getTokenMaxAge(accessToken: string): number | null {
   }
 }
 
-function setSessionCookie(response: NextResponse, accessToken: string) {
+function setSessionCookie(
+  response: NextResponse,
+  accessToken: string,
+  secure: boolean,
+) {
   const maxAge = getTokenMaxAge(accessToken);
   if (!maxAge) {
     throw new Error('El backend devolvió un token de sesión sin vencimiento válido');
@@ -41,17 +50,17 @@ function setSessionCookie(response: NextResponse, accessToken: string) {
     sameSite: 'lax',
     path: '/',
     maxAge,
-    secure: COOKIE_SECURE,
+    secure,
   });
 }
 
-function clearSessionCookie(response: NextResponse) {
+function clearSessionCookie(response: NextResponse, secure: boolean) {
   response.cookies.set('session_token', '', {
     httpOnly: true,
     sameSite: 'lax',
     path: '/',
     maxAge: 0,
-    secure: COOKIE_SECURE,
+    secure,
   });
 }
 
@@ -66,6 +75,7 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
   const backendPath = `/api/${pathString}`;
   const search = request.nextUrl.search || '';
   const backendUrl = `${BACKEND_URL}${backendPath}${search}`;
+  const secureCookie = isSecureRequest(request);
 
   // Este endpoint solo es de uso interno del BFF. Exponer su respuesta al
   // navegador entregaría el JWT a JavaScript y anularía el uso de HttpOnly.
@@ -100,7 +110,7 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
       }
 
       const response = NextResponse.json({ message: 'Sesión renovada' });
-      setSessionCookie(response, refreshData.access_token);
+      setSessionCookie(response, refreshData.access_token, secureCookie);
       return response;
     } catch {
       return NextResponse.json(
@@ -156,7 +166,7 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
   } catch (error: unknown) {
     if (pathString === 'auth/logout' && request.method === 'POST') {
       const response = NextResponse.json({ message: 'Sesión cerrada exitosamente' });
-      clearSessionCookie(response);
+      clearSessionCookie(response, secureCookie);
       return response;
     }
     const errorObj = error as { cause?: { code?: string }; message?: string };
@@ -211,7 +221,7 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
 
     // Establecer cookie HttpOnly con la misma vigencia que el JWT firmado.
     try {
-      setSessionCookie(response, access_token);
+      setSessionCookie(response, access_token, secureCookie);
     } catch {
       return NextResponse.json(
         { message: 'No se pudo establecer una sesión válida' },
@@ -228,7 +238,7 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
     request.method === 'POST'
   ) {
     const response = NextResponse.json(data ?? { message: 'Sesión cerrada exitosamente' });
-    clearSessionCookie(response);
+    clearSessionCookie(response, secureCookie);
     return response;
   }
 

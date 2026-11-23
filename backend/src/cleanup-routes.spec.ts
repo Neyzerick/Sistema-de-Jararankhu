@@ -10,6 +10,8 @@ import { UsersController } from './users/users.controller.js';
 import { UsersService } from './users/users.service.js';
 import { SettingsController } from './settings/settings.controller.js';
 import { SettingsService } from './settings/settings.service.js';
+import { MenuCategoriesController } from './settings/menu-categories.controller.js';
+import { MenuCategoriesService } from './settings/menu-categories.service.js';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard.js';
 
 // Contrato HTTP de la limpieza. Sin Prisma ni conexión a base de datos.
@@ -25,17 +27,19 @@ describe('Limpieza de rutas sin consumidores de la interfaz', () => {
   const orders = stubs(['getMenuItems', 'getActiveGroupsWithOrders', 'getOrCreateOrder', 'getOrderById', 'addItem', 'updateItem', 'removeItem', 'sendToKitchen']);
   const fulfillment = stubs(['getKitchenOrders', 'updateItemFulfillment']);
   const users = stubs(['create', 'findAll', 'findOne', 'toggleActive', 'assignRoles', 'resetAccessByAdmin', 'remove']);
-  const settings = stubs(['getCatalog', 'createMenuItem', 'updateMenuItem', 'toggleActiveMenuItem', 'archiveMenuItem', 'unarchiveMenuItem', 'deleteMenuItem', 'getPricingSchemes', 'getActivePricingScheme', 'createPricingScheme', 'activatePricingScheme', 'deletePricingScheme']);
+  const settings = stubs(['getCatalog', 'createMenuItem', 'updateMenuItem', 'reorderMenu', 'archiveMenuItem', 'unarchiveMenuItem', 'deleteMenuItem', 'getPricingSchemes', 'getActivePricingScheme', 'createPricingScheme', 'activatePricingScheme', 'deletePricingScheme']);
+  const categories = stubs(['list', 'save', 'archive', 'restore', 'remove']);
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
-      controllers: [StaysController, OrdersController, UsersController, SettingsController],
+      controllers: [StaysController, OrdersController, UsersController, SettingsController, MenuCategoriesController],
       providers: [
         { provide: StaysService, useValue: stays },
         { provide: OrdersService, useValue: orders },
         { provide: OrderFulfillmentService, useValue: fulfillment },
         { provide: UsersService, useValue: users },
         { provide: SettingsService, useValue: settings },
+        { provide: MenuCategoriesService, useValue: categories },
       ],
     })
       .overrideGuard(JwtAuthGuard)
@@ -67,6 +71,7 @@ describe('Limpieza de rutas sin consumidores de la interfaz', () => {
     ['patch', `/users/${id}`, 404],
     ['get', '/users/roles', 400],
     ['get', '/settings/catalog/categories', 404],
+    ['patch', '/settings/catalog/1/toggle-active', 404],
     ['post', `/users/${id}/reset-access`, 404],
   ] as const;
 
@@ -101,6 +106,8 @@ describe('Limpieza de rutas sin consumidores de la interfaz', () => {
     ['patch', `/users/${id}/toggle-active`, 'toggleActive'],
     ['post', `/users/${id}/reset-password`, 'resetAccessByAdmin'],
     ['get', '/settings/catalog', 'getCatalog'],
+    ['patch', '/settings/catalog/order', 'reorderMenu'],
+    ['patch', '/settings/catalog/1', 'updateMenuItem'],
     ['patch', '/settings/catalog/1/archive', 'archiveMenuItem'],
     ['get', '/settings/pricing/active', 'getActivePricingScheme'],
   ] as const;
@@ -131,12 +138,53 @@ describe('Limpieza de rutas sin consumidores de la interfaz', () => {
       .get('/api/settings/catalog')
       .set('x-test-role', 'CAJERO')
       .expect(403);
+    await request(app.getHttpServer())
+      .patch('/api/settings/catalog/order')
+      .set('x-test-role', 'MESERO')
+      .expect(403);
     expect(users.resetAccessByAdmin).not.toHaveBeenCalled();
     expect(settings.getCatalog).not.toHaveBeenCalled();
+    expect(settings.reorderMenu).not.toHaveBeenCalled();
   });
 
   it('mantiene protegidas las rutas actuales sin sesión', async () => {
     await request(app.getHttpServer()).post('/api/stays').send({}).expect(401);
     expect(stays.registerStay).not.toHaveBeenCalled();
+  });
+
+  it('permite gestionar categorías solo al administrador', async () => {
+    const server = request(app.getHttpServer());
+    const path = '/api/settings/categories';
+    await server.get(path).set('x-test-role', 'MESERO').expect(403);
+    await server.post(path).set('x-test-role', 'CAJERO').send({ name: 'Temporada' }).expect(403);
+    await server.patch(`${path}/BEBIDA_FRIA`).set('x-test-role', 'MESERO').send({ name: 'Refrescos' }).expect(403);
+    expect(categories.list).not.toHaveBeenCalled();
+    expect(categories.save).not.toHaveBeenCalled();
+
+    await server.get(path).set('x-test-role', 'ADMINISTRADOR').expect(200);
+    await server.post(path).set('x-test-role', 'ADMINISTRADOR').send({ name: 'Temporada' }).expect(201);
+    await server.patch(`${path}/BEBIDA_FRIA`).set('x-test-role', 'ADMINISTRADOR').send({ name: 'Refrescos' }).expect(200);
+    expect(categories.list).toHaveBeenCalledOnce();
+    expect(categories.save).toHaveBeenNthCalledWith(1, 'Temporada', id);
+    expect(categories.save).toHaveBeenNthCalledWith(2, 'Refrescos', id, 'BEBIDA_FRIA');
+  });
+
+  it('restringe el traslado, archivo, restauración y borrado de categorías al administrador', async () => {
+    const server = request(app.getHttpServer());
+    const path = '/api/settings/categories/BEBIDA_FRIA';
+    const payload = { destinationId: 'BEBIDA_CALIENTE', expectedProductCount: 2 };
+    await server.patch(`${path}/archive`).set('x-test-role', 'MESERO').send(payload).expect(403);
+    await server.patch(`${path}/restore`).set('x-test-role', 'CAJERO').expect(403);
+    await server.delete(path).set('x-test-role', 'CAJERO').expect(403);
+    expect(categories.archive).not.toHaveBeenCalled();
+    expect(categories.restore).not.toHaveBeenCalled();
+    expect(categories.remove).not.toHaveBeenCalled();
+
+    await server.patch(`${path}/archive`).set('x-test-role', 'ADMINISTRADOR').send(payload).expect(200);
+    await server.patch(`${path}/restore`).set('x-test-role', 'ADMINISTRADOR').expect(200);
+    await server.delete(path).set('x-test-role', 'ADMINISTRADOR').expect(200);
+    expect(categories.archive).toHaveBeenCalledWith('BEBIDA_FRIA', payload, id);
+    expect(categories.restore).toHaveBeenCalledWith('BEBIDA_FRIA', id);
+    expect(categories.remove).toHaveBeenCalledWith('BEBIDA_FRIA', id);
   });
 });

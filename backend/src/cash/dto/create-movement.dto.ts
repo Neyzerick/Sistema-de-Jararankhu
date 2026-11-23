@@ -17,9 +17,24 @@ export enum CashMovementTypeEnum {
 export enum MovementMethodEnum {
   EFECTIVO = 'EFECTIVO',
   QR = 'QR',
+  MIXTO = 'MIXTO',
 }
 
-export class CreateMovementDto {
+export class MovementSplitDto {
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(1000000)
+  amountCash?: number;
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(1000000)
+  amountQr?: number;
+}
+
+export class CreateMovementDto extends MovementSplitDto {
   @IsEnum(CashMovementTypeEnum, {
     message: 'El tipo de movimiento debe ser INGRESO o EGRESO',
   })
@@ -37,7 +52,7 @@ export class CreateMovementDto {
 
   @IsOptional()
   @IsEnum(MovementMethodEnum, {
-    message: 'El medio de pago debe ser EFECTIVO o QR',
+    message: 'El medio de pago debe ser EFECTIVO, QR o MIXTO',
   })
   method?: MovementMethodEnum;
 }

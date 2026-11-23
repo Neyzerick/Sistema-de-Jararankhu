@@ -81,6 +81,15 @@ export class StaysController {
     return this.staysService.cancelPendingStay(id, currentUserId);
   }
 
+  @Delete(':id')
+  @Roles('ADMINISTRADOR')
+  deleteStay(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('sub') currentUserId: string,
+  ) {
+    return this.staysService.deleteStay(id, currentUserId);
+  }
+
 
 
   @Patch(':id/members/:memberId')

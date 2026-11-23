@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { PaymentMethodEnum } from './dto/create-payment.dto.js';
 import { PaymentsService } from './payments.service.js';
 
 describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
@@ -32,6 +33,7 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
       stay: {
         findUnique: vi.fn(),
         update: vi.fn().mockResolvedValue({}),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         findMany: vi.fn(),
       },
       stayMember: {
@@ -88,6 +90,17 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
     await expect(
       paymentsService.processPayment({ amount: 6, method: 'EFECTIVO' as any }, 'user-1'),
     ).rejects.toThrow(NotFoundException);
+  });
+
+  it('rechaza el cobro de una estadía que todavía no empieza', async () => {
+    mockPrisma.stay.findUnique.mockResolvedValue({ id: 'stay-1', status: 'PENDIENTE' });
+
+    await expect(paymentsService.processPayment({
+      stayId: 'stay-1', amount: 6, method: 'EFECTIVO',
+    }, 'user-1')).rejects.toThrow('Debes iniciar la estadía antes de cobrarla');
+
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+    expect(mockAudit.log).not.toHaveBeenCalled();
   });
 
   it('debe registrar el cobro guardando la fotografía del tarifario activo (id y versión)', async () => {
@@ -263,6 +276,89 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
     );
   });
 
+  it.each([false, true])('registra la TV una sola vez cuando el primer integrante la selecciona: %s', async (includeTvFee) => {
+    const stay = {
+      id: 'stay-tv', status: 'ACTIVA', paymentStatus: 'PENDIENTE',
+      startTime: new Date(Date.now() - 10 * 60000), peopleCount: 2, paidAmount: 0,
+      tvFee: 15, tvFeePaid: false,
+    };
+    const first = {
+      id: 'first', stayId: stay.id, stay, name: 'Ana', startTime: stay.startTime,
+      status: 'ACTIVO', paymentStatus: 'PENDIENTE', timeCost: 6,
+    };
+    const last = { ...first, id: 'last', name: 'Luis' };
+    const addon = {
+      id: 'drink', order: { stayId: stay.id },
+      menuItem: { name: 'Café' }, unitPrice: 8, quantity: 1, paidQuantity: 0,
+      isComplimentary: false, isPaid: false, upsizeQuantity: 1, paidUpsizeQuantity: 0, upsizeUnitPrice: 4,
+    };
+    mockPrisma.stayMember.findMany
+      .mockResolvedValueOnce([first]).mockResolvedValueOnce([first, last]);
+    mockPrisma.payment.create.mockResolvedValue({ id: 'payment-tv' });
+    mockPrisma.payment.findUniqueOrThrow.mockResolvedValue({
+      id: 'payment-tv', amount: 6, stay: null, details: [],
+    });
+    const dto = { stayId: stay.id, method: PaymentMethodEnum.EFECTIVO };
+    const firstAmount = includeTvFee ? 21 : 6;
+    const finalAmount = includeTvFee ? 18 : 33;
+    await paymentsService.processPayment({ ...dto, stayMemberIds: [first.id], amount: firstAmount, includeTvFee }, 'cashier');
+    expect(mockPrisma.paymentDetail.create).toHaveBeenCalledTimes(includeTvFee ? 2 : 1);
+    expect(mockPrisma.stay.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: { paidAmount: { increment: firstAmount }, tvFeePaid: includeTvFee },
+    }));
+
+    stay.paidAmount = firstAmount;
+    stay.tvFeePaid = includeTvFee;
+    first.paymentStatus = 'PAGADO';
+    mockPrisma.stay.findMany.mockResolvedValue([{ ...stay, members: [first, last], orders: [{ items: [addon] }] }]);
+    const [pending] = await paymentsService.getPendingStays();
+    expect(pending).toMatchObject({ pendingTvFee: includeTvFee ? 0 : 15, remainingBalance: finalAmount });
+
+    const prepareFinalPayment = () => {
+      mockPrisma.stayMember.findMany.mockResolvedValueOnce([last]).mockResolvedValueOnce([last]);
+      mockPrisma.orderItem.findMany.mockResolvedValueOnce([addon]).mockResolvedValueOnce([addon]);
+    };
+    prepareFinalPayment();
+    await expect(paymentsService.processPayment({
+      ...dto, stayMemberIds: [last.id], amount: 18, includeTvFee,
+    }, 'cashier')).rejects.toThrow(includeTvFee
+      ? 'El grupo no tiene un cargo de TV pendiente'
+      : 'El cobro debe incluir el cargo completo por uso de TV');
+
+    prepareFinalPayment();
+    mockPrisma.orderItem.findMany.mockResolvedValueOnce([]);
+    await paymentsService.processPayment({ ...dto, stayMemberIds: [last.id], amount: finalAmount }, 'cashier');
+
+    expect(mockPrisma.stay.updateMany).toHaveBeenLastCalledWith({
+      where: { id: stay.id, paymentStatus: 'PENDIENTE', paidAmount: firstAmount, tvFeePaid: includeTvFee },
+      data: { paidAmount: { increment: finalAmount }, tvFeePaid: true },
+    });
+    const tvDetails = mockPrisma.paymentDetail.create.mock.calls
+      .map(([call]: [{ data: { type: string } }]) => call.data)
+      .filter((detail: { type: string }) => detail.type === 'OTRO');
+    expect(tvDetails).toEqual([{
+      paymentId: 'payment-tv', type: 'OTRO', description: 'Uso de TV',
+      quantity: 1, unitPrice: 15, subtotal: 15,
+    }]);
+    expect(mockPrisma.paymentDetail.create).toHaveBeenCalledWith({
+      data: { paymentId: 'payment-tv', type: 'PRODUCTO', description: 'Café', quantity: 1, unitPrice: 8, subtotal: 8, orderItemId: addon.id },
+    });
+    expect(mockPrisma.paymentDetail.create).toHaveBeenCalledWith({
+      data: { paymentId: 'payment-tv', type: 'PRODUCTO', description: 'Café — Agrandado', quantity: 1, unitPrice: 4, subtotal: 4, orderItemId: addon.id },
+    });
+    expect(mockAudit.log).toHaveBeenCalledWith(expect.objectContaining({
+      details: expect.objectContaining({ amount: includeTvFee ? firstAmount : finalAmount, tvFee: 15 }),
+    }));
+
+    // Simula un cobro simultáneo que alcanzó a leer el saldo anterior.
+    prepareFinalPayment();
+    mockPrisma.stay.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(paymentsService.processPayment({
+      ...dto, stayMemberIds: [last.id], amount: finalAmount,
+    }, 'cashier')).rejects.toThrow('La cuenta cambió durante el cobro');
+    expect(mockPrisma.payment.create).toHaveBeenCalledTimes(2);
+  });
+
   it('cobra cantidades parciales de un adicional y de sus agrandados', async () => {
     const stayId = 'stay-partial-product';
     const orderItemId = 'item-jararankhu';
@@ -290,7 +386,8 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
         upsizeUnitPrice: 4,
         isComplimentary: false,
         isPaid: false,
-        menuItem: { id: 10, name: 'Jararankhu', price: 8 },
+        unitPrice: 8,
+        menuItem: { id: 10, name: 'Jararankhu', price: 15 },
         order: { id: 'order-1', stayId },
       },
     ]);
@@ -350,7 +447,8 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
         upsizeUnitPrice: 4,
         isComplimentary: true,
         isPaid: false,
-        menuItem: { id: 11, name: 'Frappe de fresa', price: 0 },
+        unitPrice: 0,
+        menuItem: { id: 11, name: 'Frappe de fresa', price: 8 },
         order: { id: 'order-courtesy', stayId },
       },
     ]);
@@ -484,7 +582,8 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
       amount: 18,
       status: 'COMPLETADO',
       cashShiftId: 'shift-1',
-      cashShift: { id: 'shift-1', status: 'ABIERTO' },
+      cashShift: { id: 'shift-1', status: 'ABIERTO', initialCash: 0, movements: [], payments: [{ method: 'EFECTIVO', amount: 18 }] },
+      details: [],
     });
     mockPrisma.payment.update.mockResolvedValue({
       id: 'payment-open',
@@ -496,7 +595,7 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
       change: null,
     });
 
-    const updated = await paymentsService.updatePaymentMethod('payment-open', 'QR', 'cashier-1');
+    const updated = await paymentsService.updatePaymentMethod('payment-open', { method: 'QR' }, 'cashier-1');
 
     expect(mockPrisma.payment.update).toHaveBeenCalledWith({
       where: { id: 'payment-open' },
@@ -506,7 +605,7 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
       action: 'PAYMENT_METHOD_CORRECTED',
       userId: 'cashier-1',
       details: expect.objectContaining({ previousMethod: 'EFECTIVO', correctedMethod: 'QR' }),
-    }));
+    }), mockPrisma);
     expect(updated).toMatchObject({ method: 'QR', amount: 18, amountQr: 18, amountCash: null });
   });
 
@@ -520,9 +619,42 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
     });
 
     await expect(
-      paymentsService.updatePaymentMethod('payment-closed', 'QR', 'cashier-1'),
+      paymentsService.updatePaymentMethod('payment-closed', { method: 'QR' }, 'cashier-1'),
     ).rejects.toThrow('turno de caja esté abierto');
     expect(mockPrisma.payment.update).not.toHaveBeenCalled();
+  });
+
+  it('corrige el reparto de un cobro mixto conservando el total y el saldo de caja', async () => {
+    const original = { method: 'MIXTO', amount: 20, amountCash: 12, amountQr: 8 };
+    mockPrisma.payment.findUnique.mockResolvedValue({
+      ...original, id: 'payment-mixed', status: 'COMPLETADO', stayId: 'stay-1', details: [],
+      cashShift: {
+        id: 'shift-1', status: 'ABIERTO', initialCash: 0, payments: [original],
+        movements: [{ type: 'EGRESO', method: 'EFECTIVO', amount: 11 }],
+      },
+    });
+    await expect(paymentsService.updatePaymentMethod('payment-mixed',
+      { method: 'MIXTO', amount: 22, amountCash: 11, amountQr: 11 }, 'cashier-1',
+    )).rejects.toThrow('debe coincidir con el monto registrado');
+    await expect(paymentsService.updatePaymentMethod('payment-mixed',
+      { method: 'MIXTO', amount: 20, amountCash: 10, amountQr: 10 }, 'cashier-1',
+    )).rejects.toThrow('saldo disponible en efectivo');
+    expect(mockPrisma.payment.update).not.toHaveBeenCalled();
+
+    mockPrisma.payment.update.mockImplementation(async ({ data }: { data: object }) => ({ ...original, ...data }));
+    await expect(paymentsService.updatePaymentMethod('payment-mixed',
+      { method: 'MIXTO', amount: 20, amountCash: 11, amountQr: 9 }, 'cashier-1',
+    )).resolves.toMatchObject({ amount: 20, amountCash: 11, amountQr: 9 });
+    expect(mockPrisma.payment.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: { method: 'MIXTO', amountCash: 11, amountQr: 9, amountReceived: null, change: null },
+    }));
+    expect(mockPrisma.stay.update).not.toHaveBeenCalled();
+    expect(mockAudit.log).toHaveBeenCalledWith(expect.objectContaining({
+      details: expect.objectContaining({
+        previous: expect.objectContaining(original),
+        current: expect.objectContaining({ method: 'MIXTO', amount: 20, amountCash: 11, amountQr: 9 }),
+      }),
+    }), mockPrisma);
   });
 
   it('filtra el historial por fecha boliviana y turno', async () => {
@@ -589,7 +721,8 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
           upsizeUnitPrice: 0,
           isComplimentary: false,
           isPaid: false,
-          menuItem: { id: 1, name: 'Café Expreso', price: 11 },
+          unitPrice: 11,
+          menuItem: { id: 1, name: 'Café Expreso', price: 19 },
           order: { stayId },
         },
       ]);
@@ -645,5 +778,35 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
         }),
       }),
     );
+  });
+
+  it('permite al admin filtrar cobros por fecha y turno', async () => {
+    mockPrisma.payment.findMany = vi.fn().mockResolvedValue([]);
+    mockPrisma.payment.count = vi.fn().mockResolvedValue(0);
+
+    await paymentsService.getPaymentsHistory(50, 0, { date: '2026-11-20', shiftType: 'MANANA' }, true);
+
+    expect(mockPrisma.payment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          cashShift: { is: { shiftType: 'MANANA' } },
+        }),
+      }),
+    );
+  });
+
+  it('fuerza a los cajeros a ver solo cobros de hoy sin filtros de fechas pasadas', async () => {
+    mockPrisma.payment.findMany = vi.fn().mockResolvedValue([]);
+    mockPrisma.payment.count = vi.fn().mockResolvedValue(0);
+
+    // Cajero intenta pasar fecha pasada '2026-10-01' y turno
+    await paymentsService.getPaymentsHistory(50, 0, { date: '2026-10-01', shiftType: 'MANANA' }, false);
+
+    const callArgs = mockPrisma.payment.findMany.mock.calls[0][0];
+    // No debe tener el filtro de shiftType pasado por el cajero
+    expect(callArgs.where.cashShift).toBeUndefined();
+    // Debe filtrar por hoy (gte y lt en rango de 24h)
+    expect(callArgs.where.createdAt).toBeDefined();
+    expect(callArgs.where.createdAt.gte).toBeInstanceOf(Date);
   });
 });

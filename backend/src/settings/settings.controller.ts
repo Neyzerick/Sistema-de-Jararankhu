@@ -11,13 +11,12 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { SettingsService } from './settings.service.js';
-import { CreateMenuItemDto, UpdateMenuItemDto } from './dto/catalog.dto.js';
+import { CreateMenuItemDto, ReorderCatalogDto, UpdateMenuItemDto } from './dto/catalog.dto.js';
 import { CreatePricingSchemeDto } from './dto/pricing.dto.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
-import { MenuCategory } from '@prisma/client';
 
 @Controller('settings')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -30,8 +29,8 @@ export class SettingsController {
   @Roles('ADMINISTRADOR')
   getCatalog(
     @Query('search') search?: string,
-    @Query('category') category?: MenuCategory,
-    @Query('type') type?: 'all' | 'complimentary' | 'additional',
+    @Query('category') category?: string,
+    @Query('type') type?: 'all' | 'complimentary' | 'additional' | 'yapa',
     @Query('includeArchived') includeArchived?: string,
   ) {
     return this.settingsService.getCatalog({
@@ -52,6 +51,15 @@ export class SettingsController {
     return this.settingsService.createMenuItem(dto, userId);
   }
 
+  @Patch('catalog/order')
+  @Roles('ADMINISTRADOR')
+  reorderMenu(
+    @Body() dto: ReorderCatalogDto,
+    @CurrentUser('sub') userId: string,
+  ) {
+    return this.settingsService.reorderMenu(dto, userId);
+  }
+
   @Patch('catalog/:id')
   @Roles('ADMINISTRADOR')
   updateMenuItem(
@@ -60,15 +68,6 @@ export class SettingsController {
     @CurrentUser('sub') userId: string,
   ) {
     return this.settingsService.updateMenuItem(id, dto, userId);
-  }
-
-  @Patch('catalog/:id/toggle-active')
-  @Roles('ADMINISTRADOR')
-  toggleActiveMenuItem(
-    @Param('id', ParseIntPipe) id: number,
-    @CurrentUser('sub') userId: string,
-  ) {
-    return this.settingsService.toggleActiveMenuItem(id, userId);
   }
 
   @Patch('catalog/:id/archive')

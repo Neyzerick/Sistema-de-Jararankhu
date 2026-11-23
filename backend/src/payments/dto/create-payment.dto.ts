@@ -1,6 +1,7 @@
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsInt,
   IsNumber,
@@ -66,6 +67,10 @@ export class CreatePaymentDto {
   @ValidateNested({ each: true })
   @Type(() => OrderItemPaymentDto)
   orderItems?: OrderItemPaymentDto[];
+
+  @IsOptional()
+  @IsBoolean()
+  includeTvFee?: boolean;
 
   @IsEnum(PaymentMethodEnum, {
     message: 'El método de pago debe ser EFECTIVO, QR o MIXTO',

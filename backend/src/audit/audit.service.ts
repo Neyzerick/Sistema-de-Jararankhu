@@ -14,17 +14,12 @@ export interface AuditLogParams {
 export class AuditService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async log(params: AuditLogParams) {
+  async log(params: AuditLogParams, tx?: Prisma.TransactionClient) {
+    const data = { ...params, details: params.details ?? {} };
+    if (tx) return tx.auditLog.create({ data });
+
     try {
-      return await this.prisma.auditLog.create({
-        data: {
-          action: params.action,
-          entity: params.entity,
-          entityId: params.entityId,
-          userId: params.userId,
-          details: params.details ?? {},
-        },
-      });
+      return await this.prisma.auditLog.create({ data });
     } catch (error) {
       // Non-blocking log failure to prevent breaking main business transactions
       console.error('Failed to write audit log:', error);

@@ -1,5 +1,6 @@
 'use client';
 
+import { EtiquetaRol } from '@/components/etiqueta-rol';
 import React, { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -242,7 +243,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               </span>
               <div className="hidden text-left sm:block">
                 <p className="text-xs font-bold text-white">{user.username}</p>
-                <p className="text-[10px] uppercase tracking-wide text-slate-400">{user.roles[0] ?? 'Usuario'}</p>
+                <EtiquetaRol role={user.roles[0] ?? 'Usuario'} className="text-[10px]" />
               </div>
             </div>
             <button

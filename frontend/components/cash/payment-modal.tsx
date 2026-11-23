@@ -5,11 +5,10 @@ import {
   AlertCircle,
   AlertTriangle,
   Banknote,
+  Check,
   CheckCircle2,
+  Clock3,
   Coffee,
-  Gift,
-  Minus,
-  Plus,
   QrCode,
   RotateCcw,
   ShoppingBag,
@@ -19,10 +18,10 @@ import {
 } from 'lucide-react';
 import {
   getPricingForMinutes,
-  getComplimentaryPerks,
   PricingSchemeModel,
 } from '@/lib/stay-pricing';
 import { getErrorMessage } from '@/lib/errors';
+import { TarjetaCargoCobro } from './tarjeta-cargo-cobro';
 
 export const MODIFICATION_REASONS = [
   'Salida de horario',
@@ -52,6 +51,33 @@ export interface AdditionalOrderItem {
   unitPrice?: number | null;
 }
 
+function groupCharges(items: AdditionalOrderItem[], priceOf: (item: AdditionalOrderItem) => number) {
+  const groups = new Map<string, { key: string; name: string; unitPrice: number; items: AdditionalOrderItem[] }>();
+  for (const item of items) {
+    const unitPrice = priceOf(item);
+    const key = `${item.menuItemId ?? item.id}:${unitPrice}`;
+    const group = groups.get(key);
+    if (group) {
+      group.items.push(item);
+    } else {
+      groups.set(key, { key, name: item.name, unitPrice, items: [item] });
+    }
+  }
+  return [...groups.values()];
+}
+
+// El cobro sigue enviando las unidades seleccionadas por ID de ítem original.
+function allocateQuantity(items: AdditionalOrderItem[], quantity: number, limit: (item: AdditionalOrderItem) => number) {
+  const allocation: Record<string, number> = {};
+  let remaining = Math.max(0, quantity);
+  for (const item of items) {
+    const selected = Math.min(remaining, limit(item));
+    allocation[item.id] = selected;
+    remaining -= selected;
+  }
+  return allocation;
+}
+
 export interface StayMemberPendingItem {
   id: string;
   stayId: string;
@@ -79,10 +105,11 @@ export interface PendingStay {
   timeCost?: number | null;
   paidAmount?: number | null;
   remainingBalance?: number | null;
+  pendingTvFee?: number;
   stayMemberId?: string | null;
   stayMemberIds?: string[] | null;
   memberName?: string | null;
-  selectedMembersList?: Array<{ id: string; name: string; totalMinutes?: number | null; status?: string }>;
+  selectedMembersList?: Array<{ id: string; name: string; totalMinutes?: number | null; timeCost?: number | null; status?: string }>;
   members?: StayMemberPendingItem[];
   finalizedUnpaidCount?: number;
   activeMembersCount?: number;
@@ -123,13 +150,16 @@ export function PaymentModal({
     } else if (isOpen) {
       apiFetch<PricingSchemeModel | null>('/settings/pricing/active')
         .then((s) => setPricingScheme(s))
-        .catch(() => {});
+        .catch(() => { });
     }
   }, [activePricingScheme, isOpen, apiFetch]);
 
   // Pedidos adicionales del grupo
   const allOrders = useMemo(() => stay.additionalOrders || [], [stay.additionalOrders]);
   const areAdditionalSelectionsLocked = Boolean(stay.isFullGroup);
+  const pendingTvFee = stay.pendingTvFee ?? 0;
+  const [tvSelected, setTvSelected] = useState(false);
+  const tvSubtotal = areAdditionalSelectionsLocked || tvSelected ? pendingTvFee : 0;
 
   // Cantidad de cada adicional que se liquida en este pago.
   const [selectedProductQuantities, setSelectedProductQuantities] = useState<Record<string, number>>({});
@@ -166,67 +196,50 @@ export function PaymentModal({
     }
   }, [stay.id, stay.isFullGroup, stay.selectedOrderItemIds, allOrders]);
 
-  // Alternar un producto: al marcarlo se cobra todo lo pendiente; luego el
-  // cajero puede bajar la cantidad con los controles − / +.
-  const toggleProduct = (productId: string) => {
-    const target = allOrders.find((o) => o.id === productId);
-    if (areAdditionalSelectionsLocked || !target || target.isPaid) return;
+  useEffect(() => {
+    setTvSelected(false);
+  }, [stay.id, isOpen]);
 
-    const shouldSelect = !(
-      (selectedProductQuantities[productId] || 0) > 0 ||
-      (selectedUpsizeQuantities[productId] || 0) > 0
-    );
-    setSelectedProductQuantities((prev) => ({ ...prev, [productId]: shouldSelect ? target.quantity : 0 }));
-    setSelectedUpsizeQuantities((prev) => ({ ...prev, [productId]: shouldSelect ? target.upsizeQuantity || 0 : 0 }));
+  const setProductQuantity = (items: AdditionalOrderItem[], quantity: number) => {
+    const allocation = allocateQuantity(items, quantity, (item) => item.quantity);
+    setSelectedProductQuantities((previous) => ({ ...previous, ...allocation }));
+    setSelectedUpsizeQuantities((previous) => {
+      const next = { ...previous };
+      for (const item of items) {
+        const allowedUpsizes = (item.paidQuantity || 0) + allocation[item.id] - (item.paidUpsizeQuantity || 0);
+        next[item.id] = Math.min(previous[item.id] || 0, Math.max(0, allowedUpsizes));
+      }
+      return next;
+    });
   };
 
-  const setProductQuantity = (productId: string, quantity: number) => {
-    const target = allOrders.find((item) => item.id === productId);
-    if (areAdditionalSelectionsLocked || !target || target.isPaid) return;
-    const nextQuantity = Math.max(0, Math.min(target.quantity, quantity));
-    setSelectedProductQuantities((prev) => ({ ...prev, [productId]: nextQuantity }));
-    setSelectedUpsizeQuantities((prev) => ({
-      ...prev,
-      [productId]: Math.min(
-        prev[productId] || 0,
-        Math.max(0, (target.paidQuantity || 0) + nextQuantity - (target.paidUpsizeQuantity || 0)),
-      ),
-    }));
+  const getMaxUpsizes = (item: AdditionalOrderItem) => {
+    const coveredDrinks = item.isComplimentary
+      ? item.totalQuantity ?? item.upsizeQuantity ?? 0
+      : (item.paidQuantity || 0) + (selectedProductQuantities[item.id] || 0);
+    const coveredUpsizes = item.isComplimentary ? coveredDrinks : coveredDrinks - (item.paidUpsizeQuantity || 0);
+    return Math.max(0, Math.min(item.upsizeQuantity || 0, coveredUpsizes));
   };
 
-  const setUpsizeQuantity = (productId: string, quantity: number) => {
-    const target = allOrders.find((item) => item.id === productId);
-    if (areAdditionalSelectionsLocked || !target || target.isPaid) return;
-    const selectedProductQuantity = selectedProductQuantities[productId] || 0;
-    const coveredDrinks = target.isComplimentary
-      ? target.totalQuantity ?? target.quantity
-      : (target.paidQuantity || 0) + selectedProductQuantity;
-    const maxUpsizes = Math.min(
-      target.upsizeQuantity || 0,
-      Math.max(0, coveredDrinks - (target.paidUpsizeQuantity || 0)),
-    );
-    setSelectedUpsizeQuantities((prev) => ({
-      ...prev,
-      [productId]: Math.max(0, Math.min(maxUpsizes, quantity)),
-    }));
+  const setUpsizeQuantity = (items: AdditionalOrderItem[], quantity: number) => {
+    const allocation = allocateQuantity(items, quantity, getMaxUpsizes);
+    setSelectedUpsizeQuantities((previous) => ({ ...previous, ...allocation }));
   };
 
-  // Alternar selección de todos los consumos adicionales impagos
-  const toggleAllUnpaidProducts = () => {
-    if (areAdditionalSelectionsLocked) return;
-    const unpaidItems = allOrders.filter((o) => !o.isPaid);
-    const areAllSelected =
-      unpaidItems.length > 0 && unpaidItems.every((item) =>
-        selectedProductQuantities[item.id] === item.quantity &&
-        selectedUpsizeQuantities[item.id] === (item.upsizeQuantity || 0),
-      );
-    if (areAllSelected) {
-      setSelectedProductQuantities({});
-      setSelectedUpsizeQuantities({});
-    } else {
-      setSelectedProductQuantities(Object.fromEntries(unpaidItems.map((item) => [item.id, item.quantity])));
-      setSelectedUpsizeQuantities(Object.fromEntries(unpaidItems.map((item) => [item.id, item.upsizeQuantity || 0])));
-    }
+  const unpaidOrders = allOrders.filter((item) => !item.isPaid);
+  const additions = unpaidOrders.filter((item) => !item.isComplimentary && item.quantity > 0);
+  const upsizes = unpaidOrders.filter((item) => (item.upsizeQuantity ?? 0) > 0);
+  const additionGroups = groupCharges(additions, (item) => Number(item.unitPrice || 0));
+  const upsizeGroups = groupCharges(upsizes, (item) => Number(item.upsizeUnitPrice || 0));
+  const allChargesSelected = (pendingTvFee === 0 || tvSelected) && unpaidOrders.every((item) =>
+    (selectedProductQuantities[item.id] || 0) === item.quantity &&
+    (selectedUpsizeQuantities[item.id] || 0) === (item.upsizeQuantity || 0),
+  );
+
+  const toggleAllCharges = () => {
+    setSelectedProductQuantities(allChargesSelected ? {} : Object.fromEntries(additions.map((item) => [item.id, item.quantity])));
+    setSelectedUpsizeQuantities(allChargesSelected ? {} : Object.fromEntries(upsizes.map((item) => [item.id, item.upsizeQuantity || 0])));
+    setTvSelected(!allChargesSelected && pendingTvFee > 0);
   };
 
   const isExternalSale = Boolean(
@@ -241,17 +254,15 @@ export function PaymentModal({
       return [];
     }
 
-    if (stay.selectedMembersList && stay.selectedMembersList.length > 0) {
+    if (stay.selectedMembersList) {
       return stay.selectedMembersList.map((m) => {
         const mins = m.totalMinutes || 1;
-        const price = getPricingForMinutes(mins, pricingScheme);
-        const perks = getComplimentaryPerks(mins, pricingScheme);
+        const price = m.timeCost ?? getPricingForMinutes(mins, pricingScheme);
         return {
           id: m.id,
           name: m.name,
           minutes: mins,
           price,
-          perks,
         };
       });
     }
@@ -261,13 +272,11 @@ export function PaymentModal({
       return unpaid.map((m) => {
         const mins = m.totalMinutes || m.elapsedMinutes || 1;
         const price = getPricingForMinutes(mins, pricingScheme);
-        const perks = getComplimentaryPerks(mins, pricingScheme);
         return {
           id: m.id,
           name: m.name,
           minutes: mins,
           price,
-          perks,
         };
       });
     }
@@ -275,17 +284,15 @@ export function PaymentModal({
     // Caso legacy general de grupo
     const mins = stay.totalMinutes || 1;
     const price = getPricingForMinutes(mins, pricingScheme);
-    const perks = getComplimentaryPerks(mins, pricingScheme);
     return [
       {
         id: stay.id,
         name: stay.clientName || 'Grupo',
         minutes: mins,
         price: price * (stay.peopleCount || 1),
-        perks,
       },
     ];
-  }, [stay, pricingScheme]);
+  }, [stay, pricingScheme, isExternalSale]);
 
   const timeSubtotal = useMemo(() => {
     return membersPricing.reduce((sum, m) => sum + m.price, 0);
@@ -300,7 +307,7 @@ export function PaymentModal({
       ))
       .map((product) => ({
         ...product,
-        selectedQuantity: selectedProductQuantities[product.id],
+        selectedQuantity: selectedProductQuantities[product.id] || 0,
         selectedUpsizeQuantity: selectedUpsizeQuantities[product.id] || 0,
       }));
   }, [allOrders, selectedProductQuantities, selectedUpsizeQuantities]);
@@ -320,8 +327,8 @@ export function PaymentModal({
 
   // ─── 3. Monto Total Automático ───
   const autoCalculatedTotal = useMemo(() => {
-    return Number((timeSubtotal + productsSubtotal).toFixed(2));
-  }, [timeSubtotal, productsSubtotal]);
+    return Number((timeSubtotal + productsSubtotal + tvSubtotal).toFixed(2));
+  }, [timeSubtotal, productsSubtotal, tvSubtotal]);
 
   // Estados del monto a cobrar y división
   const [totalAmount, setTotalAmount] = useState<string>(autoCalculatedTotal.toFixed(2));
@@ -377,6 +384,11 @@ export function PaymentModal({
       return;
     }
 
+    if (parsedTotal < tvSubtotal) {
+      setError('El total debe cubrir el cargo completo por uso de TV.');
+      return;
+    }
+
     if (!isSplitValid) {
       setError(
         `Validación requerida: La suma de Efectivo (Bs ${parsedCash.toFixed(2)}) + QR (Bs ${parsedQr.toFixed(2)}) debe coincidir exactamente con el Total a Cobrar (Bs ${parsedTotal.toFixed(2)}). Diferencia: Bs ${diffSplit.toFixed(2)}`,
@@ -410,10 +422,10 @@ export function PaymentModal({
       const defaultNote = isExternalSale
         ? `Venta externa de cafetería - ${stay.clientName || 'Cliente mostrador'}`
         : isMulti
-        ? `Cobro a ${membersPricing.length} personas (${memberNamesStr}) - Entrada: ${stay.clientName}`
-        : isSingle
-          ? `Cobro a ${membersPricing[0].name} - Entrada: ${stay.clientName}`
-          : `Cobro grupo completo: ${stay.clientName}`;
+          ? `Cobro a ${membersPricing.length} personas (${memberNamesStr}) - Entrada: ${stay.clientName}`
+          : isSingle
+            ? `Cobro a ${membersPricing[0].name} - Entrada: ${stay.clientName}`
+            : `Cobro grupo completo: ${stay.clientName}`;
 
       const finalNotes = isAmountModified
         ? `${notes.trim() ? `${notes.trim()} | ` : ''}[Monto modificado: ${modificationReason} (Calculado: Bs ${autoCalculatedTotal.toFixed(2)})]`
@@ -430,12 +442,13 @@ export function PaymentModal({
             stay.stayMemberIds && stay.stayMemberIds.length > 0
               ? stay.stayMemberIds
               : membersPricing.map((m) => m.id),
+          includeTvFee: tvSubtotal > 0 || undefined,
           orderItems: selectedProducts.length > 0
             ? selectedProducts.map((product) => ({
-                orderItemId: product.id,
-                quantity: product.selectedQuantity,
-                upsizeQuantity: product.selectedUpsizeQuantity,
-              }))
+              orderItemId: product.id,
+              quantity: product.selectedQuantity,
+              upsizeQuantity: product.selectedUpsizeQuantity,
+            }))
             : undefined,
           method: methodPayload,
           amount: parsedTotal,
@@ -540,255 +553,74 @@ export function PaymentModal({
                       </span>
                       <div className="flex items-center gap-2">
                         <span className="text-[11px] font-mono text-slate-300 bg-white/5 px-2 py-0.5 rounded-md">
-                          ⏱ {m.minutes} min
+                          <Clock3 aria-hidden="true" className="inline h-3 w-3" /> {m.minutes} min
                         </span>
                         <span className="font-black text-[#34d399] text-xs">
                           Bs. {m.price.toFixed(2)}
                         </span>
                       </div>
                     </div>
-
-                    {/* Alertas de Cortesías Alcanzadas (3h y 6h) */}
-                    {m.perks && m.perks.length > 0 && (
-                      <div className="flex flex-wrap gap-1 pt-0.5">
-                        {m.perks.map((perk, idx) => (
-                          <span
-                            key={idx}
-                            className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300"
-                          >
-                            <Gift className="h-3 w-3 text-amber-400 shrink-0" />
-                            {perk}
-                          </span>
-                        ))}
-                      </div>
-                    )}
                   </div>
                 ))}
               </div>
             </div>
           )}
 
-          {/* ── 2. Pedidos Adicionales del Grupo (Tickeables / Cobro Automático) ── */}
-          <div className="rounded-2xl border border-white/10 bg-[#0b1220]/70 p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-black uppercase tracking-wider text-[#fcd34d] flex items-center gap-1.5">
-                <Coffee className="h-3.5 w-3.5" /> Adicionales y agrandados:
-              </span>
-              <span className="text-xs font-black text-[#fcd34d]">
-                Subtotal: Bs. {productsSubtotal.toFixed(2)}
-              </span>
+          <section className="space-y-3 rounded-2xl border border-white/10 bg-[#0b1220]/70 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-menu-adicional">
+                <Coffee aria-hidden="true" className="h-3.5 w-3.5" /> Adicionales y agrandados
+              </h4>
+              <strong className="shrink-0 text-xs text-amber-200">
+                Bs {(productsSubtotal + tvSubtotal).toFixed(2)}
+              </strong>
             </div>
 
-            <div className="flex items-center justify-between text-[11px] text-slate-400">
-              <span>
-                {areAdditionalSelectionsLocked
-                  ? 'Al liquidar a todos, todos los adicionales y agrandados pendientes se cobran obligatoriamente.'
-                  : 'Marca cada adicional o agrandado y define cuántas unidades cobrar ahora:'}
-              </span>
-              {!areAdditionalSelectionsLocked && allOrders.filter((o) => !o.isPaid).length > 1 && (
-                <button
-                  type="button"
-                  onClick={toggleAllUnpaidProducts}
-                  className="text-[10px] font-bold text-[#fcd34d] hover:underline transition"
-                >
-                  {allOrders.filter((o) => !o.isPaid).every((o) =>
-                    selectedProductQuantities[o.id] === o.quantity &&
-                    selectedUpsizeQuantities[o.id] === (o.upsizeQuantity || 0),
-                  )
-                    ? 'Deseleccionar todos'
-                    : 'Seleccionar todos'}
-                </button>
-              )}
-            </div>
+            {areAdditionalSelectionsLocked ? (
+              <p className="text-[11px] text-slate-400">Al liquidar el grupo se incluyen todos los cargos pendientes.</p>
+            ) : additionGroups.length + upsizeGroups.length + Number(pendingTvFee > 0) > 1 && (
+              <button type="button" onClick={toggleAllCharges} className="text-xs font-bold text-amber-200 hover:underline">
+                {allChargesSelected ? 'Deseleccionar todos' : 'Seleccionar todos'}
+              </button>
+            )}
 
-            {allOrders.length === 0 ? (
-              <div className="rounded-xl border border-white/5 bg-white/3 p-3 text-center text-xs text-slate-500">
-                No hay adicionales ni agrandados pendientes para este grupo.
-              </div>
-            ) : (
-              <div className="divide-y divide-white/6 max-h-48 overflow-y-auto pr-1 space-y-1">
-                {allOrders.map((ord) => {
-                  const isPaid = Boolean(ord.isPaid);
-                  const selectedQuantity = selectedProductQuantities[ord.id] || 0;
-                  const selectedUpsizeQuantity = selectedUpsizeQuantities[ord.id] || 0;
-                  const isSelected = selectedQuantity > 0 || selectedUpsizeQuantity > 0;
-                  const unitPrice = Number(ord.unitPrice || 0);
-                  const pendingUpsizeQuantity = ord.upsizeQuantity || 0;
-                  const upsizeQuantity = selectedUpsizeQuantity;
-                  const itemTotal = selectedQuantity * unitPrice + upsizeQuantity * Number(ord.upsizeUnitPrice || 0);
-                  const totalQuantity = ord.totalQuantity ?? ord.quantity;
-
-                  return (
-                    <div
-                      key={ord.id}
-                      onClick={() => {
-                        if (!isPaid && !areAdditionalSelectionsLocked) toggleProduct(ord.id);
-                      }}
-                      className={`flex items-center justify-between p-2.5 rounded-xl transition ${isPaid
-                        ? 'bg-emerald-950/20 border border-emerald-500/20 opacity-70'
-                        : isSelected
-                          ? `bg-amber-500/15 border border-amber-500/40 ${areAdditionalSelectionsLocked ? '' : 'cursor-pointer'} shadow-sm`
-                          : 'bg-white/4 border border-white/6 hover:bg-white/8 cursor-pointer'
-                        }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                        {/* Checkbox o estado */}
-                        {isPaid ? (
-                          <span
-                            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-lg bg-[#34d399]/25 text-[11px] font-black text-[#34d399]"
-                            title="Ya cobrado en una salida anterior"
-                          >
-                            ✓
-                          </span>
-                        ) : areAdditionalSelectionsLocked ? (
-                          <span
-                            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-lg bg-amber-500/20 text-[11px] font-black text-amber-200"
-                            title="Se incluye obligatoriamente al liquidar a todos los integrantes"
-                          >
-                            ✓
-                          </span>
-                        ) : (
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => toggleProduct(ord.id)}
-                            onClick={(e) => e.stopPropagation()}
-                            className="h-4 w-4 rounded border-white/20 bg-[#0b1220] text-amber-500 accent-amber-500 cursor-pointer shrink-0"
-                          />
-                        )}
-
-                        <div className="min-w-0">
-                          <p className="text-xs font-black text-white leading-snug truncate">
-                            {isPaid
-                              ? `${totalQuantity}x ${ord.name}`
-                              : ord.isComplimentary
-                                ? `Agrandado de cortesía · ${ord.name}`
-                                : ord.quantity > 0
-                                ? `${ord.quantity} pend. · ${ord.name}`
-                                : `Agrandados pend. · ${ord.name}`}
-                          </p>
-                          <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-400 mt-0.5">
-                            {ord.isComplimentary ? (
-                              <span className="font-bold text-sky-200">· Bebida de cortesía</span>
-                            ) : (
-                              <span>· Unit: Bs. {unitPrice.toFixed(2)}</span>
-                            )}
-                            {!isPaid && (ord.paidQuantity || 0) > 0 && (
-                              <span>· {ord.paidQuantity} ya pagada{ord.paidQuantity === 1 ? '' : 's'}</span>
-                            )}
-                            {!isPaid && pendingUpsizeQuantity > 0 && (
-                              <span className="font-bold text-violet-200">
-                                · {pendingUpsizeQuantity} agrandado{pendingUpsizeQuantity === 1 ? '' : 's'} pendiente{pendingUpsizeQuantity === 1 ? '' : 's'} (+Bs {Number(ord.upsizeUnitPrice || 0).toFixed(2)} c/u)
-                              </span>
-                            )}
-                            {!isPaid && isSelected && upsizeQuantity > 0 && (
-                              <span className="font-bold text-[#fcd34d]">· Se cobran {upsizeQuantity} agrandado{upsizeQuantity === 1 ? '' : 's'} (+Bs {(upsizeQuantity * Number(ord.upsizeUnitPrice || 0)).toFixed(2)})</span>
-                            )}
-                            {ord.notes && <span className="italic text-slate-500">({ord.notes})</span>}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Estado y Monto */}
-                      <div className="shrink-0 text-right ml-2">
-                        {isPaid ? (
-                          <span className="rounded-full px-2 py-0.5 text-[9px] font-black uppercase bg-[#34d399]/20 text-[#6ee7b7] border border-[#34d399]/30">
-                            ✓ Pagado
-                          </span>
-                        ) : (
-                          <div className="flex flex-col items-end gap-1.5">
-                            {areAdditionalSelectionsLocked && ord.quantity > 0 ? (
-                              <span className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-2 py-1 text-[10px] font-black text-amber-200">
-                                {selectedQuantity} unidad{selectedQuantity === 1 ? '' : 'es'} obligatoria{selectedQuantity === 1 ? '' : 's'}
-                              </span>
-                            ) : ord.quantity > 0 ? (
-                              <div
-                                className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#0b1220] p-0.5"
-                                onClick={(event) => event.stopPropagation()}
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() => setProductQuantity(ord.id, selectedQuantity - 1)}
-                                  disabled={selectedQuantity === 0}
-                                  className="flex h-6 w-6 items-center justify-center rounded-md bg-white/8 text-slate-200 transition hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-35"
-                                  aria-label={`Cobrar una unidad menos de ${ord.name}`}
-                                >
-                                  <Minus className="h-3.5 w-3.5" />
-                                </button>
-                                <span className="min-w-9 text-center text-xs font-black text-white">
-                                  {selectedQuantity}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => setProductQuantity(ord.id, selectedQuantity + 1)}
-                                  disabled={selectedQuantity >= ord.quantity}
-                                  className="flex h-6 w-6 items-center justify-center rounded-md bg-amber-500/15 text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-35"
-                                  aria-label={`Cobrar una unidad más de ${ord.name}`}
-                                >
-                                  <Plus className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            ) : (
-                              <span className="rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-2 py-1 text-[10px] font-black text-emerald-200">
-                                Bebida pagada
-                              </span>
-                            )}
-                            {pendingUpsizeQuantity > 0 && (
-                              areAdditionalSelectionsLocked ? (
-                                <span className="rounded-lg border border-violet-400/25 bg-violet-500/10 px-2 py-1 text-[10px] font-black text-violet-200">
-                                  {upsizeQuantity} agrandado{upsizeQuantity === 1 ? '' : 's'} obligatorio{upsizeQuantity === 1 ? '' : 's'}
-                                </span>
-                              ) : (
-                                <div
-                                  className="flex items-center gap-1 rounded-lg border border-violet-400/25 bg-violet-500/10 p-0.5"
-                                  onClick={(event) => event.stopPropagation()}
-                                >
-                                  <span className="px-1 text-[9px] font-black uppercase text-violet-200">Agr.</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => setUpsizeQuantity(ord.id, upsizeQuantity - 1)}
-                                    disabled={upsizeQuantity === 0}
-                                    className="flex h-6 w-6 items-center justify-center rounded-md bg-white/8 text-slate-200 transition hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-35"
-                                    aria-label={`Cobrar un agrandado menos de ${ord.name}`}
-                                  >
-                                    <Minus className="h-3.5 w-3.5" />
-                                  </button>
-                                  <span className="min-w-6 text-center text-xs font-black text-violet-100">
-                                    {upsizeQuantity}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => setUpsizeQuantity(ord.id, upsizeQuantity + 1)}
-                                    disabled={upsizeQuantity >= Math.min(
-                                      pendingUpsizeQuantity,
-                                      Math.max(
-                                        0,
-                                        (ord.isComplimentary ? (ord.totalQuantity ?? ord.quantity) : (ord.paidQuantity || 0) + selectedQuantity) -
-                                          (ord.paidUpsizeQuantity || 0),
-                                      ),
-                                    )}
-                                    className="flex h-6 w-6 items-center justify-center rounded-md bg-violet-500/20 text-violet-100 transition hover:bg-violet-500/30 disabled:cursor-not-allowed disabled:opacity-35"
-                                    aria-label={`Cobrar un agrandado más de ${ord.name}`}
-                                  >
-                                    <Plus className="h-3.5 w-3.5" />
-                                  </button>
-                                </div>
-                              )
-                            )}
-                            {isSelected && (
-                              <span className="text-xs font-black text-[#fcd34d]">
-                                Bs. {itemTotal.toFixed(2)}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+            {additions.length > 0 && (
+              <div className="space-y-1.5">
+                <h5 className="text-[11px] font-semibold text-slate-400">Adicionales</h5>
+                {additionGroups.map((group) => (
+                  <TarjetaCargoCobro key={group.key} name={group.name} label={`Adicional · ${group.name}`}
+                    pending={group.items.reduce((sum, item) => sum + item.quantity, 0)}
+                    selected={group.items.reduce((sum, item) => sum + (selectedProductQuantities[item.id] || 0), 0)}
+                    unitPrice={group.unitPrice}
+                    onChange={areAdditionalSelectionsLocked ? undefined : (quantity) => setProductQuantity(group.items, quantity)} />
+                ))}
               </div>
             )}
-          </div>
+
+            {upsizes.length > 0 && (
+              <div className="space-y-1.5">
+                <h5 className="text-[11px] font-semibold text-slate-400">Agrandados</h5>
+                {upsizeGroups.map((group) => (
+                  <TarjetaCargoCobro key={group.key} name={group.name} label={`Agrandado · ${group.name}`}
+                    pending={group.items.reduce((sum, item) => sum + (item.upsizeQuantity || 0), 0)}
+                    selected={group.items.reduce((sum, item) => sum + (selectedUpsizeQuantities[item.id] || 0), 0)}
+                    maxSelection={group.items.reduce((sum, item) => sum + getMaxUpsizes(item), 0)}
+                    unitPrice={group.unitPrice}
+                    onChange={areAdditionalSelectionsLocked ? undefined : (quantity) => setUpsizeQuantity(group.items, quantity)} />
+                ))}
+              </div>
+            )}
+
+            {pendingTvFee > 0 && (
+              <TarjetaCargoCobro name="Uso de TV" label="Uso de TV" pending={1} selected={Number(tvSubtotal > 0)}
+                unitPrice={pendingTvFee} onChange={areAdditionalSelectionsLocked ? undefined : (quantity) => setTvSelected(quantity > 0)}
+                status={tvSubtotal > 0 ? 'Cargo único incluido en este cobro' : 'Disponible para este cobro'} />
+            )}
+
+            {additions.length === 0 && upsizes.length === 0 && pendingTvFee === 0 && (
+              <p className="py-2 text-center text-xs text-slate-400">No hay cargos adicionales pendientes.</p>
+            )}
+          </section>
 
           {/* ── 3. Resumen y Monto Total a Cobrar Automático ── */}
           <div className="rounded-2xl border border-white/10 bg-[#0b1220] p-4 space-y-3">
@@ -806,6 +638,13 @@ export function PaymentModal({
               <strong className="text-[#fcd34d] font-mono">Bs. {productsSubtotal.toFixed(2)}</strong>
             </div>
 
+            {tvSubtotal > 0 && (
+              <div className="flex items-center justify-between border-b border-white/8 pb-2 text-xs text-slate-300">
+                <span>Uso de TV</span>
+                <strong className="font-mono text-[#fcd34d]">Bs {tvSubtotal.toFixed(2)}</strong>
+              </div>
+            )}
+
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label className="text-xs font-black uppercase tracking-wide text-white">
@@ -818,7 +657,7 @@ export function PaymentModal({
                   </span>
                 ) : (
                   <span className="text-[10px] text-[#34d399] font-bold">
-                    ✓ Calculado automáticamente
+                    <Check aria-hidden="true" className="inline h-3 w-3" /> Calculado automáticamente
                   </span>
                 )}
               </div>
@@ -837,11 +676,10 @@ export function PaymentModal({
                     setCashAmount(val);
                     setQrAmount('0.00');
                   }}
-                  className={`w-full rounded-xl border py-2.5 pl-10 pr-3 text-xl font-black outline-none transition ${
-                    isAmountModified
+                  className={`w-full rounded-xl border py-2.5 pl-10 pr-3 text-xl font-black outline-none transition ${isAmountModified
                       ? 'border-amber-500/60 bg-[#0b1220] text-amber-300 focus:border-amber-400 focus:ring-2 focus:ring-amber-400/25'
                       : 'border-white/15 bg-[#0b1220] text-[#34d399] focus:border-[#34d399] focus:ring-2 focus:ring-[#34d399]/25'
-                  }`}
+                    }`}
                 />
               </div>
             </div>
@@ -878,21 +716,19 @@ export function PaymentModal({
                         key={reason}
                         type="button"
                         onClick={() => setModificationReason(reason)}
-                        className={`flex items-center justify-between p-2.5 rounded-xl border text-xs font-bold transition text-left ${
-                          isSelected
+                        className={`flex items-center justify-between p-2.5 rounded-xl border text-xs font-bold transition text-left ${isSelected
                             ? 'border-amber-400 bg-amber-500/25 text-white shadow-sm ring-1 ring-amber-400/50'
                             : 'border-white/10 bg-[#0b1220]/70 text-slate-300 hover:bg-white/5 hover:text-white'
-                        }`}
+                          }`}
                       >
                         <span className="flex items-center gap-2">
                           <span
-                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[10px] ${
-                              isSelected
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[10px] ${isSelected
                                 ? 'border-amber-400 bg-amber-400 text-slate-900 font-black'
                                 : 'border-white/20'
-                            }`}
+                              }`}
                           >
-                            {isSelected ? '✓' : ''}
+                            {isSelected && <Check aria-hidden="true" className="h-3 w-3" />}
                           </span>
                           <span>{reason}</span>
                         </span>

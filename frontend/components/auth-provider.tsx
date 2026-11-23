@@ -51,10 +51,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const renewalInFlightRef = useRef(false);
   const router = useRouter();
   const pathname = usePathname();
+  const isPublicMenu = pathname === '/menu' || pathname.startsWith('/menu/');
 
-  // Carga el perfil UNA sola vez al montar
+  // El menú de visitantes no requiere ni consulta una sesión. El resto de
+  // páginas conserva la verificación de perfil habitual.
   useEffect(() => {
+    if (isPublicMenu) {
+      setProfileError(false);
+      setIsLoading(false);
+      return;
+    }
+
     let isMounted = true;
+    setIsLoading(true);
 
     apiFetch<User>('/auth/profile')
       .then((profile) => {
@@ -99,7 +108,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       isMounted = false;
     };
-  }, [profileRetry]);
+  }, [isPublicMenu, pathname, profileRetry]);
 
   // La actividad se comparte entre pestañas. Los sondeos automáticos de
   // Pedidos/Cocina no actualizan este reloj ni renuevan el JWT.

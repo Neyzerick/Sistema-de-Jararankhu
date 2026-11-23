@@ -39,12 +39,55 @@ restricciones requieren una migración nueva en `backend/prisma/migrations/`.
 | `frontend/app/dashboard/cash/page.tsx` | Caja, cobros, movimientos y cierres |
 | `frontend/app/dashboard/reports/page.tsx` | Reportes, PDF/Excel y gráficas |
 | `frontend/app/dashboard/settings/page.tsx` | Catálogos y tarifarios |
-| `frontend/components/cash/` | Modales de cobro, arqueo y movimientos |
+| `frontend/components/cash/` | Apertura y resumen del turno, movimientos, cobros, tarjetas de pendientes, arqueo, historial y comprobante |
 | `frontend/components/stays/` | Registro inicial de grupos |
+| `frontend/components/pedidos/` | Catálogo, grupos, borrador, edición de productos y entrega de comandas |
+| `frontend/components/cocina/` | Controles del tablero, grupos, tarjetas de comanda y selección de unidades por producto |
+| `frontend/components/configuracion/` | Edición de productos, orden por sección y tarifarios |
+| `frontend/components/usuarios/` | Directorio de empleados, alta, roles, estado de acceso, claves temporales y eliminación |
+
+La ruta `/dashboard/orders` compone los paneles de catálogo y grupos. Cada
+panel conserva sus filtros. En el detalle de un grupo aparecen el borrador
+editable y las comandas enviadas. `use-pedidos.ts` coordina la selección,
+las operaciones de la API y el refresco cada diez segundos. Caja abre el grupo
+mediante `?stayId=…`. El inicio de la estadía y el envío de la primera comanda
+se confirman juntos en el backend. Los envíos posteriores usan la ruta de pedidos.
+Ambas rutas comparten `dispatch-order.ts`, que aplica el destino guardado en cada
+ítem y deja listos los ítems de entrega directa.
+
+Configuración edita cada fila de la tabla con un borrador local. Orden del menú mantiene
+un borrador por sección mientras se edita y confirma la lista completa en
+`PATCH /api/settings/catalog/order`. La API valida el orden previo para evitar
+sobrescribir otro cambio. La vista previa del mesero usa la cuadrícula y las
+tarjetas de Pedidos. Muestra los productos disponibles según el orden del
+borrador y permite simular el panel de celular o de computadora.
+La pestaña Categorías usa `/api/settings/categories` para gestionar el ciclo de vida
+de las categorías del menú. Archivar con traslado actualiza la categoría y sus
+productos en una transacción. El catálogo y Pedidos consultan el nombre vigente
+para agruparlos y mostrarlos.
+
+En Cocina, `use-cocina.ts` consulta las comandas enviadas y actualiza el tablero
+cada diez segundos. `use-preparacion.ts` conserva la selección mientras se
+cambia de filtro o se pliega un grupo. Al confirmar, envía las cantidades de
+cada producto a `fulfillment`. Pedidos consulta ese avance para entregar a mesa.
 
 El dashboard usa `frontend/components/auth-provider.tsx` para sesión y roles.
+
+En Caja, la página coordina el turno, la selección de integrantes y la recarga
+de los datos al confirmar una operación. Las pestañas y tarjetas reciben esos
+datos y comunican las acciones a la página. El comprobante recibe el pago
+seleccionado con los campos definidos en `tipos-cobro.ts` y muestra el detalle
+histórico. El registro de grupos pertenece a `components/stays/` y el cálculo
+de tarifas compartido con Configuración está en `lib/stay-pricing.ts`.
 Cada pantalla debe conservar los permisos recibidos del backend; ocultar un botón
 en frontend no reemplaza un guard o validación en NestJS.
+
+La ruta pública `frontend/app/menu/page.tsx` permite consultar el menú desde un
+QR sin autenticación. Solicita `GET /api/public/menu` mediante el proxy
+same-origin. Ese endpoint se limita a productos adicionales disponibles, no
+archivados y pertenecientes a categorías activas; entrega únicamente nombre,
+descripción, imagen, precio y categoría. No reutiliza las rutas administrativas de
+Configuración ni expone datos operativos, de caja o de usuarios.
 
 La recuperación de acceso se realiza desde Usuarios mediante
 `POST /api/users/:id/reset-password`, solo para
@@ -71,8 +114,8 @@ normal de despliegue de migraciones.
 ## Datos que requieren especial cuidado
 
 - `Stay` y `StayMember`: ciclo de vida de grupos y personas.
-- `Order` y `OrderItem`: pedidos, cortesías, adicionales, agrandados y avance de
-  cocina.
+- `Order` y `OrderItem`: pedidos, cortesías, adicionales, agrandados, avance
+  y valores de precio y destino guardados al agregar cada ítem.
 - `Payment` y `PaymentDetail`: historial de cobros y sus conceptos; el medio de
   un pago solo se corrige mientras el turno de caja está abierto.
 - `CashShift` y `CashMovement`: caja por turno, efectivo, QR y arqueo.

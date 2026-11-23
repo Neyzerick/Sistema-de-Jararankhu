@@ -7,15 +7,15 @@ import {
   FileText,
   Minus,
   Plus,
+  Tv,
   UserRound,
   Users,
   X,
 } from 'lucide-react';
 
 export type CheckInForm = {
-  clientName?: string;
   peopleCount: number;
-  requestedHours?: number;
+  usesTv: boolean;
   notes: string;
 };
 
@@ -38,10 +38,6 @@ export function RegisterGroupModal({
 }) {
   if (!open) return null;
 
-  // Hora de registro mostrada solo como referencia; el tiempo inicia después.
-  const now = new Date();
-  const current24hTime = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
-
   return (
     <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-[#0b1220]/75 p-4 pt-10 pb-10 backdrop-blur-md sm:p-6 sm:pt-10 sm:pb-10">
       <div
@@ -62,7 +58,7 @@ export function RegisterGroupModal({
               <h3 id="register-group-title" className="bg-gradient-to-r from-white to-[#d8b4fe] bg-clip-text text-2xl font-extrabold tracking-tight text-transparent">
                 Registrar grupo
               </h3>
-              <p className="mt-0.5 text-sm text-slate-400">El tiempo empezará después de elegir el pedido.</p>
+              <p className="mt-0.5 text-sm text-slate-400">El grupo se identificará por la hora en que inicie la estadía.</p>
             </div>
           </div>
           <button
@@ -76,22 +72,7 @@ export function RegisterGroupModal({
         </div>
 
         <form onSubmit={onSubmit} className="relative space-y-5">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {/* Hora de registro (24h) – se genera automáticamente */}
-            <div>
-              <label className="mb-2 block text-xs font-bold text-slate-300 flex items-center justify-between">
-                <span>Hora de Registro</span>
-                <span className="text-[10px] text-[#34d399] font-bold">✓ Auto-generado</span>
-              </label>
-              <div className="flex items-center gap-2 rounded-2xl border border-[#34d399]/30 bg-[#34d399]/5 px-4 py-3">
-                <Clock3 className="h-5 w-5 text-[#34d399] shrink-0" />
-                <span className="text-2xl font-black tracking-wider text-[#38bdf8]">
-                  {current24hTime}
-                </span>
-              </div>
-
-            </div>
-
+          <div className="grid grid-cols-1 gap-4">
             {/* Cantidad de Personas */}
             <div>
               <div className="flex items-center gap-2">
@@ -118,6 +99,21 @@ export function RegisterGroupModal({
           </div>
 
 
+          <button
+            type="button"
+            aria-pressed={form.usesTv}
+            onClick={() => onChange({ ...form, usesTv: !form.usesTv })}
+            className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left text-sm font-bold transition ${form.usesTv
+              ? 'border-emerald-400/60 bg-emerald-400/10 text-emerald-200'
+              : 'border-white/10 bg-[#0b1220] text-slate-200 hover:bg-white/5'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <Tv className="h-5 w-5 shrink-0" />
+              Añadir TV
+            </span>
+            <span className="text-right text-xs">{form.usesTv ? 'Añadida · ' : ''}Bs 15, cargo único</span>
+          </button>
 
           <div>
             <label className="mb-2 flex items-center gap-2 text-xs font-bold text-slate-300">

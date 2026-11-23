@@ -3,30 +3,15 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  AlertTriangle,
   ArrowDownRight,
-  ArrowUpRight,
-  Banknote,
   CheckCircle2,
   ClipboardList,
   Clock3,
-  Coffee,
   History,
-  Lock,
-  Moon,
   Plus,
-  Pencil,
-  Printer,
-  QrCode,
   Receipt,
   Search,
   ShoppingBag,
-  Sun,
-  TrendingDown,
-  TrendingUp,
-  Unlock,
-  User,
-  Users,
   Wallet,
   X,
 } from 'lucide-react';
@@ -38,129 +23,27 @@ import { CashCountModal } from '@/components/cash/cash-count-modal';
 import { PaymentModal, PendingStay } from '@/components/cash/payment-modal';
 import { RegisterGroupModal, CheckInForm } from '@/components/stays/register-group-modal';
 import { RegisterExternalSaleModal, ExternalSaleForm } from '@/components/cash/register-external-sale-modal';
-import {
-  getPricingForMinutes,
-  getComplimentaryPerks,
-  PricingSchemeModel,
-} from '@/lib/stay-pricing';
+import type { PricingSchemeModel } from '@/lib/stay-pricing';
+import type { ShiftPaymentItem } from '@/components/cash/tipos-cobro';
+import type { CurrentShiftData, OpeningSuggestion, ShiftHistoryItem } from '@/components/cash/tipos-turno';
+import { getPaymentGroupLabel } from '@/components/cash/formato-hora';
+import { formatBoliviaTime, getGroupLabel, isExternalSale } from '@/lib/hora-estadia';
+import { ModalComprobantePago } from '@/components/cash/modal-comprobante-pago';
+import { ModalHistorialCierres } from '@/components/cash/modal-historial-cierres';
+import type { CashDistribution } from '@/components/cash/importes-por-medio';
+import { ModalCorregirMedioPago } from '@/components/cash/modal-corregir-medio-pago';
+import { FormularioAperturaTurno } from '@/components/cash/formulario-apertura-turno';
+import { ResumenTurno } from '@/components/cash/resumen-turno';
+import { PestanaMovimientos } from '@/components/cash/pestana-movimientos';
+import { PestanaCobros } from '@/components/cash/pestana-cobros';
+import { TarjetaVentaExterna } from '@/components/cash/tarjeta-venta-externa';
+import { TarjetaEstadiaPendiente } from '@/components/cash/tarjeta-estadia-pendiente';
 
-export interface PaymentDetailItem {
-  id: string;
-  paymentId: string;
-  type: 'ESTADIA' | 'PRODUCTO' | 'OTRO';
-  description: string;
-  quantity: number;
-  unitPrice: number;
-  subtotal: number;
-  startTime?: string | null;
-  endTime?: string | null;
-  totalMinutes?: number | null;
-  stayMemberId?: string | null;
-  orderItemId?: string | null;
-}
-
-export interface ShiftPaymentItem {
-  id: string;
-  paymentNumber?: number | null;
-  amount: number;
-  amountCash?: number | null;
-  amountQr?: number | null;
-  amountReceived?: number | null;
-  change?: number | null;
-  method: string;
-  peopleCount?: number;
-  startTime?: string | null;
-  endTime?: string | null;
-  totalMinutes?: number | null;
-  isAmountModified?: boolean | null;
-  originalAmount?: number | null;
-  modificationReason?: string | null;
-  notes?: string | null;
-  createdAt: string;
-  user?: {
-    id: string;
-    username: string;
-    email?: string;
-    firstName?: string;
-    lastName?: string;
-  } | null;
-  stay?: {
-    id: string;
-    clientName: string;
-    startTime?: string | null;
-    endTime?: string | null;
-    peopleCount?: number;
-    totalMinutes?: number | null;
-    notes?: string | null;
-    requestedHours?: number | null;
-  } | null;
-  details?: PaymentDetailItem[];
-}
-
-const createRegisterGroupForm = (overrides: Partial<CheckInForm> = {}): CheckInForm => ({
-  clientName: '',
+const createRegisterGroupForm = (): CheckInForm => ({
   peopleCount: 1,
-  requestedHours: 1,
+  usesTv: false,
   notes: '',
-  ...overrides,
 });
-
-interface CurrentShiftData {
-  id: string;
-  shiftType: 'MANANA' | 'TARDE';
-  status: 'ABIERTO' | 'CERRADO';
-  openedAt: string;
-  initialCash: number;
-  expectedCash: number;
-  qrBalance: number;
-  canEditInitialCash: boolean;
-  actualCash: number | null;
-  difference: number | null;
-  totalSales: number;
-  totalCashSales: number;
-  totalQrSales: number;
-  totalCashIn: number;
-  totalCashOut: number;
-  totalQrIn: number;
-  totalQrOut: number;
-  totalIngresos?: number;
-  totalEgresos?: number;
-  openedBy?: {
-    username: string;
-    email: string;
-  };
-  movements: Array<{
-    id: string;
-    type: 'INGRESO' | 'EGRESO';
-    method?: 'EFECTIVO' | 'QR';
-    amount: number;
-    reason: string;
-    createdAt: string;
-  }>;
-  payments: ShiftPaymentItem[];
-}
-
-interface OpeningSuggestion {
-  cashCarryover: number;
-  closedAt: string | null;
-}
-
-interface ShiftHistoryItem {
-  id: string;
-  shiftType: 'MANANA' | 'TARDE';
-  status: 'ABIERTO' | 'CERRADO';
-  openedAt: string;
-  closedAt: string | null;
-  initialCash: number;
-  expectedCash: number | null;
-  actualCash: number | null;
-  difference: number | null;
-  attendedPeople: number;
-  cashCarryover: number;
-  totalQr: number | null;
-  openedBy?: { username: string } | null;
-  closedBy?: { username: string } | null;
-}
 
 export default function CashDashboardPage() {
   const { user, hasRole } = useAuth();
@@ -177,80 +60,11 @@ export default function CashDashboardPage() {
 
   // Cronómetro local en tiempo real (1 segundo)
   useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentTime(Date.now());
-    }, 1000);
+    const actualizarReloj = () => setCurrentTime(Date.now());
+    actualizarReloj();
+    const timer = setInterval(actualizarReloj, 1000);
     return () => clearInterval(timer);
   }, []);
-
-  const formatStrict24h = (dateInput?: string | Date | null, fallback = '--:--'): string => {
-    if (!dateInput) return fallback;
-    try {
-      const d = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
-      if (isNaN(d.getTime())) return fallback;
-      const hours = d.getHours().toString().padStart(2, '0');
-      const minutes = d.getMinutes().toString().padStart(2, '0');
-      return `${hours}:${minutes}`;
-    } catch {
-      return fallback;
-    }
-  };
-
-  const formatStopwatch = (
-    startTimeStr?: string | null,
-    endTimeStr?: string | null,
-    status?: string | null,
-    totalMinutes?: number | null,
-  ) => {
-    if (!startTimeStr) return '00:00:00';
-    const start = new Date(startTimeStr).getTime();
-    if (isNaN(start)) return '00:00:00';
-
-    let end = currentTime;
-    if (status === 'FINALIZADO' || status === 'FINALIZADA') {
-      if (endTimeStr) {
-        const parsedEnd = new Date(endTimeStr).getTime();
-        if (!isNaN(parsedEnd)) end = parsedEnd;
-      } else if (totalMinutes && totalMinutes > 0) {
-        end = start + totalMinutes * 60000;
-      }
-    }
-
-    const diffSec = Math.max(0, Math.floor((end - start) / 1000));
-    const h = Math.floor(diffSec / 3600);
-    const m = Math.floor((diffSec % 3600) / 60);
-    const s = diffSec % 60;
-    return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-  };
-
-  const formatDateTime = (dateInput?: string | Date | null, fallback = '--/-- --:--'): string => {
-    if (!dateInput) return fallback;
-    try {
-      const d = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
-      if (isNaN(d.getTime())) return fallback;
-      const day = d.getDate().toString().padStart(2, '0');
-      const month = (d.getMonth() + 1).toString().padStart(2, '0');
-      const hours = d.getHours().toString().padStart(2, '0');
-      const minutes = d.getMinutes().toString().padStart(2, '0');
-      return `${day}/${month}, ${hours}:${minutes}`;
-    } catch {
-      return fallback;
-    }
-  };
-
-  const formatMinutes = (minutes?: number | null): string => {
-    if (!minutes || minutes <= 0) return '0 min';
-    const h = Math.floor(minutes / 60);
-    const m = minutes % 60;
-    if (h > 0 && m > 0) return `${minutes} min (${h}h ${m}m)`;
-    if (h > 0) return `${minutes} min (${h}h)`;
-    return `${minutes} min`;
-  };
-
-  const getStrict24HourTime = () => {
-    const now = new Date();
-    return `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
-  };
 
   // Buscador por hora e identificador de grupo
   const [searchQuery, setSearchQuery] = useState('');
@@ -260,13 +74,24 @@ export default function CashDashboardPage() {
   const [adminPaymentShift, setAdminPaymentShift] = useState<'TODOS' | 'MANANA' | 'TARDE'>('TODOS');
   const [isLoadingAdminPayments, setIsLoadingAdminPayments] = useState(false);
 
+  // Estado para movimientos filtrados (admin puede filtrar por fecha/turno)
+  const [adminMovementDate, setAdminMovementDate] = useState('');
+  const [adminMovementShift, setAdminMovementShift] = useState<'TODOS' | 'MANANA' | 'TARDE'>('TODOS');
+  const [movementsList, setMovementsList] = useState<CurrentShiftData['movements']>([]);
+  const [isLoadingMovements, setIsLoadingMovements] = useState(false);
+
+  // Estado para eliminación de estadía (solo admin)
+  const [stayToDelete, setStayToDelete] = useState<PendingStay | null>(null);
+  const [isDeletingStay, setIsDeletingStay] = useState(false);
+  const [deleteStayError, setDeleteStayError] = useState<string | null>(null);
+
   // Filtrado de grupos pendientes por hora (identificador principal de sala)
   const filteredPendingStays = useMemo(() => {
     // Excluir grupos que ya estén totalmente saldados sin cobro pendiente
     const activeList = pendingStays.filter((stay) => {
       if (stay.paymentStatus === 'PAGADO') return false;
       // Las ventas externas siempre se muestran mientras no estén pagadas
-      const isExternal = Boolean(stay.isExternalSale || stay.notes?.includes('VENTA_EXTERNA') || stay.requestedHours === 0);
+      const isExternal = isExternalSale(stay);
       if (isExternal) return true;
       const unpaidMembers = (stay.members || []).filter((m) => m.paymentStatus !== 'PAGADO');
       const unpaidOrders = (stay.additionalOrders || []).filter((o) => !o.isPaid);
@@ -280,26 +105,11 @@ export default function CashDashboardPage() {
     if (!q) return activeList;
 
     return activeList.filter((stay) => {
-      // 1. Hora formateada en 24h (ej: "14:30")
-      const timeStr = formatStrict24h(stay.startTime).toLowerCase();
-      if (timeStr.includes(q)) return true;
+      const time = formatBoliviaTime(stay.startTime, '');
+      if (time && time.replace(/^0/, '').includes(q)) return true;
+      if (getGroupLabel(stay).toLowerCase().includes(q)) return true;
 
-      // 2. Nombre del cliente / identificador del grupo (habitualmente la hora)
-      if (stay.clientName && stay.clientName.toLowerCase().includes(q)) return true;
-
-      // 3. Componentes numéricos de la hora
-      if (stay.startTime) {
-        try {
-          const d = new Date(stay.startTime);
-          const h = d.getHours().toString();
-          const m = d.getMinutes().toString().padStart(2, '0');
-          if (`${h}:${m}`.includes(q) || `${h.padStart(2, '0')}:${m}`.includes(q)) {
-            return true;
-          }
-        } catch { }
-      }
-
-      // 4. Nombre de algún integrante del grupo
+      // Nombre de algún integrante del grupo
       if (stay.members && stay.members.some((m) => m.name.toLowerCase().includes(q))) {
         return true;
       }
@@ -309,25 +119,25 @@ export default function CashDashboardPage() {
   }, [pendingStays, searchQuery]);
 
   // Filtrado de cobros realizados por hora o número de recibo
+  // Tanto admin como cajero usan adminPayments (el backend restringe cajeros a hoy)
   const filteredPayments = useMemo(() => {
     const q = paymentSearchQuery.trim().toLowerCase();
-    const payments = isAdministrator ? adminPayments : (shift?.payments || []);
+    const payments = adminPayments.length > 0 || activeTab === 'payments' ? adminPayments : (shift?.payments || []);
     if (!q) return payments;
 
     return payments.filter((p) => {
-      const timeStr = formatStrict24h(p.startTime).toLowerCase();
-      const endStr = formatStrict24h(p.endTime || p.createdAt).toLowerCase();
+      const timeStr = getPaymentGroupLabel(p).toLowerCase();
+      const endStr = formatBoliviaTime(p.endTime || p.createdAt).toLowerCase();
       if (timeStr.includes(q) || endStr.includes(q)) return true;
-      if (p.stay?.clientName && p.stay.clientName.toLowerCase().includes(q)) return true;
       if (p.paymentNumber && String(p.paymentNumber).includes(q)) return true;
       if (p.notes && p.notes.toLowerCase().includes(q)) return true;
       return false;
     });
-  }, [shift?.payments, adminPayments, isAdministrator, paymentSearchQuery]);
+  }, [shift?.payments, adminPayments, activeTab, paymentSearchQuery]);
 
-  const displayedPayments = isAdministrator ? adminPayments : (shift?.payments || []);
+  const displayedPayments = adminPayments.length > 0 || activeTab === 'payments' ? adminPayments : (shift?.payments || []);
   const canCorrectPaymentMethod = (payment: ShiftPaymentItem) =>
-    (payment.method === 'EFECTIVO' || payment.method === 'QR') &&
+    (['EFECTIVO', 'QR', 'MIXTO'].includes(payment.method)) &&
     !!shift?.payments.some((currentPayment) => currentPayment.id === payment.id);
 
   // Modales
@@ -341,6 +151,7 @@ export default function CashDashboardPage() {
 
   // Comprobante / recibo en pestaña de cobros
   const [receiptModalPayment, setReceiptModalPayment] = useState<ShiftPaymentItem | null>(null);
+  const [paymentCorrectionError, setPaymentCorrectionError] = useState<string | null>(null);
   const [paymentMethodCorrection, setPaymentMethodCorrection] = useState<ShiftPaymentItem | null>(null);
   const [isCorrectingPaymentMethod, setIsCorrectingPaymentMethod] = useState(false);
 
@@ -398,30 +209,28 @@ export default function CashDashboardPage() {
   // Cobro unificado: Abrir modal de cobro calculando el tiempo hasta este momento (sin detener integrantes hasta confirmar el pago)
   const handlePaySelected = (stay: PendingStay) => {
     const selectedMemberIds = selectedMembersByStay[stay.id] || [];
-    if (selectedMemberIds.length === 0) return;
+    const unpaidMembers = (stay.members || []).filter((m) => m.paymentStatus !== 'PAGADO');
+    const unpaidProducts = (stay.additionalOrders || []).filter((o) => !o.isPaid);
+    const hasRemainingCharges = unpaidProducts.length > 0 || (stay.pendingTvFee ?? 0) > 0;
+    if (selectedMemberIds.length === 0 && (unpaidMembers.length > 0 || !hasRemainingCharges)) return;
 
     try {
       setErrorMsg(null);
 
       // Determinar si están seleccionados todos los impagos del grupo
-      const unpaidMembers = (stay.members || []).filter((m) => m.paymentStatus !== 'PAGADO');
-      const isAllUnpaidSelected =
-        unpaidMembers.length > 0 &&
-        unpaidMembers.every((m) => selectedMemberIds.includes(m.id)) &&
-        selectedMemberIds.length >= unpaidMembers.length;
+      const isAllUnpaidSelected = unpaidMembers.every((m) => selectedMemberIds.includes(m.id));
 
-      const unpaidProducts = (stay.additionalOrders || []).filter((o) => !o.isPaid);
       const now = new Date();
       const membersList = (stay.members || []).filter((m) => selectedMemberIds.includes(m.id));
-      const isExternalSale = Boolean(stay.isExternalSale || stay.notes?.includes('VENTA_EXTERNA') || stay.requestedHours === 0);
+      const externalSale = isExternalSale(stay);
 
       setSelectedStayToPay({
         id: stay.id,
         stayId: stay.id,
-        clientName: stay.clientName,
+        clientName: getGroupLabel(stay),
         peopleCount: membersList.length,
         totalMinutes: stay.totalMinutes,
-        isExternalSale: isExternalSale,
+        isExternalSale: externalSale,
         notes: stay.notes,
         stayMemberIds: selectedMemberIds,
         selectedMembersList: membersList.map((m) => {
@@ -432,11 +241,13 @@ export default function CashDashboardPage() {
           return {
             id: m.id,
             name: m.name,
-            totalMinutes: isExternalSale ? 0 : minutes,
+            totalMinutes: externalSale ? 0 : minutes,
+            timeCost: m.timeCost,
             status: m.status,
           };
         }),
         additionalOrders: stay.additionalOrders,
+        pendingTvFee: stay.pendingTvFee,
         selectedOrderItemsList: isAllUnpaidSelected ? unpaidProducts : [],
         selectedOrderItemIds: isAllUnpaidSelected ? unpaidProducts.map((p) => p.id) : [],
         isFullGroup: isAllUnpaidSelected,
@@ -456,7 +267,7 @@ export default function CashDashboardPage() {
       setSelectedStayToPay({
         id: stay.id,
         stayId: stay.id,
-        clientName: stay.clientName,
+        clientName: getGroupLabel(stay),
         peopleCount: 1,
         totalMinutes: stay.totalMinutes || 0,
         isExternalSale: true,
@@ -478,35 +289,16 @@ export default function CashDashboardPage() {
     }
   };
 
-  // Renombrar miembro individual
-  const handleRenameMember = async (stayId: string, memberId: string, currentName: string) => {
-    const newName = prompt('Editar nombre del integrante:', currentName);
-    if (!newName || newName.trim() === '' || newName.trim() === currentName) return;
-    try {
-      await apiFetch(`/stays/${stayId}/members/${memberId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ name: newName.trim() }),
-      });
-      await loadData();
-    } catch (err) {
-      setErrorMsg(getErrorMessage(err, 'Error al renombrar integrante'));
-    }
-  };
-
   // Registro de grupo sin iniciar el reloj; el siguiente paso es elegir pedidos.
   const handleCreateGroupFromCash = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
       setIsRegisteringGroup(true);
-      const now = new Date();
-      const current24h = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
-      const clientName = registerForm.clientName?.trim() || current24h;
-
       const createdStay = await apiFetch<{ id: string }>('/stays', {
         method: 'POST',
         body: JSON.stringify({
-          clientName: clientName,
           peopleCount: Number(registerForm.peopleCount),
+          usesTv: registerForm.usesTv,
           requestedHours: 1,
           notes: registerForm.notes?.trim() || undefined,
         }),
@@ -533,20 +325,13 @@ export default function CashDashboardPage() {
     e.preventDefault();
     try {
       setIsRegisteringExternalSale(true);
-      const now = new Date();
-      const current24h = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
-      const clientName = externalSaleForm.clientName?.trim() || current24h;
-      const combinedNotes = externalSaleForm.notes?.trim()
-        ? `[VENTA_EXTERNA] ${externalSaleForm.notes.trim()}`
-        : '[VENTA_EXTERNA] Venta Externa de Cafetería';
-
       const createdStay = await apiFetch<{ id: string }>('/stays', {
         method: 'POST',
         body: JSON.stringify({
-          clientName: clientName,
+          clientName: externalSaleForm.clientName?.trim() || undefined,
           peopleCount: 1,
-          requestedHours: 1,
-          notes: combinedNotes,
+          requestedHours: 0,
+          notes: externalSaleForm.notes.trim() || undefined,
         }),
       });
 
@@ -639,14 +424,16 @@ export default function CashDashboardPage() {
   }, [loadData]);
 
   useEffect(() => {
-    if (!isAdministrator || activeTab !== 'payments') return;
+    if (activeTab !== 'payments') return;
 
-    const loadAdminPayments = async () => {
+    const loadPayments = async () => {
       try {
         setIsLoadingAdminPayments(true);
         const params = new URLSearchParams({ limit: '100' });
-        if (adminPaymentDate) params.set('date', adminPaymentDate);
-        if (adminPaymentShift !== 'TODOS') params.set('shiftType', adminPaymentShift);
+        if (isAdministrator) {
+          if (adminPaymentDate) params.set('date', adminPaymentDate);
+          if (adminPaymentShift !== 'TODOS') params.set('shiftType', adminPaymentShift);
+        }
         const data = await apiFetch<{ payments: ShiftPaymentItem[] }>(`/payments/history?${params.toString()}`);
         setAdminPayments(data.payments || []);
       } catch (err) {
@@ -657,29 +444,64 @@ export default function CashDashboardPage() {
       }
     };
 
-    loadAdminPayments();
+    loadPayments();
   }, [activeTab, adminPaymentDate, adminPaymentShift, isAdministrator]);
 
-  const handleCorrectPaymentMethod = async (method: 'EFECTIVO' | 'QR') => {
-    if (!paymentMethodCorrection) return;
+  useEffect(() => {
+    if (activeTab !== 'movements') return;
+
+    const loadMovements = async () => {
+      try {
+        setIsLoadingMovements(true);
+        const params = new URLSearchParams({ limit: '200' });
+        if (isAdministrator) {
+          if (adminMovementDate) params.set('date', adminMovementDate);
+          if (adminMovementShift !== 'TODOS') params.set('shiftType', adminMovementShift);
+        }
+        const data = await apiFetch<{ movements: CurrentShiftData['movements'] }>(`/cash/movements/history?${params.toString()}`);
+        setMovementsList(data.movements || []);
+      } catch {
+        // Si falla, mostrar los movimientos del turno actual como fallback
+        setMovementsList(shift?.movements || []);
+      } finally {
+        setIsLoadingMovements(false);
+      }
+    };
+
+    loadMovements();
+  }, [activeTab, adminMovementDate, adminMovementShift, isAdministrator, shift]);
+
+  const handleDeleteStay = async () => {
+    if (!stayToDelete) return;
+    try {
+      setIsDeletingStay(true);
+      setDeleteStayError(null);
+      await apiFetch(`/stays/${stayToDelete.id}`, { method: 'DELETE' });
+      setStayToDelete(null);
+      await loadData();
+    } catch (err) {
+      setDeleteStayError(getErrorMessage(err, 'No se pudo eliminar la estadía'));
+    } finally {
+      setIsDeletingStay(false);
+    }
+  };
+
+  const handleCorrectPaymentMethod = async (distribution: CashDistribution) => {
+    if (!paymentMethodCorrection || isCorrectingPaymentMethod) return;
     try {
       setIsCorrectingPaymentMethod(true);
-      setErrorMsg(null);
-      await apiFetch(`/payments/${paymentMethodCorrection.id}/method`, {
+      setPaymentCorrectionError(null);
+      const corrected = await apiFetch<Partial<ShiftPaymentItem>>(`/payments/${paymentMethodCorrection.id}/method`, {
         method: 'PATCH',
-        body: JSON.stringify({ method }),
+        body: JSON.stringify(distribution),
       });
+      setAdminPayments((payments) => payments.map((payment) =>
+        payment.id === paymentMethodCorrection.id ? { ...payment, ...corrected } : payment,
+      ));
       setPaymentMethodCorrection(null);
       await loadData();
-      if (isAdministrator) {
-        const params = new URLSearchParams({ limit: '100' });
-        if (adminPaymentDate) params.set('date', adminPaymentDate);
-        if (adminPaymentShift !== 'TODOS') params.set('shiftType', adminPaymentShift);
-        const data = await apiFetch<{ payments: ShiftPaymentItem[] }>(`/payments/history?${params.toString()}`);
-        setAdminPayments(data.payments || []);
-      }
     } catch (err) {
-      setErrorMsg(getErrorMessage(err, 'No se pudo corregir el método de pago'));
+      setPaymentCorrectionError(getErrorMessage(err, 'No se pudo corregir el cobro'));
     } finally {
       setIsCorrectingPaymentMethod(false);
     }
@@ -753,22 +575,12 @@ export default function CashDashboardPage() {
   }
 
   /* ─── Derived values ────────────────────────────────────────── */
-  const totalIngresos = shift
-    ? (shift.totalSales || 0) + (shift.totalCashIn || 0) + (shift.totalQrIn || 0)
-    : 0;
-  const totalEgresos = shift
-    ? (shift.totalCashOut || 0) + (shift.totalQrOut || 0)
-    : 0;
   const totalCashIngresos = shift ? shift.totalCashSales + shift.totalCashIn : 0;
   const totalQrIngresos = shift ? shift.totalQrSales + shift.totalQrIn : 0;
-  const totalCashBalance = shift
-    ? shift.initialCash + totalCashIngresos - shift.totalCashOut
-    : 0;
+  const totalCashBalance = shift?.expectedCash ?? 0;
   const totalQrBalance = shift
     ? (shift.qrBalance ?? totalQrIngresos - shift.totalQrOut)
     : 0;
-
-  const total = totalCashBalance + totalQrBalance;
 
   /* ─── Render ──────────────────────────────────────────────── */
   return (
@@ -800,10 +612,7 @@ export default function CashDashboardPage() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => {
-                const nowTime = getStrict24HourTime();
-                setRegisterForm(createRegisterGroupForm({
-                  clientName: nowTime,
-                }));
+                setRegisterForm(createRegisterGroupForm());
                 setIsRegisterGroupOpen(true);
               }}
               className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#0387C0] to-[#7c5cff] px-3.5 py-2 text-xs font-black text-white shadow-md transition hover:brightness-110 active:scale-95"
@@ -813,11 +622,7 @@ export default function CashDashboardPage() {
             <button
               type="button"
               onClick={() => {
-                const nowTime = getStrict24HourTime();
-                setExternalSaleForm({
-                  clientName: nowTime,
-                  notes: '',
-                });
+                setExternalSaleForm({ clientName: '', notes: '' });
                 setIsExternalSaleOpen(true);
               }}
               className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 px-3.5 py-2 text-xs font-black text-white shadow-md transition hover:brightness-110 active:scale-95"
@@ -872,121 +677,17 @@ export default function CashDashboardPage() {
           CASO 1 – SIN TURNO ABIERTO
       ═══════════════════════════════════════════════════════════ */}
       {!shift ? (
-        <div className="mx-auto max-w-xl overflow-hidden rounded-[1.6rem] border border-white/8 bg-[#111a2e]/90 shadow-[0_20px_50px_rgba(0,0,0,.35)]">
-          {/* header strip */}
-          <div className="flex items-center justify-center gap-3 border-b border-white/8 bg-[#0b1220]/60 py-6">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#7c5cff] to-[#C659A2] shadow-lg">
-              <Lock className="h-7 w-7 text-white" />
-            </div>
-          </div>
-
-          <div className="p-6 sm:p-8 space-y-6">
-            <div className="text-center">
-              <h2 className="text-xl font-black text-white">
-                Caja Cerrada · Iniciar Turno
-              </h2>
-              <p className="mt-1 text-xs text-slate-400">
-                Para registrar cobros o movimientos debes abrir un turno con el saldo inicial de caja.
-              </p>
-            </div>
-
-            <form onSubmit={handleOpenShift} className="space-y-5">
-              {/* Turno */}
-              <div>
-                <label className="mb-2 block text-[11px] font-black uppercase tracking-wider text-slate-400">
-                  Turno de Trabajo *
-                </label>
-                <div className="grid grid-cols-2 gap-3">
-                  {(['MANANA', 'TARDE'] as const).map((t) => {
-                    const isActive = openShiftType === t;
-                    return (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => setOpenShiftType(t)}
-                        className={`flex flex-col items-center gap-2 rounded-xl border py-3.5 transition ${isActive
-                          ? 'border-[#7c5cff] bg-[#7c5cff]/15 text-[#a78bfa]'
-                          : 'border-white/8 bg-[#0b1220]/60 text-slate-400 hover:border-white/15 hover:bg-white/5'
-                          }`}
-                      >
-                        {t === 'MANANA' ? (
-                          <Sun className={`h-6 w-6 ${isActive ? 'text-[#fbbf24]' : ''}`} />
-                        ) : (
-                          <Moon className={`h-6 w-6 ${isActive ? 'text-[#818cf8]' : ''}`} />
-                        )}
-                        <span className="text-xs font-black">
-                          {t === 'MANANA' ? 'Turno Mañana' : 'Turno Tarde'}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Saldo Inicial */}
-              <div>
-                <label className="mb-1.5 block text-[11px] font-black uppercase tracking-wider text-slate-400">
-                  Saldo Anterior / Fondo Inicial (Bs.) *
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-500">
-                    Bs
-                  </span>
-                  <input
-                    type="number"
-                    step="0.10"
-                    min="0"
-                    required
-                    value={initialCashInput}
-                    onChange={(e) => setInitialCashInput(e.target.value)}
-                    placeholder="100.00"
-                    className="w-full rounded-xl border border-white/10 bg-[#0b1220]/80 py-2.5 pl-10 pr-3 text-sm font-black text-white placeholder-slate-600 focus:border-[#7c5cff] focus:outline-none"
-                  />
-                </div>
-                <p className="mt-1 text-[11px] text-slate-500">
-                  Dinero físico para cambio con el que se inicia la caja.
-                </p>
-                {openingSuggestion && openingSuggestion.cashCarryover > 0 && (
-                  <p className="mt-1 text-[11px] font-semibold text-[#fcd34d]">
-                    Cargado desde el cierre anterior: Bs {openingSuggestion.cashCarryover.toFixed(2)} en sueltos.
-                  </p>
-                )}
-              </div>
-
-              {/* Notas */}
-              <div>
-                <label className="mb-1.5 block text-[11px] font-bold text-slate-400">
-                  Notas / Observación (Opcional)
-                </label>
-                <input
-                  type="text"
-                  value={openNotes}
-                  onChange={(e) => setOpenNotes(e.target.value)}
-                  placeholder="Ej. Apertura a cargo de cajero..."
-                  className="w-full rounded-xl border border-white/10 bg-[#0b1220]/80 py-2 px-3 text-xs text-white placeholder-slate-600 focus:border-[#7c5cff] focus:outline-none"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={isOpening}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#C659A2] via-[#7c5cff] to-[#0387C0] py-3 text-xs font-black text-white shadow-lg transition hover:opacity-90 disabled:opacity-50"
-              >
-                {isOpening ? (
-                  <>
-                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-                    Iniciando Turno...
-                  </>
-                ) : (
-                  <>
-                    <Unlock className="h-4 w-4" />
-                    Abrir Turno de Caja
-                  </>
-                )}
-              </button>
-            </form>
-          </div>
-        </div>
+        <FormularioAperturaTurno
+          openShiftType={openShiftType}
+          setOpenShiftType={setOpenShiftType}
+          initialCashInput={initialCashInput}
+          setInitialCashInput={setInitialCashInput}
+          openNotes={openNotes}
+          setOpenNotes={setOpenNotes}
+          isOpening={isOpening}
+          openingSuggestion={openingSuggestion}
+          handleOpenShift={handleOpenShift}
+        />
       ) : (
         /* ══════════════════════════════════════════════════════════
             CASO 2 – TURNO ABIERTO
@@ -994,150 +695,22 @@ export default function CashDashboardPage() {
         <div className="space-y-6">
 
           {/* ── Turno header card ── */}
-          <div className="overflow-hidden rounded-[1.6rem] border border-white/8 bg-[#111a2e]/90 shadow-[0_20px_50px_rgba(0,0,0,.35)]">
-            {/* top strip */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/8 bg-[#0b1220]/60 px-5 py-4">
-              <div className="flex items-center gap-2.5">
-                <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#34d399]" />
-                <span className="text-sm font-black uppercase tracking-wide text-white">
-                  Turno Activo: {shift.shiftType === 'MANANA' ? 'Mañana (M)' : 'Tarde (T)'}
-                </span>
-                <span className="rounded-full border border-[#34d399]/30 bg-[#34d399]/10 px-2 py-0.5 text-[10px] font-black uppercase text-[#6ee7b7]">
-                  Abierto
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-400">
-                Apertura:{' '}
-                <strong className="text-slate-300">
-                  {formatStrict24h(shift.openedAt)}
-                </strong>{' '}
-                · Responsable:{' '}
-                <strong className="text-slate-300">@{shift.openedBy?.username || user?.username}</strong>
-              </p>
-            </div>
-
-            {/* Metric grid */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-3 sm:gap-4 sm:p-5">
-              {/* Saldo Anterior */}
-              <div className="rounded-2xl border border-white/8 bg-[#0b1220]/60 p-3 sm:p-4">
-                <div className="mb-1.5 flex items-center justify-between sm:mb-2">
-                  <span className="text-[9px] font-bold uppercase tracking-wide text-slate-400 sm:text-[11px] sm:tracking-wider">
-                    Saldo Anterior
-                  </span>
-                  {shift.canEditInitialCash && !isEditingInitialCash ? (
-                    <button type="button" onClick={startEditingInitialCash} className="flex h-6 items-center gap-1 rounded-md bg-[#7c5cff]/15 px-1.5 text-[9px] font-bold text-[#c4b5fd] transition hover:bg-[#7c5cff]/25" aria-label="Editar saldo anterior">
-                      <Pencil className="h-3 w-3" /> Editar
-                    </button>
-                  ) : (
-                    <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#7c5cff]/15 sm:h-7 sm:w-7">
-                      <Wallet className="h-3 w-3 text-[#a78bfa] sm:h-3.5 sm:w-3.5" />
-                    </div>
-                  )}
-                </div>
-                {isEditingInitialCash ? (
-                  <div className="space-y-1.5">
-                    <input type="number" min="0" step="0.10" value={initialCashEditInput} onChange={(e) => setInitialCashEditInput(e.target.value)} className="w-full rounded-lg border border-[#7c5cff]/50 bg-[#111a2e] px-2 py-1 text-base font-black text-white outline-none focus:border-[#a78bfa] sm:text-lg" aria-label="Nuevo saldo anterior" />
-                    <div className="flex gap-1.5">
-                      <button type="button" onClick={() => setIsEditingInitialCash(false)} className="flex-1 rounded-md bg-white/5 py-1 text-[9px] font-bold text-slate-300 hover:bg-white/10">Cancelar</button>
-                      <button type="button" onClick={saveInitialCash} disabled={isSavingInitialCash} className="flex-1 rounded-md bg-[#7c5cff] py-1 text-[9px] font-bold text-white hover:bg-[#8b72ff] disabled:opacity-50">{isSavingInitialCash ? '...' : 'Guardar'}</button>
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    <span className="block text-lg font-black text-white sm:text-2xl">Bs {shift.initialCash.toFixed(2)}</span>
-                    <span className="mt-0.5 block text-[9px] text-slate-500 sm:text-[10px]">Fondo inicial de caja</span>
-                  </>
-                )}
-              </div>
-
-              {/* Total Ingresos */}
-              <div className="rounded-2xl border border-[#34d399]/20 bg-[#34d399]/5 p-3 sm:p-4">
-                <div className="mb-1.5 flex items-center justify-between sm:mb-2">
-                  <span className="text-[9px] font-bold uppercase tracking-wide text-[#6ee7b7] sm:text-[11px] sm:tracking-wider">
-                    (+) Ingresos
-                  </span>
-                  <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#34d399]/15 sm:h-7 sm:w-7">
-                    <TrendingUp className="h-3 w-3 text-[#34d399] sm:h-3.5 sm:w-3.5" />
-                  </div>
-                </div>
-                <span className="block text-lg font-black text-[#34d399] sm:text-2xl">
-                  Bs {totalIngresos.toFixed(2)}
-                </span>
-                <div className="mt-1.5 space-y-0.5 text-[9px] text-slate-400 sm:text-[10px]">
-                  <div className="flex justify-between">
-                    <span>Efectivo:</span>
-                    <span className="font-bold text-slate-300">Bs {totalCashIngresos.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>QR:</span>
-                    <span className="font-bold text-slate-300">Bs {totalQrIngresos.toFixed(2)}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Total Egresos */}
-              <div className="rounded-2xl border border-[#fb7185]/20 bg-[#fb7185]/5 p-3 sm:p-4">
-                <div className="mb-1.5 flex items-center justify-between sm:mb-2">
-                  <span className="text-[9px] font-bold uppercase tracking-wide text-[#fda4af] sm:text-[11px] sm:tracking-wider">
-                    (-) Egresos
-                  </span>
-                  <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#fb7185]/15 sm:h-7 sm:w-7">
-                    <TrendingDown className="h-3 w-3 text-[#fb7185] sm:h-3.5 sm:w-3.5" />
-                  </div>
-                </div>
-                <span className="block text-lg font-black text-[#fb7185] sm:text-2xl">
-                  Bs {totalEgresos.toFixed(2)}
-                </span>
-                <div className="mt-1.5 space-y-0.5 text-[9px] text-slate-400 sm:text-[10px]">
-                  <div className="flex justify-between">
-                    <span>Efectivo:</span>
-                    <span className="font-bold text-slate-300">Bs {shift.totalCashOut.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>QR:</span>
-                    <span className="font-bold text-slate-300">Bs {shift.totalQrOut.toFixed(2)}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Saldo por método */}
-              <div className="rounded-2xl border border-[#FDD263]/20 bg-gradient-to-br from-[#FDD263]/10 to-[#fbbf24]/5 p-3 sm:p-4">
-                <div className="mb-1.5 flex items-center justify-between sm:mb-2">
-                  <span className="text-[9px] font-bold uppercase tracking-wide text-[#fcd34d] sm:text-[11px] sm:tracking-wider">
-                    Saldo caja + QR
-                  </span>
-                  <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#FDD263]/15 sm:h-7 sm:w-7">
-                    <Banknote className="h-3 w-3 text-[#FDD263] sm:h-3.5 sm:w-3.5" />
-                  </div>
-                </div>
-                <span className="block text-lg font-black text-[#fcd34d] sm:text-2xl">
-                  Bs {total.toFixed(2)}
-                </span>
-                <div className="mt-1.5 space-y-0.5 text-[9px] text-slate-400 sm:text-[10px]">
-                  <div className="flex justify-between">
-                    <span>Efectivo</span>
-                    <span className="font-bold text-slate-300">Bs {totalCashBalance.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>QR: </span>
-                    <span className="font-bold text-slate-300">Bs {totalQrBalance.toFixed(2)}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between border-t border-white/8 bg-[#0b1220]/35 px-4 py-3 sm:px-5">
-              <div className="flex items-center gap-2 text-xs font-bold text-slate-300">
-                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#0387C0]/15 text-[#67e8f9]">
-                  <Users className="h-3.5 w-3.5" />
-                </span>
-                Total de estadías activas
-              </div>
-              <span className="rounded-full border border-[#67e8f9]/25 bg-[#0387C0]/10 px-2.5 py-1 text-sm font-black text-[#a5f3fc]">
-                {activeStayCount}
-              </span>
-            </div>
-          </div>
+          <ResumenTurno
+            shift={shift}
+            username={user?.username}
+            activeStayCount={activeStayCount}
+            isEditingInitialCash={isEditingInitialCash}
+            initialCashEditInput={initialCashEditInput}
+            setInitialCashEditInput={setInitialCashEditInput}
+            onCancelEdit={() => setIsEditingInitialCash(false)}
+            isSavingInitialCash={isSavingInitialCash}
+            startEditingInitialCash={startEditingInitialCash}
+            saveInitialCash={saveInitialCash}
+            totalCashBalance={totalCashBalance}
+            totalQrBalance={totalQrBalance}
+            totalCashIngresos={totalCashIngresos}
+            totalQrIngresos={totalQrIngresos}
+          />
 
           {/* ── Tabs ── */}
           <div className="flex gap-1.5 overflow-x-auto rounded-2xl border border-white/8 bg-[#111a2e]/90 p-1.5">
@@ -1252,353 +825,33 @@ export default function CashDashboardPage() {
                   ) : (
                     <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
                       {filteredPendingStays.map((stay) => {
-                        const isExternal = Boolean(stay.isExternalSale || stay.notes?.includes('VENTA_EXTERNA') || stay.requestedHours === 0);
+                        const isExternal = isExternalSale(stay);
 
                         if (isExternal) {
-                          const unpaidOrders = (stay.additionalOrders || []).filter((o) => !o.isPaid);
-                          const productsSubtotal = unpaidOrders.reduce((sum, item) => sum + (item.unitPrice || 0) * (item.quantity || 1), 0);
-
                           return (
-                            <div
+                            <TarjetaVentaExterna
                               key={stay.id}
-                              className="jar-enter flex flex-col justify-between overflow-hidden rounded-[1.6rem] border border-emerald-500/40 bg-gradient-to-b from-[#11242e]/90 to-[#0e1b29]/90 shadow-[0_20px_50px_rgba(0,0,0,.35)] ring-1 ring-emerald-500/20"
-                            >
-                              {/* Cabecera Venta Externa */}
-                              <div className="border-b border-white/8 bg-[#0b1b1f]/70 px-5 py-4">
-                                <div className="flex items-start justify-between gap-2">
-                                  <div className="min-w-0">
-                                    <div className="flex items-center gap-2">
-                                      <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">
-                                        <ShoppingBag className="h-4 w-4" />
-                                      </span>
-                                      <div>
-                                        <h5 className="truncate text-3xl font-black text-white">
-                                          {formatStrict24h(stay.startTime, stay.clientName)}
-                                        </h5>
-                                      </div>
-                                    </div>
-
-                                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-400">
-                                      <span className="inline-flex items-center gap-1 font-bold text-emerald-300 bg-emerald-500/15 px-2 py-0.5 rounded-md border border-emerald-500/30">
-                                        🛍️ Venta Externa (Sin sala)
-                                      </span>
-                                      <span className="inline-flex items-center gap-1 font-mono text-slate-400 bg-[#0b1220] px-2 py-0.5 rounded-md border border-white/5">
-                                        ⏱ {formatStrict24h(stay.startTime)}
-                                      </span>
-                                    </div>
-                                  </div>
-
-                                  <span className="shrink-0 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[12px] font-bold text-emerald-300">
-                                    1 pers.
-                                  </span>
-                                </div>
-
-                                {stay.notes && !stay.notes.includes('VENTA_EXTERNA') && (
-                                  <div className="mt-2 text-xs text-slate-300 bg-white/5 px-2.5 py-1 rounded-lg border border-white/5">
-                                    Nota: {stay.notes}
-                                  </div>
-                                )}
-                              </div>
-
-                              {/* Cuerpo Venta Externa */}
-                              <div className="p-5 space-y-4">
-                                <div className="space-y-2 rounded-2xl border border-white/8 bg-[#0b1220]/70 p-3.5">
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-[11px] font-black uppercase tracking-wider text-slate-300">
-                                      Productos de Cafetería ({unpaidOrders.length}):
-                                    </span>
-                                  </div>
-
-                                  {unpaidOrders.length > 0 ? (
-                                    <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                                      {unpaidOrders.map((item) => (
-                                        <div key={item.id} className="flex items-center justify-between gap-2 text-xs py-1.5 px-2 rounded-lg bg-white/5 border border-white/5">
-                                          <div className="flex items-center gap-2 min-w-0">
-                                            <Coffee className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                                            <span className="font-semibold text-white truncate">{item.name}</span>
-                                            <span className="text-[10px] text-slate-400">x{item.quantity}</span>
-                                          </div>
-                                          <span className="font-mono font-bold text-emerald-300 shrink-0">
-                                            Bs {Number((item.unitPrice || 0) * item.quantity).toFixed(2)}
-                                          </span>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  ) : (
-                                    <div className="py-4 text-center text-xs text-slate-400">
-                                      No hay productos cargados en este pedido todavía.
-                                    </div>
-                                  )}
-
-                                  <div className="pt-2 border-t border-white/8 flex justify-between items-center text-xs">
-                                    <span className="text-slate-400 font-bold">Total a cobrar:</span>
-                                    <span className="font-mono font-black text-emerald-400 text-sm">
-                                      Bs {productsSubtotal.toFixed(2)}
-                                    </span>
-                                  </div>
-                                </div>
-
-                                {/* Botón de cobro venta externa */}
-                                <div className="pt-2 border-t border-white/8">
-                                  <button
-                                    type="button"
-                                    onClick={() => handlePayExternalSale(stay)}
-                                    className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-[#34d399] py-2.5 px-4 text-xs font-black text-white shadow-md transition hover:brightness-110 active:scale-[0.99] cursor-pointer"
-                                  >
-                                    <Banknote className="h-4 w-4 text-white shrink-0" />
-                                    <span>Cobrar Venta Externa (Bs {productsSubtotal.toFixed(2)})</span>
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
+                              stay={stay}
+                              onPay={handlePayExternalSale}
+                              isAdministrator={isAdministrator}
+                              onDeleteStay={setStayToDelete}
+                            />
                           );
                         }
 
-                        const finalizedCount = stay.finalizedUnpaidCount || 0;
-                        const activeCount = stay.activeMembersCount || 0;
-                        const paidCount = stay.paidMembersCount || 0;
-                        const hasMembers = stay.members && stay.members.length > 0;
-                        const selectedForStay = selectedMembersByStay[stay.id] || [];
-                        const unpaidMembers = (stay.members || []).filter((m) => m.paymentStatus !== 'PAGADO');
-                        const unpaidMembersCount = unpaidMembers.length;
-                        const isAllUnpaidSelected =
-                          unpaidMembersCount > 0 &&
-                          unpaidMembers.every((m) => selectedForStay.includes(m.id)) &&
-                          selectedForStay.length >= unpaidMembersCount;
-
                         return (
-                          <div
+                          <TarjetaEstadiaPendiente
                             key={stay.id}
-                            className={`jar-enter flex flex-col justify-between overflow-hidden rounded-[1.6rem] border bg-[#111a2e]/90 shadow-[0_20px_50px_rgba(0,0,0,.35)] transition ${selectedForStay.length > 0
-                              ? 'border-[#7c5cff]/70 shadow-[0_20px_50px_rgba(124,92,255,.2)] ring-1 ring-[#7c5cff]/30'
-                              : 'border-white/8'
-                              }`}
-                          >
-                            {/* Cabecera del Grupo: Identificación principal por hora 24h */}
-                            <div className="border-b border-white/8 bg-[#0b1220]/60 px-5 py-4">
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-2">
-                                    <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-gradient-to-br from-[#7c5cff]/30 to-[#C659A2]/30 text-[#d8b4fe] border border-white/10 shrink-0">
-                                      <Clock3 className="h-4 w-4 text-[#7dd3fc]" />
-                                    </span>
-                                    <div>
-                                      <div className="flex items-center gap-2">
-                                        <h5 className="truncate text-3xl font-black text-white">
-                                          {formatStrict24h(stay.startTime, stay.clientName)}
-                                        </h5>
-                                      </div>
-                                    </div>
-                                  </div>
-
-                                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[30px] text-slate-400">
-                                    <span className="inline-flex items-center gap-1 font-mono font-bold text-[#7dd3fc] bg-[#0b1220] px-2 py-0.5 rounded-md border border-white/5">
-                                      ⏱ {formatStopwatch(stay.startTime, stay.endTime, stay.status, stay.totalMinutes)}
-                                    </span>
-                                  </div>
-                                </div>
-
-                                <span className="shrink-0 rounded-full border border-white/10 bg-[#0b1220] px-2.5 py-0.5 text-[12px] font-bold text-slate-300">
-                                  {stay.peopleCount} pers.
-                                </span>
-                              </div>
-
-                              {/* Badges de estado del grupo */}
-                              <div className="mt-2.5 flex flex-wrap gap-1.5">
-                                {activeCount > 0 && (
-                                  <span className="rounded-full border border-[#818cf8]/30 bg-[#7c5cff]/15 px-2 py-0.5 text-[10px] font-bold text-[#a78bfa]">
-                                    🟢 {activeCount} en sala
-                                  </span>
-                                )}
-                                {finalizedCount > 0 && (
-                                  <span className="rounded-full border border-[#34d399]/30 bg-[#34d399]/10 px-2 py-0.5 text-[10px] font-black uppercase text-[#6ee7b7]">
-                                    ⚡ {finalizedCount} tiempo detenido
-                                  </span>
-                                )}
-                                {paidCount > 0 && (
-                                  <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-bold text-slate-400">
-                                    ✓ {paidCount} ya pagado{paidCount > 1 ? 's' : ''}
-                                  </span>
-                                )}
-                                {selectedForStay.length > 0 && (
-                                  <span className="rounded-full border border-[#7c5cff]/40 bg-[#7c5cff]/20 px-2 py-0.5 text-[10px] font-black text-[#c4b5fd]">
-                                    👤 {selectedForStay.length} seleccionado{selectedForStay.length > 1 ? 's' : ''} para cobro
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-
-                            {/* Cuerpo de la Tarjeta */}
-                            <div className="p-5 space-y-4">
-                              {/* Integrantes del Grupo */}
-                              {hasMembers ? (
-                                <div className="space-y-2 rounded-2xl border border-white/8 bg-[#0b1220]/70 p-3.5">
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-[11px] font-black uppercase tracking-wider text-slate-300">
-                                      Integrantes ({stay.members?.length}):
-                                    </span>
-                                    {unpaidMembersCount > 0 && (
-                                      <button
-                                        type="button"
-                                        onClick={() => selectAllUnpaidMembers(stay)}
-                                        className="text-[10px] font-bold text-[#7dd3fc] hover:underline transition"
-                                      >
-                                        {isAllUnpaidSelected ? 'Deseleccionar todos' : 'Seleccionar todos'}
-                                      </button>
-                                    )}
-                                  </div>
-
-                                  <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                                    {stay.members?.map((member) => {
-                                      const isPaid = member.paymentStatus === 'PAGADO';
-                                      const isSelected = selectedForStay.includes(member.id);
-                                      const nowMs = Date.now();
-                                      const memberMinutes =
-                                        member.status === 'FINALIZADO' && member.totalMinutes
-                                          ? member.totalMinutes
-                                          : Math.max(1, Math.ceil((nowMs - new Date(member.startTime).getTime()) / 60000));
-                                      const memberPrice = getPricingForMinutes(memberMinutes, activePricingScheme);
-                                      const memberPerks = getComplimentaryPerks(memberMinutes, activePricingScheme);
-
-                                      return (
-                                        <div
-                                          key={member.id}
-                                          onClick={() => {
-                                            if (!isPaid) {
-                                              toggleMemberSelection(stay.id, member.id);
-                                            }
-                                          }}
-                                          className={`flex items-center justify-between gap-2.5 rounded-xl border p-2.5 text-xs transition select-none ${isPaid
-                                            ? 'border-[#34d399]/40 bg-[#34d399]/10 text-white cursor-default'
-                                            : isSelected
-                                              ? 'border-[#7c5cff] bg-[#7c5cff]/20 text-white ring-2 ring-[#7c5cff] shadow-[0_0_15px_rgba(124,92,255,0.25)] cursor-pointer'
-                                              : 'border-white/10 bg-[#111a2e]/60 text-slate-300 hover:border-[#7c5cff]/50 hover:bg-[#7c5cff]/5 cursor-pointer'
-                                            }`}
-                                        >
-                                          {/* Indicador / Checkbox: check si ya está pagado o checkbox interactivo */}
-                                          <div
-                                            className="shrink-0 flex items-center"
-                                            onClick={(e) => {
-                                              if (!isPaid) {
-                                                e.stopPropagation();
-                                                toggleMemberSelection(stay.id, member.id);
-                                              }
-                                            }}
-                                          >
-                                            {isPaid ? (
-                                              <span
-                                                className="flex h-4 w-4 items-center justify-center rounded bg-[#34d399]/20 text-[10px] font-black text-[#34d399]"
-                                                title="Integrante ya pagado"
-                                              >
-                                                ✓
-                                              </span>
-                                            ) : (
-                                              <input
-                                                type="checkbox"
-                                                checked={isSelected}
-                                                onChange={() => toggleMemberSelection(stay.id, member.id)}
-                                                className="h-4 w-4 rounded border-white/20 bg-[#0b1220] text-[#7c5cff] accent-[#7c5cff] cursor-pointer"
-                                                title="Seleccionar para cobrar"
-                                              />
-                                            )}
-                                          </div>
-
-                                          {/* Info integrante */}
-                                          <div className="min-w-0 flex-1">
-                                            <div className="flex items-center gap-1.5">
-                                              <User
-                                                className={`h-3.5 w-3.5 shrink-0 ${isPaid ? 'text-[#34d399]' : 'text-slate-400'
-                                                  }`}
-                                              />
-                                              <button
-                                                type="button"
-                                                onClick={(e) => {
-                                                  e.stopPropagation();
-                                                  handleRenameMember(stay.id, member.id, member.name);
-                                                }}
-                                                className="truncate font-bold text-white hover:underline text-left cursor-pointer"
-                                                title="Click para cambiar nombre"
-                                              >
-                                                {member.name}
-                                              </button>
-                                              {isPaid && (
-                                                <span className="rounded-full px-2 py-0.5 text-[9px] font-black uppercase bg-[#34d399]/20 text-[#6ee7b7] border border-[#34d399]/40">
-                                                  ✓ Pagado
-                                                </span>
-                                              )}
-                                            </div>
-
-                                            <div className="mt-1 text-[11px] text-slate-400 flex flex-wrap items-center gap-1.5 font-mono">
-                                              {isPaid ? (
-                                                <span className="text-[#6ee7b7] font-semibold">
-                                                  Saldado ({member.totalMinutes || 1} min) · Bs {getPricingForMinutes(member.totalMinutes || 1, activePricingScheme)}
-                                                </span>
-                                              ) : member.status === 'FINALIZADO' ? (
-                                                <span className="text-[#6ee7b7] font-bold">
-                                                  ⏱ Detenido: {formatStopwatch(member.startTime, member.endTime, member.status, member.totalMinutes)} · Bs {memberPrice}
-                                                </span>
-                                              ) : (
-                                                <span className="text-[#a78bfa] font-bold">
-                                                  ⏱ {formatStopwatch(member.startTime, member.endTime, member.status)} · Bs {memberPrice}
-                                                </span>
-                                              )}
-
-                                              {/* Badges de cortesías ganadas por tarifa Bs 15 / Bs 24 */}
-                                              {memberPerks.map((p, idx) => (
-                                                <span
-                                                  key={idx}
-                                                  className="rounded px-1.5 py-0.5 text-[9px] font-bold bg-[#FDD263]/15 text-[#fcd34d] border border-[#FDD263]/30 font-sans"
-                                                  title={p}
-                                                >
-                                                  {p.includes('24') ? '1er snack o bebida' : '2do snack o bebida'}
-                                                </span>
-                                              ))}
-                                            </div>
-                                          </div>
-                                        </div>
-                                      );
-                                    })}
-                                  </div>
-                                </div>
-                              ) : (
-                                /* Caso legacy */
-                                <div className="rounded-xl border border-white/8 bg-[#0b1220]/60 p-3 space-y-2">
-                                  <div className="flex justify-between items-center text-xs">
-                                    <span className="text-slate-400">Permanencia Grupo:</span>
-                                    <span className="font-black text-white text-sm">
-                                      {stay.totalMinutes || 0} min
-                                    </span>
-                                  </div>
-                                </div>
-                              )}
-
-                              {/* ── BOTÓN DE COBRO UNIFICADO ── */}
-                              <div className="pt-2 border-t border-white/8">
-                                {unpaidMembersCount === 0 ? (
-                                  <div className="flex items-center justify-center gap-2 rounded-xl border border-[#34d399]/30 bg-[#34d399]/10 py-2.5 px-3 text-xs font-black text-[#6ee7b7]">
-                                    <CheckCircle2 className="h-4 w-4 text-[#34d399]" />
-                                    <span>Grupo Totalmente Saldado</span>
-                                  </div>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    disabled={selectedForStay.length === 0}
-                                    onClick={() => handlePaySelected(stay)}
-                                    className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0387C0] via-[#7c5cff] to-[#34d399] py-2.5 px-4 text-xs font-black text-white shadow-md transition hover:brightness-110 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                                  >
-                                    <>
-                                      <Banknote className="h-4 w-4 text-[#34d399] shrink-0" />
-                                      <span>
-                                        {selectedForStay.length === 0
-                                          ? 'Selecciona personas para cobrar'
-                                          : `Cobrar (${selectedForStay.length} ${selectedForStay.length === 1 ? 'persona' : 'personas'})`}
-                                      </span>
-                                    </>
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          </div>
+                            stay={stay}
+                            currentTime={currentTime}
+                            activePricingScheme={activePricingScheme}
+                            selectedForStay={selectedMembersByStay[stay.id] || []}
+                            toggleMemberSelection={toggleMemberSelection}
+                            selectAllUnpaidMembers={selectAllUnpaidMembers}
+                            handlePaySelected={handlePaySelected}
+                            isAdministrator={isAdministrator}
+                            onDeleteStay={setStayToDelete}
+                          />
                         );
                       })}
                     </div>
@@ -1612,515 +865,57 @@ export default function CashDashboardPage() {
               TAB: INGRESOS Y EGRESOS
           ══════════════════════════════════ */}
           {activeTab === 'movements' && (
-            <div className="overflow-hidden rounded-[1.6rem] border border-white/8 bg-[#111a2e]/90 shadow-[0_20px_50px_rgba(0,0,0,.35)]">
-              {/* header */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/8 bg-[#0b1220]/60 px-5 py-4">
-                <h3 className="text-xs font-black uppercase tracking-wider text-white">
-                  Detalle de Ingresos y Egresos
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMovementToEdit(null);
-                    setIsMovementModalOpen(true);
-                  }}
-                  className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#C659A2] via-[#7c5cff] to-[#0387C0] px-3.5 py-1.5 text-xs font-black text-white shadow-sm transition hover:opacity-90"
-                >
-                  <ArrowUpRight className="h-3.5 w-3.5" /> + Nuevo Registro
-                </button>
-              </div>
-
-              {shift.movements.length === 0 ? (
-                <div className="py-12 text-center text-xs text-slate-500">
-                  No hay egresos ni ingresos registrados en este turno.
-                </div>
-              ) : (
-                <>
-                  {/* Mobile list */}
-                  <div className="divide-y divide-white/6 md:hidden">
-                    {shift.movements.map((m) => (
-                      <div key={m.id} className="flex items-start justify-between gap-3 p-4">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase ${m.type === 'EGRESO'
-                                ? 'border-[#fb7185]/30 bg-[#fb7185]/10 text-[#fda4af]'
-                                : 'border-[#34d399]/30 bg-[#34d399]/10 text-[#6ee7b7]'
-                                }`}
-                            >
-                              {m.type}
-                            </span>
-                            <span className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase ${m.method === 'QR'
-                              ? 'border-[#818cf8]/30 bg-[#7c5cff]/15 text-[#a78bfa]'
-                              : 'border-[#34d399]/30 bg-[#34d399]/10 text-[#6ee7b7]'
-                              }`}>
-                              {m.method || 'EFECTIVO'}
-                            </span>
-                            <span className="text-[11px] text-slate-500">
-                              {formatStrict24h(m.createdAt)}
-                            </span>
-                          </div>
-                          <p className="mt-1.5 text-xs font-bold text-slate-200">{m.reason}</p>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-2">
-                          <span className={`text-sm font-black ${m.type === 'EGRESO' ? 'text-[#fb7185]' : 'text-[#34d399]'}`}>
-                            {m.type === 'EGRESO' ? '-' : '+'} Bs {Number(m.amount).toFixed(2)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setMovementToEdit(m)}
-                            className="rounded-lg border border-white/10 p-1.5 text-slate-400 transition hover:border-[#7c5cff]/45 hover:bg-[#7c5cff]/15 hover:text-[#c4b5fd]"
-                            aria-label={`Editar ${m.type.toLowerCase()} ${m.reason}`}
-                            title="Editar monto o medio"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Desktop table */}
-                  <div className="hidden overflow-x-auto md:block">
-                    <table className="w-full text-left text-xs">
-                      <thead className="border-b border-white/6 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                        <tr>
-                          <th className="px-5 py-3">Hora</th>
-                          <th className="px-5 py-3">Tipo</th>
-                          <th className="px-5 py-3">Concepto / Motivo</th>
-                          <th className="px-5 py-3 text-center">Medio</th>
-                          <th className="px-5 py-3 text-right">Monto</th>
-                          <th className="px-5 py-3 text-right">Acción</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-white/6">
-                        {shift.movements.map((m) => (
-                          <tr key={m.id} className="transition hover:bg-white/3">
-                            <td className="px-5 py-3 text-slate-500">
-                              {formatStrict24h(m.createdAt)}
-                            </td>
-                            <td className="px-5 py-3">
-                              <span
-                                className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase ${m.type === 'EGRESO'
-                                  ? 'border-[#fb7185]/30 bg-[#fb7185]/10 text-[#fda4af]'
-                                  : 'border-[#34d399]/30 bg-[#34d399]/10 text-[#6ee7b7]'
-                                  }`}
-                              >
-                                {m.type}
-                              </span>
-                            </td>
-                            <td className="px-5 py-3 font-bold text-slate-200">{m.reason}</td>
-                            <td className="px-5 py-3 text-center">
-                              <span className="text-[11px] font-bold text-slate-400">
-                                {m.method || 'EFECTIVO'}
-                              </span>
-                            </td>
-                            <td className="px-5 py-3 text-right font-black">
-                              <span className={m.type === 'EGRESO' ? 'text-[#fb7185]' : 'text-[#34d399]'}>
-                                {m.type === 'EGRESO' ? '-' : '+'}Bs {Number(m.amount).toFixed(2)}
-                              </span>
-                            </td>
-                            <td className="px-5 py-3 text-right">
-                              <button
-                                type="button"
-                                onClick={() => setMovementToEdit(m)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-[10px] font-black text-slate-300 transition hover:border-[#7c5cff]/45 hover:bg-[#7c5cff]/15 hover:text-[#c4b5fd]"
-                              >
-                                <Pencil className="h-3 w-3" /> Editar
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </>
-              )}
-            </div>
+            <PestanaMovimientos
+              movements={movementsList.length > 0 || (adminMovementDate || adminMovementShift !== 'TODOS') ? movementsList : (shift.movements || [])}
+              onNew={() => {
+                setMovementToEdit(null);
+                setIsMovementModalOpen(true);
+              }}
+              onEdit={(movement) => {
+                if (shift.movements.some(({ id }) => id === movement.id)) {
+                  setMovementToEdit(movement);
+                } else {
+                  setErrorMsg('Solo se pueden corregir movimientos del turno abierto.');
+                }
+              }}
+              isAdministrator={isAdministrator}
+              movementDate={adminMovementDate}
+              setMovementDate={setAdminMovementDate}
+              movementShift={adminMovementShift}
+              setMovementShift={setAdminMovementShift}
+              isLoadingMovements={isLoadingMovements}
+            />
           )}
 
           {/* ══════════════════════════════════
               TAB: COBROS REALIZADOS
           ══════════════════════════════════ */}
           {activeTab === 'payments' && (
-            <div className="overflow-hidden rounded-[1.6rem] border border-white/8 bg-[#111a2e]/90 shadow-[0_20px_50px_rgba(0,0,0,.35)]">
-              {/* Header de la pestaña */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/8 bg-[#0b1220]/60 px-5 py-4">
-                <div>
-                  <h3 className="text-xs font-black uppercase tracking-wider text-white flex items-center gap-2">
-                    <Receipt className="h-4 w-4 text-[#34d399]" />
-                    {isAdministrator ? 'Historial y Desglose de Cobros' : 'Historial y Desglose de Cobros del Turno'}
-                  </h3>
-                  <p className="text-[11px] text-slate-400 mt-0.5">
-                    {isAdministrator
-                      ? 'Consulta cobros por fecha y turno. El historial solo está disponible para Administración.'
-                      : 'Registro detallado de los cobros realizados durante tu turno actual.'}
-                  </p>
-                </div>
-
-                {displayedPayments.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-xl border border-white/10 bg-[#0b1220] px-3 py-1.5 text-xs font-bold text-slate-300">
-                      Total Cobrado: <strong className="text-[#34d399] font-mono">Bs {displayedPayments.reduce((sum, payment) => sum + Number(payment.amount), 0).toFixed(2)}</strong>
-                    </span>
-                    <span className="rounded-xl border border-[#7c5cff]/30 bg-[#7c5cff]/15 px-2.5 py-1.5 text-xs font-bold text-[#c4b5fd]">
-                      {displayedPayments.length} {displayedPayments.length === 1 ? 'cobro registrado' : 'cobros registrados'}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              {isAdministrator && (
-                <div className="flex flex-col gap-2 border-b border-white/8 bg-[#0b1220]/35 p-3 sm:flex-row sm:items-center sm:px-5">
-                  <label className="flex items-center gap-2 text-[11px] font-bold text-slate-400">
-                    Fecha
-                    <input
-                      type="date"
-                      value={adminPaymentDate}
-                      onChange={(e) => setAdminPaymentDate(e.target.value)}
-                      className="rounded-lg border border-white/10 bg-[#09101c] px-2 py-1.5 text-xs text-white outline-none focus:border-[#7c5cff]"
-                    />
-                  </label>
-                  <label className="flex items-center gap-2 text-[11px] font-bold text-slate-400">
-                    Turno
-                    <select
-                      value={adminPaymentShift}
-                      onChange={(e) => setAdminPaymentShift(e.target.value as 'TODOS' | 'MANANA' | 'TARDE')}
-                      className="rounded-lg border border-white/10 bg-[#09101c] px-2 py-1.5 text-xs text-white outline-none focus:border-[#7c5cff]"
-                    >
-                      <option value="TODOS">Todos</option>
-                      <option value="MANANA">Mañana</option>
-                      <option value="TARDE">Tarde</option>
-                    </select>
-                  </label>
-                  {(adminPaymentDate || adminPaymentShift !== 'TODOS') && (
-                    <button
-                      type="button"
-                      onClick={() => { setAdminPaymentDate(''); setAdminPaymentShift('TODOS'); }}
-                      className="self-start rounded-lg px-2 py-1.5 text-[11px] font-bold text-slate-400 transition hover:bg-white/5 hover:text-white sm:self-auto"
-                    >
-                      Limpiar filtros
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {isLoadingAdminPayments ? (
-                <div className="py-12 text-center text-xs text-slate-400">Cargando cobros…</div>
-              ) : displayedPayments.length === 0 ? (
-                <div className="py-12 text-center text-xs text-slate-500">
-                  {isAdministrator ? 'No hay cobros para los filtros seleccionados.' : 'Aún no se han registrado cobros en este turno.'}
-                </div>
-              ) : (
-                <>
-                  {/* Buscador de cobros por hora / identificador / recibo */}
-                  <div className="border-b border-white/8 bg-[#0b1220]/40 p-3 sm:px-5 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-                    <div className="relative flex-1 max-w-md">
-                      <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                      <input
-                        type="text"
-                        value={paymentSearchQuery}
-                        onChange={(e) => setPaymentSearchQuery(e.target.value)}
-                        placeholder="Filtrar cobro por hora (ej. 14:30), recibo o notas..."
-                        className="w-full rounded-xl border border-white/10 bg-[#09101c] py-2 pl-9 pr-8 text-xs text-white placeholder-slate-500 font-medium focus:border-[#7c5cff] focus:outline-none focus:ring-1 focus:ring-[#7c5cff] transition"
-                      />
-                      {paymentSearchQuery && (
-                        <button
-                          type="button"
-                          onClick={() => setPaymentSearchQuery('')}
-                          aria-label="Limpiar búsqueda"
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition p-0.5"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-                    <span className="text-[11px] font-mono text-slate-400">
-                      Mostrando {filteredPayments.length} de {displayedPayments.length} cobros
-                    </span>
-                  </div>
-
-                  {filteredPayments.length === 0 ? (
-                    <div className="py-12 text-center text-xs text-slate-400 space-y-2">
-                      <p>No se encontraron cobros que coincidan con &ldquo;{paymentSearchQuery}&rdquo;.</p>
-                      <button
-                        type="button"
-                        onClick={() => setPaymentSearchQuery('')}
-                        className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-white/10 hover:text-white transition"
-                      >
-                        Limpiar filtro
-                      </button>
-                    </div>
-                  ) : (
-                    <>
-                      {/* Vista Móvil: Tarjetas */}
-                      <div className="divide-y divide-white/6 md:hidden">
-                        {filteredPayments.map((p) => {
-                          const cashierName = p.user?.firstName || p.user?.username || 'Cajero';
-                          const isExternal = Boolean(
-                            p.stay?.notes?.includes('VENTA_EXTERNA') ||
-                            p.notes?.includes('VENTA_EXTERNA') ||
-                            p.notes?.includes('Venta Externa') ||
-                            (p.stay && p.stay.requestedHours === 0)
-                          );
-                          const groupIdent = p.stay?.clientName || formatStrict24h(p.startTime, 'Grupo');
-                          const pCount = isExternal ? 1 : (p.peopleCount || (p.details ? p.details.filter((d) => d.type === 'ESTADIA').length : null) || 1);
-                          const endHour = formatStrict24h(p.endTime || p.createdAt);
-                          let totalMins = p.totalMinutes || (p.details ? Math.max(0, ...p.details.map((d) => d.totalMinutes || 0)) : 0) || 0;
-                          if (isExternal && totalMins === 0 && p.startTime) {
-                            try {
-                              const startMs = new Date(p.startTime).getTime();
-                              const endMs = new Date(p.endTime || p.createdAt).getTime();
-                              totalMins = Math.max(1, Math.round((endMs - startMs) / 60000));
-                            } catch {}
-                          }
-
-                          return (
-                            <div key={p.id} className="p-4 space-y-3">
-                              {/* Cabecera Móvil */}
-                              <div className="flex items-start justify-between gap-2">
-                                <div>
-
-                                  <h4 className="mt-0.5 text-sm font-black text-white flex items-center gap-1.5">
-                                    <Clock3 className="h-3.5 w-3.5 text-[#38bdf8]" />
-                                    {groupIdent}
-                                    {isExternal && (
-                                      <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 text-[9px] font-bold text-emerald-400">
-                                        Venta Externa
-                                      </span>
-                                    )}
-                                  </h4>
-                                  <p className="text-[11px] text-slate-400">
-                                    Cajero: <strong className="text-slate-300">{cashierName}</strong>
-                                  </p>
-                                </div>
-
-                                <div className="text-right">
-                                  <span className="block text-base font-black text-[#34d399] font-mono">
-                                    Bs {Number(p.amount).toFixed(2)}
-                                  </span>
-                                  {p.isAmountModified && p.modificationReason && (
-                                    <span className="mt-0.5 inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
-                                      <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
-                                      {p.modificationReason}
-                                    </span>
-                                  )}
-                                  <span
-                                    className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-[9px] font-black uppercase ${p.method === 'QR'
-                                      ? 'border border-[#818cf8]/30 bg-[#7c5cff]/15 text-[#a78bfa]'
-                                      : p.method === 'MIXTO'
-                                        ? 'border border-amber-500/30 bg-amber-500/15 text-amber-300'
-                                        : 'border border-[#34d399]/30 bg-[#34d399]/10 text-[#6ee7b7]'
-                                      }`}
-                                  >
-                                    {p.method}
-                                  </span>
-                                </div>
-                              </div>
-
-                              {/* Métricas rápidas */}
-                              <div className="grid grid-cols-3 gap-2 rounded-xl border border-white/6 bg-[#0b1220]/60 p-2.5 text-center text-[11px]">
-                                <div>
-                                  <span className="block text-[10px] text-slate-500 uppercase">Personas</span>
-                                  <strong className="text-white font-bold">{pCount} pers.</strong>
-                                </div>
-                                <div>
-                                  <span className="block text-[10px] text-slate-500 uppercase">Hora Salida</span>
-                                  <strong className="text-[#38bdf8] font-mono">{endHour}</strong>
-                                </div>
-                                <div>
-                                  <span className="block text-[10px] text-slate-500 uppercase">Permanencia</span>
-                                  <strong className="text-[#a78bfa] font-mono">{totalMins > 0 ? `${totalMins} min` : '--'}</strong>
-                                </div>
-                              </div>
-
-                              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                                <button
-                                  type="button"
-                                  onClick={() => setReceiptModalPayment(p)}
-                                  className="flex items-center justify-center gap-2 rounded-xl border border-[#34d399]/30 bg-[#34d399]/10 py-2.5 text-xs font-black text-[#6ee7b7] transition hover:bg-[#34d399]/20"
-                                  title="Ver Comprobante / Ticket"
-                                >
-                                  <Receipt className="h-4 w-4" />
-                                  Ver Ticket / Comprobante
-                                </button>
-                                {canCorrectPaymentMethod(p) && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setPaymentMethodCorrection(p)}
-                                    className="flex items-center justify-center gap-2 rounded-xl border border-[#38bdf8]/30 bg-[#38bdf8]/10 py-2.5 text-xs font-black text-[#7dd3fc] transition hover:bg-[#38bdf8]/20"
-                                  >
-                                    <Pencil className="h-3.5 w-3.5" /> Corregir medio
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      {/* Vista Desktop: Tabla */}
-                      <div className="hidden overflow-x-auto md:block">
-                        <table className="w-full text-left text-xs">
-                          <thead className="border-b border-white/8 bg-[#0b1220]/80 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                            <tr>
-                              <th className="px-4 py-3.5">Grupo</th>
-                              <th className="px-4 py-3.5">Cajero</th>
-                              <th className="px-4 py-3.5 text-center">Personas</th>
-                              <th className="px-4 py-3.5 text-center">Hora Final</th>
-                              <th className="px-4 py-3.5 text-center">Permanencia</th>
-                              <th className="px-4 py-3.5 text-center">Método</th>
-                              <th className="px-4 py-3.5 text-right">Monto Total</th>
-                              <th className="px-4 py-3.5 text-center">Acciones</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-white/6">
-                            {filteredPayments.map((p) => {
-                              const cashierName = p.user?.username || p.user?.firstName || 'Cajero';
-                              const isExternal = Boolean(
-                                p.stay?.notes?.includes('VENTA_EXTERNA') ||
-                                p.notes?.includes('VENTA_EXTERNA') ||
-                                p.notes?.includes('Venta Externa') ||
-                                (p.stay && p.stay.requestedHours === 0)
-                              );
-                              const groupIdent = p.stay?.clientName || formatStrict24h(p.startTime, 'Grupo');
-                              const pCount = isExternal ? 1 : (p.peopleCount || (p.details ? p.details.filter((d) => d.type === 'ESTADIA').length : null) || 1);
-                              const endHour = formatStrict24h(p.endTime || p.createdAt);
-                              let totalMins = p.totalMinutes || (p.details ? Math.max(0, ...p.details.map((d) => d.totalMinutes || 0)) : 0) || 0;
-                              if (isExternal && totalMins === 0 && p.startTime) {
-                                try {
-                                  const startMs = new Date(p.startTime).getTime();
-                                  const endMs = new Date(p.endTime || p.createdAt).getTime();
-                                  totalMins = Math.max(1, Math.round((endMs - startMs) / 60000));
-                                } catch {}
-                              }
-                              const cashPortion = p.amountCash !== null && p.amountCash !== undefined ? Number(p.amountCash) : (p.method === 'EFECTIVO' ? Number(p.amount) : 0);
-                              const qrPortion = p.amountQr !== null && p.amountQr !== undefined ? Number(p.amountQr) : (p.method === 'QR' ? Number(p.amount) : 0);
-
-                              return (
-                                <tr key={p.id} className="transition hover:bg-white/4">
-                                  {/* Grupo / Inicio */}
-                                  <td className="px-4 py-3.5">
-                                    <span className="block font-black text-white text-xs truncate max-w-[150px] flex items-center gap-1.5">
-                                      <Clock3 className="h-3.5 w-3.5 text-[#38bdf8] shrink-0" />
-                                      {groupIdent}
-                                      {isExternal && (
-                                        <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 text-[9px] font-bold text-emerald-400">
-                                          Externa
-                                        </span>
-                                      )}
-                                    </span>
-
-                                  </td>
-
-                                  {/* Cajero */}
-                                  <td className="px-4 py-3.5">
-                                    <span className="font-bold text-slate-200 flex items-center gap-1.5">
-                                      <User className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                                      {cashierName}
-                                    </span>
-                                  </td>
-
-                                  {/* Personas */}
-                                  <td className="px-4 py-3.5 text-center">
-                                    <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-[#0b1220] px-2.5 py-0.5 text-[11px] font-bold text-slate-200">
-                                      <Users className="h-3 w-3 text-[#38bdf8]" />
-                                      {pCount} {pCount === 1 ? 'persona' : 'personas'}
-                                    </span>
-                                  </td>
-
-                                  {/* Hora Final */}
-                                  <td className="px-4 py-3.5 text-center font-mono font-bold text-[#38bdf8]">
-                                    {endHour}
-                                  </td>
-
-                                  {/* Permanencia */}
-                                  <td className="px-4 py-3.5 text-center">
-                                    <span className="font-mono text-slate-300 font-bold">
-                                      {totalMins > 0 ? `${totalMins} min` : '--'}
-                                    </span>
-                                  </td>
-
-                                  {/* Método */}
-                                  <td className="px-4 py-3.5 text-center">
-                                    <div className="inline-flex flex-col items-center">
-                                      <span
-                                        className={`rounded-full px-2.5 py-0.5 text-[9.5px] font-black uppercase ${p.method === 'QR'
-                                          ? 'border border-[#818cf8]/30 bg-[#7c5cff]/15 text-[#a78bfa]'
-                                          : p.method === 'MIXTO'
-                                            ? 'border border-amber-500/30 bg-amber-500/15 text-amber-300'
-                                            : 'border border-[#34d399]/30 bg-[#34d399]/10 text-[#6ee7b7]'
-                                          }`}
-                                      >
-                                        {p.method}
-                                      </span>
-                                      {p.method === 'MIXTO' && (
-                                        <span className="text-[9.5px] font-mono text-slate-400 mt-0.5">
-                                          EF: {cashPortion.toFixed(0)} · QR: {qrPortion.toFixed(0)}
-                                        </span>
-                                      )}
-                                    </div>
-                                  </td>
-
-                                  {/* Monto Total */}
-                                  <td className="px-4 py-3.5 text-right font-mono">
-                                    <span className="block font-black text-sm text-[#34d399]">
-                                      Bs {Number(p.amount).toFixed(2)}
-                                    </span>
-                                    {p.isAmountModified && p.modificationReason && (
-                                      <span className="mt-1 inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-[9.5px] font-bold text-amber-300 whitespace-nowrap">
-                                        <AlertTriangle className="h-2.5 w-2.5 shrink-0 text-amber-400" />
-                                        {p.modificationReason}
-                                      </span>
-                                    )}
-                                  </td>
-
-                                  {/* Acciones */}
-                                  <td className="px-4 py-3.5 text-center">
-                                    <div className="flex justify-center gap-1.5">
-                                      <button
-                                        type="button"
-                                        onClick={() => setReceiptModalPayment(p)}
-                                        className="flex items-center justify-center gap-1.5 rounded-xl border border-[#34d399]/30 bg-[#34d399]/10 px-3 py-1.5 text-[11px] font-black text-[#6ee7b7] transition hover:bg-[#34d399]/20"
-                                        title="Ver Comprobante / Ticket"
-                                      >
-                                        <Receipt className="h-3.5 w-3.5" /> Ticket
-                                      </button>
-                                      {canCorrectPaymentMethod(p) && (
-                                        <button
-                                          type="button"
-                                          onClick={() => setPaymentMethodCorrection(p)}
-                                          className="rounded-xl border border-[#38bdf8]/30 bg-[#38bdf8]/10 p-1.5 text-[#7dd3fc] transition hover:bg-[#38bdf8]/20"
-                                          title="Corregir método de pago"
-                                          aria-label="Corregir método de pago"
-                                        >
-                                          <Pencil className="h-3.5 w-3.5" />
-                                        </button>
-                                      )}
-                                    </div>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    </>
-                  )}
-                </>
-              )}
-            </div>
+            <PestanaCobros
+              isAdministrator={isAdministrator}
+              paymentSearchQuery={paymentSearchQuery}
+              setPaymentSearchQuery={setPaymentSearchQuery}
+              adminPaymentDate={adminPaymentDate}
+              setAdminPaymentDate={setAdminPaymentDate}
+              adminPaymentShift={adminPaymentShift}
+              setAdminPaymentShift={setAdminPaymentShift}
+              isLoadingAdminPayments={isLoadingAdminPayments}
+              filteredPayments={filteredPayments}
+              displayedPayments={displayedPayments}
+              canCorrectPaymentMethod={canCorrectPaymentMethod}
+              onReceipt={setReceiptModalPayment}
+              onCorrect={(payment) => { setPaymentCorrectionError(null); setPaymentMethodCorrection(payment); }}
+            />
           )}
         </div>
       )}
 
       {/* ── Modals ── */}
-      {shift && (
+      {shift && (isMovementModalOpen || movementToEdit) && (
         <MovementModal
           shiftId={shift.id}
           availableCash={totalCashBalance}
           availableQr={totalQrBalance}
-          isOpen={isMovementModalOpen || Boolean(movementToEdit)}
           movementToEdit={movementToEdit}
           onClose={() => {
             setIsMovementModalOpen(false);
@@ -2142,70 +937,11 @@ export default function CashDashboardPage() {
       )}
 
       {isHistoryOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b1220]/80 p-4 backdrop-blur-sm">
-          <div className="flex max-h-[85vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#121a2e] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-white/10 bg-[#0b1220] px-5 py-4">
-              <div>
-                <h2 className="flex items-center gap-2 text-base font-black text-white">
-                  <History className="h-5 w-5 text-[#fcd34d]" /> Histórico de cierres
-                </h2>
-                <p className="mt-0.5 text-[11px] text-slate-400">Solo visible para Administración.</p>
-              </div>
-              <button type="button" onClick={() => setIsHistoryOpen(false)} className="rounded-lg p-2 text-slate-400 transition hover:bg-white/10 hover:text-white" aria-label="Cerrar histórico">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="overflow-auto">
-              {isLoadingHistory ? (
-                <p className="p-10 text-center text-sm text-slate-400">Cargando cierres…</p>
-              ) : shiftHistory.length === 0 ? (
-                <p className="p-10 text-center text-sm text-slate-400">Aún no hay turnos cerrados registrados.</p>
-              ) : (
-                <table className="min-w-[1040px] w-full text-left text-xs">
-                  <thead className="sticky top-0 bg-[#0b1220] text-[10px] font-black uppercase tracking-wider text-slate-400">
-                    <tr>
-                      <th className="px-4 py-3">Fecha y turno</th>
-                      <th className="px-4 py-3">Horarios</th>
-                      <th className="px-4 py-3 text-right">Personas atendidas</th>
-                      <th className="px-4 py-3 text-right">Apertura</th>
-                      <th className="px-4 py-3 text-right">Cierre físico</th>
-                      <th className="px-4 py-3 text-right">Cierre QR</th>
-                      <th className="px-4 py-3 text-right">Cierre total</th>
-                      <th className="px-4 py-3 text-right">Sueltos siguiente turno</th>
-                      <th className="px-4 py-3">Responsables</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/6">
-                    {shiftHistory.filter((item) => item.status === 'CERRADO').map((item) => {
-                      const physicalClosing = item.actualCash ?? 0;
-                      const qrClosing = item.totalQr ?? 0;
-                      const totalClosing = physicalClosing + qrClosing;
-
-                      return (
-                        <tr key={item.id} className="hover:bg-white/4">
-                          <td className="px-4 py-3 font-bold text-white">
-                            {new Date(item.openedAt).toLocaleDateString('es-BO')} · {item.shiftType === 'MANANA' ? 'Mañana' : 'Tarde'}
-                          </td>
-                          <td className="px-4 py-3 text-slate-400">
-                            {formatStrict24h(item.openedAt)} — {item.closedAt ? formatStrict24h(item.closedAt) : '—'}
-                          </td>
-                          <td className="px-4 py-3 text-right font-mono font-bold text-violet-200">{item.attendedPeople}</td>
-                          <td className="px-4 py-3 text-right font-mono text-slate-200">Bs {item.initialCash.toFixed(2)}</td>
-                          <td className="px-4 py-3 text-right font-mono font-bold text-white">Bs {physicalClosing.toFixed(2)}</td>
-                          <td className="px-4 py-3 text-right font-mono text-[#67e8f9]">Bs {qrClosing.toFixed(2)}</td>
-                          <td className="px-4 py-3 text-right font-mono font-black text-emerald-300">Bs {totalClosing.toFixed(2)}</td>
-                          <td className="px-4 py-3 text-right font-mono text-[#fcd34d]">Bs {item.cashCarryover.toFixed(2)}</td>
-                          <td className="px-4 py-3 text-slate-400">@{item.openedBy?.username || '—'} → @{item.closedBy?.username || '—'}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          </div>
-        </div>
+        <ModalHistorialCierres
+          shiftHistory={shiftHistory}
+          isLoadingHistory={isLoadingHistory}
+          onClose={() => setIsHistoryOpen(false)}
+        />
       )}
 
       {selectedStayToPay && (
@@ -2254,338 +990,80 @@ export default function CashDashboardPage() {
       )}
 
       {paymentMethodCorrection && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b1220]/80 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#121a2e] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
-              <div>
-                <h2 className="text-sm font-black text-white">Corregir medio de pago</h2>
-                <p className="mt-0.5 text-[11px] text-slate-400">
-                  Bs {Number(paymentMethodCorrection.amount).toFixed(2)} · solo durante el turno abierto
-                </p>
+        <ModalCorregirMedioPago
+          pago={paymentMethodCorrection}
+          availableCash={totalCashBalance}
+          availableQr={totalQrBalance}
+          error={paymentCorrectionError}
+          isCorrectingPaymentMethod={isCorrectingPaymentMethod}
+          onClose={() => setPaymentMethodCorrection(null)}
+          onConfirm={handleCorrectPaymentMethod}
+        />
+      )}
+
+      {/* ── Modal de Comprobante / Ticket de Cobro ── */}
+      {receiptModalPayment && (
+        <ModalComprobantePago pago={receiptModalPayment} onClose={() => setReceiptModalPayment(null)} />
+      )}
+
+      {/* ── Modal de confirmación: Eliminar estadía (solo admin) ── */}
+      {stayToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-[1.6rem] border border-red-500/30 bg-[#111a2e] p-6 shadow-2xl space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-red-500/15">
+                <svg className="h-5 w-5 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
               </div>
+              <div>
+                <h3 className="text-sm font-black text-white">Eliminar estadía</h3>
+                <p className="text-xs text-slate-400 mt-0.5">Esta acción no se puede deshacer</p>
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-300">
+              ¿Estás seguro de que deseas eliminar la estadía de{' '}
+              <span className="font-bold text-white">
+                {getGroupLabel(stayToDelete)}
+              </span>
+              ? Se eliminarán también sus integrantes y pedidos asociados (si no tienen cobros registrados).
+            </p>
+
+            {deleteStayError && (
+              <div className="rounded-xl border border-red-500/25 bg-red-500/10 px-3 py-2 text-xs font-bold text-red-400">
+                {deleteStayError}
+              </div>
+            )}
+
+            <div className="flex gap-2 justify-end pt-1">
               <button
                 type="button"
-                disabled={isCorrectingPaymentMethod}
-                onClick={() => setPaymentMethodCorrection(null)}
-                className="rounded-lg p-2 text-slate-400 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
-                aria-label="Cerrar"
+                onClick={() => { setStayToDelete(null); setDeleteStayError(null); }}
+                disabled={isDeletingStay}
+                className="rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-bold text-slate-300 hover:bg-white/10 transition disabled:opacity-50"
               >
-                <X className="h-4 w-4" />
+                Cancelar
               </button>
-            </div>
-            <div className="space-y-3 p-5">
-              <p className="text-xs text-slate-300">
-                Selecciona el medio correcto. No se modifica el monto ni los conceptos cobrados; el cambio queda registrado en auditoría.
-              </p>
-              <div className="grid grid-cols-2 gap-3">
-                {(['EFECTIVO', 'QR'] as const).map((method) => (
-                  <button
-                    key={method}
-                    type="button"
-                    disabled={isCorrectingPaymentMethod || paymentMethodCorrection.method === method}
-                    onClick={() => handleCorrectPaymentMethod(method)}
-                    className={`rounded-xl border px-3 py-3 text-xs font-black transition disabled:cursor-not-allowed disabled:opacity-45 ${method === 'QR'
-                      ? 'border-[#818cf8]/35 bg-[#7c5cff]/15 text-[#c4b5fd] hover:bg-[#7c5cff]/25'
-                      : 'border-[#34d399]/35 bg-[#34d399]/10 text-[#6ee7b7] hover:bg-[#34d399]/20'
-                      }`}
-                  >
-                    {isCorrectingPaymentMethod ? 'Guardando…' : method === 'QR' ? 'Cambiar a QR' : 'Cambiar a efectivo'}
-                  </button>
-                ))}
-              </div>
+              <button
+                type="button"
+                onClick={handleDeleteStay}
+                disabled={isDeletingStay}
+                className="flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-black text-white hover:bg-red-500 transition disabled:opacity-50"
+              >
+                {isDeletingStay ? (
+                  <span className="h-3.5 w-3.5 animate-spin rounded-full border border-white border-t-transparent" />
+                ) : (
+                  <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                  </svg>
+                )}
+                {isDeletingStay ? 'Eliminando...' : 'Sí, eliminar'}
+              </button>
             </div>
           </div>
         </div>
       )}
-
-      {/* ── Modal de Comprobante / Ticket de Cobro ── */}
-      {receiptModalPayment && (() => {
-        const cashierName = receiptModalPayment.user?.firstName || receiptModalPayment.user?.username || 'Cajero';
-        const groupIdent = receiptModalPayment.stay?.clientName || formatStrict24h(receiptModalPayment.startTime, 'Grupo');
-        const pCount = receiptModalPayment.peopleCount || (receiptModalPayment.details ? receiptModalPayment.details.filter(d => d.type === 'ESTADIA').length : 1);
-        const startHour = formatStrict24h(receiptModalPayment.startTime || receiptModalPayment.stay?.startTime);
-        const endHour = formatStrict24h(receiptModalPayment.endTime || receiptModalPayment.createdAt);
-        const totalMins = receiptModalPayment.totalMinutes || (receiptModalPayment.details ? Math.max(0, ...receiptModalPayment.details.map(d => d.totalMinutes || 0)) : 0);
-
-        const stayDetails = (receiptModalPayment.details || []).filter(d => d.type === 'ESTADIA');
-        const prodDetails = (receiptModalPayment.details || []).filter(d => d.type === 'PRODUCTO');
-        const otherDetails = (receiptModalPayment.details || []).filter(d => d.type === 'OTRO');
-        const hasStructuredDetails = (receiptModalPayment.details && receiptModalPayment.details.length > 0);
-
-        const cashPortion = receiptModalPayment.amountCash !== null && receiptModalPayment.amountCash !== undefined
-          ? Number(receiptModalPayment.amountCash)
-          : (receiptModalPayment.method === 'EFECTIVO' ? Number(receiptModalPayment.amount) : 0);
-        const qrPortion = receiptModalPayment.amountQr !== null && receiptModalPayment.amountQr !== undefined
-          ? Number(receiptModalPayment.amountQr)
-          : (receiptModalPayment.method === 'QR' ? Number(receiptModalPayment.amount) : 0);
-
-        const staySubtotal = stayDetails.reduce((sum, d) => sum + Number(d.subtotal), 0);
-        const prodSubtotal = prodDetails.reduce((sum, d) => sum + Number(d.subtotal), 0);
-
-        return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b1220]/85 backdrop-blur-md p-4 animate-fade-in">
-            <div className="w-full max-w-md rounded-[1.8rem] border border-white/10 bg-[#121a2e] text-slate-100 shadow-[0_25px_80px_rgba(0,0,0,.7)] overflow-hidden flex flex-col max-h-[90vh]">
-              {/* Cabecera del Modal */}
-              <div className="flex items-center justify-between border-b border-white/10 bg-[#0b1220]/90 px-6 py-4">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#34d399]/30 to-[#058148]/30 border border-[#34d399]/40 text-[#34d399]">
-                    <Receipt className="h-4.5 w-4.5" />
-                  </div>
-                  <div>
-                    <h3 className="text-xs font-black uppercase tracking-wider text-white">
-                      Comprobante de Pago
-                    </h3>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setReceiptModalPayment(null)}
-                  className="rounded-xl bg-white/5 p-1.5 text-white/70 transition hover:bg-white/15 hover:text-white"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              {/* Contenido tipo Ticket Presentable */}
-              <div className="p-6 space-y-4 overflow-y-auto font-sans text-xs flex-1">
-                {/* Banner de Marca */}
-                <div className="text-center rounded-2xl border border-white/8 bg-[#0b1220]/70 p-4 relative overflow-hidden">
-                  <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#0387C0] via-[#7c5cff] to-[#34d399]" />
-                  <h4 className="text-base font-black tracking-widest text-white uppercase font-sans">
-                    Jararankhu Anticafé
-                  </h4>
-
-                  <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-0.5 text-[10.5px] font-mono text-slate-300">
-                    <Clock3 className="h-3 w-3 text-[#34d399]" />
-                    <span>Emisión: {formatDateTime(receiptModalPayment.createdAt)}</span>
-                  </div>
-                </div>
-
-                {/* Tarjeta de Datos del Grupo y Atendido por */}
-                <div className="rounded-2xl border border-white/8 bg-[#0b1220]/50 p-4 space-y-2.5">
-                  <div className="flex items-center justify-between border-b border-white/6 pb-2">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-                      Información del Grupo
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#38bdf8]">
-                      <Users className="h-3.5 w-3.5" />
-                      {pCount} {pCount === 1 ? 'persona' : 'personas'}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div>
-                      <span className="block text-[10px] text-slate-400 uppercase">Grupo / Cliente</span>
-                      <strong className="text-white font-black truncate block">{groupIdent}</strong>
-                    </div>
-                    <div>
-                      <span className="block text-[10px] text-slate-400 uppercase">Atendido por</span>
-                      <strong className="text-slate-200 font-bold truncate block">{cashierName}</strong>
-                    </div>
-                    <div>
-                      <span className="block text-[10px] text-slate-400 uppercase">Horario</span>
-                      <strong className="text-white font-mono text-[11px]">
-                        {startHour} → {endHour}
-                      </strong>
-                    </div>
-                    <div>
-                      <span className="block text-[10px] text-slate-400 uppercase">Permanencia Total</span>
-                      <strong className="text-[#a78bfa] font-mono text-[11px]">
-                        {totalMins > 0 ? `${totalMins} min (${formatMinutes(totalMins)})` : '--'}
-                      </strong>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Bloque Exclusivo: Monto Modificado Manualmente (solo si aplica) */}
-                {(receiptModalPayment.isAmountModified || receiptModalPayment.modificationReason) && (
-                  <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3.5 space-y-2 animate-fade-in">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-black uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-                        <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
-                        Monto Total Modificado
-                      </span>
-                      {receiptModalPayment.originalAmount !== null && receiptModalPayment.originalAmount !== undefined && (
-                        <span className="font-mono text-[11px] text-slate-400">
-                          Original: <strong className="text-white">Bs {Number(receiptModalPayment.originalAmount).toFixed(2)}</strong>
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center justify-between text-xs pt-1.5 border-t border-amber-500/20">
-                      <span className="text-slate-300">Justificación autorizada:</span>
-                      <span className="rounded-lg bg-amber-400/20 border border-amber-400/40 px-2.5 py-0.5 text-xs font-black text-amber-200">
-                        {receiptModalPayment.modificationReason || 'Modificado manualmente'}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Desglose Detallado */}
-                <div className="space-y-3">
-                  {hasStructuredDetails ? (
-                    <>
-                      {/* Sección Estadías */}
-                      {stayDetails.length > 0 && (
-                        <div className="rounded-2xl border border-[#7c5cff]/20 bg-[#7c5cff]/5 p-3.5 space-y-2">
-                          <div className="flex items-center justify-between border-b border-[#7c5cff]/15 pb-1.5">
-                            <span className="text-[10.5px] font-black uppercase tracking-wider text-[#c4b5fd] flex items-center gap-1.5">
-                              <Users className="h-3.5 w-3.5 text-[#818cf8]" />
-                              Estadía de Integrantes ({stayDetails.length})
-                            </span>
-                            <span className="font-mono font-bold text-[#34d399] text-xs">
-                              Bs {staySubtotal.toFixed(2)}
-                            </span>
-                          </div>
-                          <div className="space-y-1.5 divide-y divide-white/4">
-                            {stayDetails.map((d) => (
-                              <div key={d.id} className="pt-1.5 first:pt-0 flex items-center justify-between text-xs">
-                                <div>
-                                  <span className="font-semibold text-white">{d.description}</span>
-
-                                </div>
-                                <span className="font-mono font-bold text-white">
-                                  Bs {Number(d.subtotal).toFixed(2)}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Sección Consumos */}
-                      {prodDetails.length > 0 && (
-                        <div className="rounded-2xl border border-amber-500/20 bg-amber-500/5 p-3.5 space-y-2">
-                          <div className="flex items-center justify-between border-b border-amber-500/15 pb-1.5">
-                            <span className="text-[10.5px] font-black uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-                              <Coffee className="h-3.5 w-3.5 text-amber-400" />
-                              Consumos de Cafetería ({prodDetails.length})
-                            </span>
-                            <span className="font-mono font-bold text-amber-300 text-xs">
-                              Bs {prodSubtotal.toFixed(2)}
-                            </span>
-                          </div>
-                          <div className="space-y-1.5 divide-y divide-white/4">
-                            {prodDetails.map((d) => (
-                              <div key={d.id} className="pt-1.5 first:pt-0 flex items-center justify-between text-xs">
-                                <div>
-                                  <span className="font-semibold text-white">
-                                    {d.quantity > 1 ? `${d.quantity}x ` : ''}{d.description}
-                                  </span>
-
-                                </div>
-                                <span className="font-mono font-bold text-amber-300">
-                                  Bs {Number(d.subtotal).toFixed(2)}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Otros detalles */}
-                      {otherDetails.length > 0 && (
-                        <div className="rounded-2xl border border-white/8 bg-[#0b1220]/40 p-3 space-y-1.5">
-                          {otherDetails.map((d) => (
-                            <div key={d.id} className="flex items-center justify-between text-xs">
-                              <span className="text-slate-200">{d.description}</span>
-                              <span className="font-mono font-bold text-white">Bs {Number(d.subtotal).toFixed(2)}</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    <div className="rounded-2xl border border-white/8 bg-[#0b1220]/40 p-3.5 space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-bold text-white">• Estadía de {receiptModalPayment.stay?.clientName || 'Cliente'}</span>
-                        <span className="font-mono font-bold text-[#34d399]">Bs {Number(receiptModalPayment.amount).toFixed(2)}</span>
-                      </div>
-                      {receiptModalPayment.notes && (
-                        <p className="text-[10.5px] text-slate-400 italic pt-1 border-t border-white/6">{receiptModalPayment.notes}</p>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Métodos de Pago */}
-                <div className="rounded-2xl border border-white/8 bg-[#0b1220]/60 p-3.5 space-y-2">
-                  <span className="block text-[10px] font-black uppercase tracking-wider text-slate-400">
-                    Método de Pago Liquidado
-                  </span>
-
-                  <div className="space-y-1.5 text-xs">
-                    {cashPortion > 0 && (
-                      <div className="flex items-center justify-between text-slate-200">
-                        <span className="flex items-center gap-1.5">
-                          <Banknote className="h-3.5 w-3.5 text-[#34d399]" />
-                          Efectivo:
-                        </span>
-                        <strong className="font-mono text-white">Bs {cashPortion.toFixed(2)}</strong>
-                      </div>
-                    )}
-                    {qrPortion > 0 && (
-                      <div className="flex items-center justify-between text-slate-200">
-                        <span className="flex items-center gap-1.5">
-                          <QrCode className="h-3.5 w-3.5 text-[#818cf8]" />
-                          Transferencia QR:
-                        </span>
-                        <strong className="font-mono text-[#a78bfa]">Bs {qrPortion.toFixed(2)}</strong>
-                      </div>
-                    )}
-                    {cashPortion === 0 && qrPortion === 0 && (
-                      <div className="flex items-center justify-between text-slate-200">
-                        <span>{receiptModalPayment.method}:</span>
-                        <strong className="font-mono text-white">Bs {Number(receiptModalPayment.amount).toFixed(2)}</strong>
-                      </div>
-                    )}
-                    {receiptModalPayment.change !== null && receiptModalPayment.change !== undefined && Number(receiptModalPayment.change) > 0 && (
-                      <div className="flex items-center justify-between text-slate-400 text-[11px] pt-1 border-t border-white/6">
-                        <span>Cambio entregado:</span>
-                        <span className="font-mono font-bold text-slate-300">Bs {Number(receiptModalPayment.change).toFixed(2)}</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Gran Total */}
-                <div className="rounded-2xl border border-[#34d399]/40 bg-gradient-to-r from-[#058148]/20 via-[#34d399]/15 to-[#0387C0]/20 p-4 flex items-center justify-between">
-                  <div>
-                    <span className="block text-[10px] font-black uppercase tracking-wider text-[#34d399]">
-                      Total Pagado
-                    </span>
-                    <span className="text-[11px] text-slate-300">
-                      Cuenta completamente liquidada
-                    </span>
-                  </div>
-                  <span className="text-2xl font-black text-[#34d399] font-mono">
-                    Bs {Number(receiptModalPayment.amount).toFixed(2)}
-                  </span>
-                </div>
-
-              </div>
-
-              {/* Botones de Acción */}
-              <div className="flex items-center gap-3 border-t border-white/10 bg-[#0b1220]/90 p-4">
-                <button
-                  type="button"
-                  onClick={() => setReceiptModalPayment(null)}
-                  className="flex-1 rounded-xl border border-white/10 bg-white/5 py-2.5 text-xs font-bold text-slate-300 transition hover:bg-white/10"
-                >
-                  Cerrar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0387C0] via-[#7c5cff] to-[#34d399] py-2.5 text-xs font-black text-white shadow-lg transition hover:brightness-110 active:scale-95"
-                >
-                  <Printer className="h-4 w-4" />
-                  Imprimir Ticket
-                </button>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
     </div>
   );
 }

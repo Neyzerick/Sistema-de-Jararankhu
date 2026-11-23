@@ -1,10 +1,14 @@
-import { IsIn } from 'class-validator';
+import { IsIn, IsNumber, IsOptional, Max, Min } from 'class-validator';
+import { MovementSplitDto } from '../../cash/dto/create-movement.dto.js';
 
-/**
- * Corrección operativa de un cobro registrado con el medio equivocado.
- * Los cobros mixtos no se incluyen porque requieren conservar dos importes.
- */
-export class UpdatePaymentMethodDto {
-  @IsIn(['EFECTIVO', 'QR'])
-  method: 'EFECTIVO' | 'QR';
+export class UpdatePaymentMethodDto extends MovementSplitDto {
+  @IsIn(['EFECTIVO', 'QR', 'MIXTO'])
+  method: 'EFECTIVO' | 'QR' | 'MIXTO';
+
+  // Si se envía, debe coincidir con el monto registrado del cobro.
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(1000000)
+  amount?: number;
 }

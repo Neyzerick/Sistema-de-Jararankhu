@@ -8,6 +8,10 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { PricingService } from '../settings/pricing.service.js';
 import { CreatePaymentDto } from './dto/create-payment.dto.js';
+import { STAY_TV_FEE_DESCRIPTION } from '../stays/stay-tv-fee.js';
+import { formatStayStartTime } from '../stays/stay-start-time.js';
+import { calculateBalances, getTenderAmounts, resolveTender, validateBalanceReduction } from '../cash/cash-balances.js';
+import { UpdatePaymentMethodDto } from './dto/update-payment-method.dto.js';
 import { presentPayment } from './payment-presenter.js';
 
 type ChargeableMember = StayMember;
@@ -120,6 +124,10 @@ export class PaymentsService {
       }
     }
 
+    if (stay?.status === 'PENDIENTE') {
+      throw new BadRequestException('Debes iniciar la estadía antes de cobrarla');
+    }
+
     // No se puede cobrar una estadía cancelada
     if (stay && stay.status === 'CANCELADA') {
       throw new BadRequestException('No se puede cobrar una estadía cancelada');
@@ -150,6 +158,7 @@ export class PaymentsService {
       const pendingChargeableItems = await this.prisma.orderItem.findMany({
         where: {
           order: { stayId: stay.id },
+          status: { not: 'CANCELADO' },
         },
         select: {
           id: true,
@@ -168,9 +177,9 @@ export class PaymentsService {
             : !item.isPaid,
         )
         .map((item) => ({
-        orderItemId: item.id,
-        quantity: undefined,
-        upsizeQuantity: undefined,
+          orderItemId: item.id,
+          quantity: undefined,
+          upsizeQuantity: item.upsizeQuantity - item.paidUpsizeQuantity,
         }));
     }
     const hasSelectedOrderItems = requestedOrderItems.length > 0;
@@ -205,6 +214,9 @@ export class PaymentsService {
       if (foundOrderItems.some((item) => item.order.stayId !== stay!.id)) {
         throw new BadRequestException('Uno o más ítems de pedido no pertenecen a la estadía seleccionada');
       }
+      if (foundOrderItems.some((item) => item.status === 'CANCELADO')) {
+        throw new BadRequestException('No se pueden cobrar productos cancelados');
+      }
       if (foundOrderItems.some((item) => item.isPaid)) {
         throw new BadRequestException('Uno o más ítems seleccionados ya fueron cobrados');
       }
@@ -225,7 +237,7 @@ export class PaymentsService {
         const requestedUpsizeQuantity = requested?.upsizeQuantity ?? (
           item.isComplimentary
             ? remainingUpsizes
-            : Math.min(remainingUpsizes, requestedQuantity)
+            : Math.min(remainingUpsizes, Math.max(0, item.paidQuantity + requestedQuantity - item.paidUpsizeQuantity))
         );
         if (
           !Number.isInteger(requestedUpsizeQuantity) ||
@@ -318,7 +330,14 @@ export class PaymentsService {
       return stored ?? this.pricingService.getPriceForMinutes(minutesForMember(m), activePricingScheme);
     };
 
-    let expectedPending = 0;
+    const pendingTvFee = stay && !stay.tvFeePaid ? Number(stay.tvFee || 0) : 0;
+    const settlesGroup = mustChargeAllPendingAdditional ||
+      (selectedMembers.length === 0 && (!hasSelectedOrderItems || membersForPricing.length === 0));
+    if (dto.includeTvFee && pendingTvFee === 0) {
+      throw new BadRequestException('El grupo no tiene un cargo de TV pendiente. Actualiza Caja.');
+    }
+    const tvFeeForPayment = settlesGroup || dto.includeTvFee ? pendingTvFee : 0;
+    let expectedPending = tvFeeForPayment;
 
     if (isExternalSale) {
       expectedPending = 0;
@@ -326,7 +345,7 @@ export class PaymentsService {
       for (const m of selectedMembers) {
         expectedPending += priceForMember(m);
       }
-    } else if (stay) {
+    } else if (stay && !hasSelectedOrderItems) {
       // Si la estadía ya tiene un costo de tiempo persistido (p. ej. al cerrarla),
       // se usa ese valor menos lo ya abonado. Si no, se estima por integrante.
       const storedStayCost = stay.timeCost !== null && stay.timeCost !== undefined ? Number(stay.timeCost) : null;
@@ -342,7 +361,7 @@ export class PaymentsService {
     if (selectedOrderItems.length > 0) {
       for (const item of selectedOrderItems) {
         if (!item.isComplimentary && item.chargeQuantity > 0) {
-          expectedPending += Number(item.menuItem.price || 0) * item.chargeQuantity;
+          expectedPending += Number(item.unitPrice) * item.chargeQuantity;
         }
         expectedPending += Number(item.upsizeUnitPrice || 0) * item.chargeUpsizeQuantity;
       }
@@ -351,19 +370,21 @@ export class PaymentsService {
         where: {
           order: { stayId: stay.id },
           isPaid: false,
+          status: { not: 'CANCELADO' },
         },
         include: { menuItem: true },
       });
 
       for (const item of unpaidItems) {
         if (!item.isComplimentary) {
-          expectedPending += Number(item.menuItem.price || 0) * (item.quantity - item.paidQuantity);
+          expectedPending += Number(item.unitPrice) * (item.quantity - item.paidQuantity);
         }
         expectedPending += Number(item.upsizeUnitPrice || 0) * (item.upsizeQuantity - item.paidUpsizeQuantity);
       }
     }
 
     expectedPending = Number(expectedPending.toFixed(2));
+    const unpaidAmount = Number((expectedPending - dto.amount).toFixed(2));
     const MAX_OVERPAY_TOLERANCE = 0.5;
     const hasAuthorizedModification = Boolean(
       (dto.modificationReason && dto.modificationReason.trim().length > 0) || dto.isAmountModified,
@@ -375,6 +396,11 @@ export class PaymentsService {
       );
     }
 
+    if (!hasAuthorizedModification && tvFeeForPayment === 0 &&
+      hasSelectedOrderItems && unpaidAmount > 0) {
+      throw new BadRequestException('El monto debe incluir todos los adicionales y agrandados seleccionados');
+    }
+
     // Un pago al grupo sin seleccionar integrantes/ítems puede ser parcial
     // (división de cuenta): en ese caso no se liquidan integrantes ni consumos.
     // Si cuenta con justificación / modificación autorizada, NO es pago parcial, es liquidación autorizada con descuento.
@@ -382,11 +408,41 @@ export class PaymentsService {
       !hasAuthorizedModification &&
       selectedMembers.length === 0 &&
       !hasSelectedOrderItems &&
+      !dto.includeTvFee &&
       Boolean(stay) &&
-      dto.amount < expectedPending - MAX_OVERPAY_TOLERANCE;
+      unpaidAmount > (tvFeeForPayment > 0 ? 0 : MAX_OVERPAY_TOLERANCE);
+
+    const chargedTvFee = isPartialGroupPayment ? 0 : tvFeeForPayment;
+    if (chargedTvFee > 0 && (
+      dto.amount < chargedTvFee ||
+      (!dto.modificationReason?.trim() && unpaidAmount > 0)
+    )) {
+      throw new BadRequestException('El cobro debe incluir el cargo completo por uso de TV');
+    }
 
     // 4. Transacción: Crear pago, finalizar tiempo y actualizar estadía / miembros / pedidos
-    const payment = await this.prisma.$transaction(async (tx) => {
+    const { payment, chargedOrderItems } = await this.prisma.$transaction(async (tx) => {
+      const currentShift = await tx.cashShift.findFirst({ where: { id: activeShift.id, status: 'ABIERTO' }, select: { id: true } });
+      if (!currentShift) throw new BadRequestException('El turno de caja se cerró antes de registrar el cobro');
+      if (stay?.tvFee) {
+        // Si cambió el saldo desde la validación, el cajero debe recalcular toda la cuenta.
+        const claim = await tx.stay.updateMany({
+          where: {
+            id: stay.id,
+            paymentStatus: stay.paymentStatus,
+            paidAmount: stay.paidAmount,
+            tvFeePaid: stay.tvFeePaid,
+          },
+          data: {
+            paidAmount: { increment: dto.amount },
+            tvFeePaid: stay.tvFeePaid || chargedTvFee > 0,
+          },
+        });
+        if (claim.count === 0) {
+          throw new BadRequestException('La cuenta cambió durante el cobro. Actualiza Caja e inténtalo nuevamente.');
+        }
+      }
+
       const targetMemberIds = selectedMembers.map((m) => m.id);
       const now = new Date();
 
@@ -416,7 +472,7 @@ export class PaymentsService {
         orderItemsToCharge = selectedOrderItems;
       } else if (targetMemberIds.length === 0 && stay && !isPartialGroupPayment) {
         const unpaidItems = await tx.orderItem.findMany({
-          where: { order: { stayId: stay.id }, isPaid: false },
+          where: { order: { stayId: stay.id }, isPaid: false, status: { not: 'CANCELADO' } },
           include: { menuItem: true },
         });
         orderItemsToCharge = unpaidItems.map((item) => ({
@@ -453,8 +509,8 @@ export class PaymentsService {
       }
 
       // Determinar notas automáticas si no se colocaron manuales
-      const autoNotes = isExternalSale
-        ? `Venta Externa - ${stay?.clientName || 'Cafetería'}`
+      const autoNotes = stay && isExternalSale
+        ? `Venta Externa - ${formatStayStartTime(stay.startTime)}`
         : membersToCharge.length > 1
         ? `Cobro (${membersToCharge.length} personas): ${membersToCharge.map((m) => m.name).join(', ')}`
         : membersToCharge.length === 1
@@ -490,6 +546,19 @@ export class PaymentsService {
           notes: dto.notes ? dto.notes.trim() : autoNotes,
         },
       });
+
+      if (chargedTvFee > 0) {
+        await tx.paymentDetail.create({
+          data: {
+            paymentId: createdPayment.id,
+            type: 'OTRO',
+            description: STAY_TV_FEE_DESCRIPTION,
+            quantity: 1,
+            unitPrice: chargedTvFee,
+            subtotal: chargedTvFee,
+          },
+        });
+      }
 
       // 6. Crear detalles de pago para cada integrante liquidado (ESTADIA) con fotografía de tarifa y tiempo
       for (const m of membersToCharge) {
@@ -533,7 +602,7 @@ export class PaymentsService {
       // 7. Crear detalles de pago para cada ítem de cafetería liquidado (PRODUCTO)
       for (const item of orderItemsToCharge) {
         if (!item.isComplimentary && item.chargeQuantity > 0) {
-          const unitPrice = Number(item.menuItem?.price || 0);
+          const unitPrice = Number(item.unitPrice);
           const subtotal = Number((unitPrice * item.chargeQuantity).toFixed(2));
           const prodDesc = item.menuItem?.name || 'Producto de cafetería';
 
@@ -605,6 +674,7 @@ export class PaymentsService {
         const remainingItems = await tx.orderItem.findMany({
           where: {
             order: { stayId: stay.id },
+            status: { not: 'CANCELADO' },
             id: chargedItemIds.length > 0 ? { notIn: chargedItemIds } : undefined,
           },
           select: {
@@ -624,9 +694,15 @@ export class PaymentsService {
           hasAuthorizedModification ||
           expectedPending - dto.amount <= MAX_OVERPAY_TOLERANCE;
 
+        const hasPartiallyChargedItems = orderItemsToCharge.some((item) =>
+          (!item.isComplimentary && item.paidQuantity + item.chargeQuantity < item.quantity) ||
+          item.paidUpsizeQuantity + item.chargeUpsizeQuantity < item.upsizeQuantity,
+        );
         const allSettled =
           remainingUnpaidMembers === 0 &&
           remainingUnpaidItems === 0 &&
+          !hasPartiallyChargedItems &&
+          pendingTvFee === chargedTvFee &&
           !isPartialGroupPayment &&
           isAmountSufficient;
 
@@ -635,15 +711,15 @@ export class PaymentsService {
         await tx.stay.update({
           where: { id: stay.id },
           data: {
-            paidAmount: newPaid,
+            ...(!stay.tvFee ? { paidAmount: { increment: dto.amount } } : {}),
             paymentStatus: newPaymentStatus,
             ...(allSettled && stay.status === 'ACTIVA' ? { status: 'FINALIZADA', endTime: now } : {}),
-            ...(allSettled && isExternalSale ? { timeCost: 0 } : (!stay.timeCost && allSettled ? { timeCost: newPaid } : {})),
+            ...(allSettled && isExternalSale ? { timeCost: 0 } : (!stay.timeCost && allSettled ? { timeCost: newPaid - Number(stay.tvFee || 0) } : {})),
           },
         });
       }
 
-      return tx.payment.findUniqueOrThrow({
+      const savedPayment = await tx.payment.findUniqueOrThrow({
         where: { id: createdPayment.id },
         include: {
           stay: true,
@@ -662,7 +738,8 @@ export class PaymentsService {
           },
         },
       });
-    });
+      return { payment: savedPayment, chargedOrderItems: orderItemsToCharge };
+    }, { isolationLevel: 'Serializable' });
 
     await this.auditService.log({
       action: 'PAYMENT_PROCESSED',
@@ -677,13 +754,14 @@ export class PaymentsService {
         stayId: dto.stayId,
         stayMemberId: dto.stayMemberId,
         stayMemberIds: dto.stayMemberIds,
-        orderItems: selectedOrderItems.map((item) => ({
+        ...(chargedTvFee > 0 ? { tvFee: chargedTvFee } : {}),
+        orderItems: chargedOrderItems.map((item) => ({
           id: item.id,
           name: item.menuItem.name,
           regular: {
             quantity: item.chargeQuantity,
-            unitPrice: Number(item.menuItem.price || 0),
-            subtotal: Number((Number(item.menuItem.price || 0) * item.chargeQuantity).toFixed(2)),
+            unitPrice: Number(item.unitPrice),
+            subtotal: Number((Number(item.unitPrice) * item.chargeQuantity).toFixed(2)),
           },
           upsize: {
             quantity: item.chargeUpsizeQuantity,
@@ -728,7 +806,8 @@ export class PaymentsService {
     const result = stays.map((s) => {
       const additionalOrders = (s.orders || [])
         .flatMap((o) => o.items)
-        .filter((item) => !item.isComplimentary || item.upsizeQuantity > item.paidUpsizeQuantity)
+        .filter((item) => item.status !== 'CANCELADO' &&
+          (!item.isComplimentary || item.upsizeQuantity > item.paidUpsizeQuantity))
         .map((item) => ({
         id: item.id,
         menuItemId: item.menuItemId,
@@ -751,9 +830,8 @@ export class PaymentsService {
         // =========================================================================
         // TODO: PRECIOS DE MENÚ
         // Cuando definas los precios fijos del menú, puedes agregarlos aquí:
-        // unitPrice: item.menuItem.price || 0.00,
         // =========================================================================
-        unitPrice: item.menuItem.price ? Number(item.menuItem.price) : 0,
+        unitPrice: Number(item.unitPrice),
       }));
 
       const members = (s.members || []).map((m) => {
@@ -801,10 +879,11 @@ export class PaymentsService {
             return sum + (m.timeCost ?? this.pricingService.getPriceForMinutes(m.elapsedMinutes, activePricingScheme));
           }, 0);
 
+      const pendingTvFee = s.tvFeePaid ? 0 : Number(s.tvFee || 0);
       const remainingBalance = Math.max(
         0,
         Number(
-          (pendingTimeCost + unpaidItemsTotal).toFixed(2),
+          (pendingTimeCost + unpaidItemsTotal + pendingTvFee).toFixed(2),
         ),
       );
 
@@ -822,6 +901,7 @@ export class PaymentsService {
         timeCost: s.timeCost ? Number(s.timeCost) : null,
         paidAmount: Number(s.paidAmount || 0),
         remainingBalance,
+        pendingTvFee,
         user: s.user,
         members,
         finalizedUnpaidCount: finalizedUnpaidMembers.length,
@@ -870,64 +950,77 @@ export class PaymentsService {
     });
   }
 
-  async updatePaymentMethod(
-    paymentId: string,
-    method: 'EFECTIVO' | 'QR',
-    userId: string,
-  ) {
-    const payment = await this.prisma.payment.findUnique({
-      where: { id: paymentId },
-      include: { cashShift: true },
-    });
+  async updatePaymentMethod(paymentId: string, dto: UpdatePaymentMethodDto, userId: string) {
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const payment = await tx.payment.findUnique({
+        where: { id: paymentId },
+        include: {
+          cashShift: { include: { movements: true, payments: { where: { status: 'COMPLETADO' } } } },
+        },
+      });
+      if (!payment) throw new NotFoundException('El cobro indicado no existe');
+      if (payment.status !== 'COMPLETADO') {
+        throw new BadRequestException('Solo se puede corregir un cobro completado');
+      }
+      const shift = payment.cashShift;
+      if (!shift || shift.status !== 'ABIERTO') {
+        throw new BadRequestException('Solo se puede corregir un cobro mientras el turno de caja esté abierto');
+      }
 
-    if (!payment) {
-      throw new NotFoundException('El cobro indicado no existe');
-    }
-    if (payment.status !== 'COMPLETADO') {
-      throw new BadRequestException('Solo se puede corregir un cobro completado');
-    }
-    if (payment.method === 'MIXTO') {
-      throw new BadRequestException('Los cobros mixtos no se pueden corregir desde esta acción');
-    }
-    if (!payment.cashShift || payment.cashShift.status !== 'ABIERTO') {
-      throw new BadRequestException('Solo se puede corregir el método mientras el turno de caja esté abierto');
-    }
-    if (payment.method === method) {
-      throw new BadRequestException('El cobro ya está registrado con ese método de pago');
-    }
+      const amount = Number(payment.amount);
+      if (dto.amount != null && dto.amount !== amount) {
+        throw new BadRequestException('El total de la corrección debe coincidir con el monto registrado');
+      }
+      const split = resolveTender(dto.method, amount, dto);
+      const original = getTenderAmounts(payment);
+      if (payment.method === dto.method &&
+        original.amountCash === split.amountCash && original.amountQr === split.amountQr) {
+        throw new BadRequestException('El cobro ya tiene ese monto y distribución');
+      }
+      const balances = calculateBalances(Number(shift.initialCash), shift.payments, shift.movements);
+      validateBalanceReduction(balances, {
+        amountCash: split.amountCash - original.amountCash,
+        amountQr: split.amountQr - original.amountQr,
+      });
 
-    const updated = await this.prisma.payment.update({
-      where: { id: paymentId },
-      data: {
-        method,
-        amountCash: method === 'EFECTIVO' ? payment.amount : null,
-        amountQr: method === 'QR' ? payment.amount : null,
-        // No se inventa efectivo recibido ni cambio al convertir desde/hacia QR.
-        amountReceived: null,
-        change: null,
-      },
-    });
-
-    await this.auditService.log({
-      action: 'PAYMENT_METHOD_CORRECTED',
-      entity: 'Payment',
-      entityId: paymentId,
-      userId,
-      details: {
-        previousMethod: payment.method,
-        correctedMethod: method,
-        amount: Number(payment.amount),
-        cashShiftId: payment.cashShiftId,
-      },
-    });
+      const current = await tx.payment.update({
+        where: { id: paymentId },
+        data: {
+          method: dto.method,
+          amountCash: split.amountCash || null,
+          amountQr: split.amountQr || null,
+          ...(split.amountCash !== original.amountCash ? { amountReceived: null, change: null } : {}),
+        },
+      });
+      await this.auditService.log({
+        action: 'PAYMENT_METHOD_CORRECTED',
+        entity: 'Payment',
+        entityId: paymentId,
+        userId,
+        details: {
+          previousMethod: payment.method,
+          correctedMethod: dto.method,
+          amount,
+          cashShiftId: shift.id,
+          previous: { method: payment.method, amount, ...original,
+            amountReceived: payment.amountReceived == null ? null : Number(payment.amountReceived),
+            change: payment.change == null ? null : Number(payment.change) },
+          current: { method: dto.method, amount, ...split,
+            amountReceived: current.amountReceived == null ? null : Number(current.amountReceived),
+            change: current.change == null ? null : Number(current.change) },
+        },
+      }, tx);
+      return current;
+    }, { isolationLevel: 'Serializable' });
 
     return {
       ...updated,
       amount: Number(updated.amount),
-      amountCash: updated.amountCash ? Number(updated.amountCash) : null,
-      amountQr: updated.amountQr ? Number(updated.amountQr) : null,
-      amountReceived: updated.amountReceived ? Number(updated.amountReceived) : null,
-      change: updated.change ? Number(updated.change) : null,
+      originalAmount: updated.originalAmount == null ? null : Number(updated.originalAmount),
+      amountCash: updated.amountCash == null ? null : Number(updated.amountCash),
+      amountQr: updated.amountQr == null ? null : Number(updated.amountQr),
+      amountReceived: updated.amountReceived == null ? null : Number(updated.amountReceived),
+      change: updated.change == null ? null : Number(updated.change),
     };
   }
 
@@ -935,16 +1028,28 @@ export class PaymentsService {
     limit = 50,
     offset = 0,
     filters: { date?: string; shiftType?: string } = {},
+    isAdmin = true,
   ) {
+    const todayBolivia = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'America/La_Paz',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+
+    // Los cajeros solo tienen visibilidad de los cobros del mismo día civil (Bolivia UTC-4) y sin filtrar por turnos externos
+    const effectiveDate = isAdmin ? (filters.date || undefined) : todayBolivia;
+    const effectiveShiftType = isAdmin ? filters.shiftType : undefined;
+
     const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.trunc(limit), 1), 100) : 50;
     const safeOffset = Number.isFinite(offset) ? Math.max(Math.trunc(offset), 0) : 0;
     const where: Prisma.PaymentWhereInput = {};
 
-    if (filters.date) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(filters.date)) {
+    if (effectiveDate) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate)) {
         throw new BadRequestException('La fecha debe tener el formato AAAA-MM-DD');
       }
-      const [year, month, day] = filters.date.split('-').map(Number);
+      const [year, month, day] = effectiveDate.split('-').map(Number);
       const validationDate = new Date(Date.UTC(year, month - 1, day));
       if (
         validationDate.getUTCFullYear() !== year ||
@@ -954,16 +1059,16 @@ export class PaymentsService {
         throw new BadRequestException('La fecha indicada no es válida');
       }
       // Jornada civil de Bolivia (UTC-4), independiente de la zona del servidor.
-      const start = new Date(`${filters.date}T00:00:00.000-04:00`);
+      const start = new Date(`${effectiveDate}T00:00:00.000-04:00`);
       const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
       where.createdAt = { gte: start, lt: end };
     }
 
-    if (filters.shiftType) {
-      if (!['MANANA', 'TARDE'].includes(filters.shiftType)) {
+    if (effectiveShiftType) {
+      if (!['MANANA', 'TARDE'].includes(effectiveShiftType)) {
         throw new BadRequestException('El turno debe ser MANANA o TARDE');
       }
-      where.cashShift = { is: { shiftType: filters.shiftType as 'MANANA' | 'TARDE' } };
+      where.cashShift = { is: { shiftType: effectiveShiftType as 'MANANA' | 'TARDE' } };
     }
 
     const [payments, total] = await Promise.all([

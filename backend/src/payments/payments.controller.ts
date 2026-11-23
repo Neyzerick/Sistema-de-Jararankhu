@@ -40,14 +40,16 @@ export class PaymentsController {
   }
 
   @Get('history')
-  @Roles('ADMINISTRADOR')
+  @Roles('ADMINISTRADOR', 'CAJERO')
   getPaymentsHistory(
     @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit?: number,
     @Query('offset', new DefaultValuePipe(0), ParseIntPipe) offset?: number,
     @Query('date') date?: string,
     @Query('shiftType') shiftType?: string,
+    @CurrentUser('roles') roles: string[] = [],
   ) {
-    return this.paymentsService.getPaymentsHistory(limit, offset, { date, shiftType });
+    const isAdmin = Array.isArray(roles) && roles.includes('ADMINISTRADOR');
+    return this.paymentsService.getPaymentsHistory(limit, offset, { date, shiftType }, isAdmin);
   }
 
   @Patch(':id/method')
@@ -57,6 +59,6 @@ export class PaymentsController {
     @Body() dto: UpdatePaymentMethodDto,
     @CurrentUser('sub') currentUserId: string,
   ) {
-    return this.paymentsService.updatePaymentMethod(id, dto.method, currentUserId);
+    return this.paymentsService.updatePaymentMethod(id, dto, currentUserId);
   }
 }

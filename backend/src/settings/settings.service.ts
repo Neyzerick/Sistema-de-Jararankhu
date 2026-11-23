@@ -2,13 +2,50 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { PricingService } from './pricing.service.js';
-import { CreateMenuItemDto, UpdateMenuItemDto } from './dto/catalog.dto.js';
+import { CreateMenuItemDto, MenuSection, ReorderCatalogDto, UpdateMenuItemDto } from './dto/catalog.dto.js';
 import { CreatePricingSchemeDto } from './dto/pricing.dto.js';
-import { MenuCategory, Prisma } from '@prisma/client';
+import { MenuItem, Prisma } from '@prisma/client';
+
+const catalogDetails = {
+  menuCategory: { select: { name: true } },
+  _count: { select: { orderItems: true } },
+} satisfies Prisma.MenuItemInclude;
+
+const menuSections = {
+  [MenuSection.CORTESIA]: { flag: 'isComplimentary', order: 'complimentaryOrder' },
+  [MenuSection.ADICIONAL]: { flag: 'isAdditional', order: 'additionalOrder' },
+  [MenuSection.YAPA]: { flag: 'isYapa', order: 'yapaOrder' },
+} as const;
+
+function presentProduct({ _count, ...item }: Prisma.MenuItemGetPayload<{ include: typeof catalogDetails }>) {
+  return {
+    ...item,
+    price: item.price === null ? null : Number(item.price),
+    usedCount: _count.orderItems,
+    canDelete: _count.orderItems === 0,
+  };
+}
+
+async function validateCategory(tx: Prisma.TransactionClient, id: string) {
+  const category = await tx.menuCategory.findUnique({ where: { id }, select: { isArchived: true } });
+  if (!category) throw new BadRequestException('La categoría seleccionada no existe');
+  if (category.isArchived) throw new BadRequestException('Selecciona una categoría activa');
+}
+
+function validateProduct(item: Pick<MenuItem, 'name' | 'isComplimentary' | 'isAdditional' | 'isYapa' | 'price'>) {
+  if (!item.name) throw new BadRequestException('El nombre del producto es obligatorio');
+  if (!item.isComplimentary && !item.isAdditional && !item.isYapa) {
+    throw new BadRequestException('Selecciona al menos una sección del menú');
+  }
+  if (item.isAdditional && item.price === null) {
+    throw new BadRequestException('Ingresa el precio del adicional');
+  }
+}
 
 @Injectable()
 export class SettingsService {
@@ -22,155 +59,168 @@ export class SettingsService {
 
   async getCatalog(filters?: {
     search?: string;
-    category?: MenuCategory;
-    type?: 'all' | 'complimentary' | 'additional';
+    category?: string;
+    type?: 'all' | 'complimentary' | 'additional' | 'yapa';
     includeArchived?: boolean;
   }) {
-    const whereClause: Prisma.MenuItemWhereInput = {};
-
-    if (!filters?.includeArchived) {
-      whereClause.isArchived = false;
-    }
-
-    if (filters?.category) {
-      whereClause.category = filters.category;
-    }
-
-    if (filters?.type === 'complimentary') {
-      whereClause.isComplimentary = true;
-    } else if (filters?.type === 'additional') {
-      whereClause.isComplimentary = false;
-    }
-
-    if (filters?.search && filters.search.trim()) {
-      const term = filters.search.trim();
-      whereClause.OR = [
+    const where: Prisma.MenuItemWhereInput = {};
+    if (!filters?.includeArchived) where.isArchived = false;
+    if (filters?.category) where.category = filters.category;
+    if (filters?.type === 'complimentary') where.isComplimentary = true;
+    if (filters?.type === 'additional') where.isAdditional = true;
+    if (filters?.type === 'yapa') where.isYapa = true;
+    const term = filters?.search?.trim();
+    if (term) {
+      where.OR = [
         { name: { contains: term, mode: 'insensitive' } },
         { description: { contains: term, mode: 'insensitive' } },
+        { menuCategory: { name: { contains: term, mode: 'insensitive' } } },
       ];
     }
-
     const items = await this.prisma.menuItem.findMany({
-      where: whereClause,
-      include: {
-        _count: {
-          select: { orderItems: true },
-        },
+      where, include: catalogDetails,
+      orderBy: [{ isArchived: 'asc' }, { name: 'asc' }, { id: 'asc' }],
+    });
+    return items.map(presentProduct);
+  }
+
+  /**
+   * Vista mínima y pública del catálogo. Esta consulta no debe reutilizar el
+   * catálogo administrativo: no expone ids, destinos, secciones, métricas ni
+   * información que permita operar el sistema.
+   */
+  async getPublicMenu() {
+    const items = await this.prisma.menuItem.findMany({
+      where: {
+        isArchived: false,
+        isAvailable: true,
+        isAdditional: true,
+        menuCategory: { isArchived: false },
+      },
+      select: {
+        name: true,
+        description: true,
+        imageUrl: true,
+        price: true,
+        menuCategory: { select: { name: true } },
       },
       orderBy: [
-        { isArchived: 'asc' },
-        { isAvailable: 'desc' },
-        { displayOrder: 'asc' },
+        { menuCategory: { name: 'asc' } },
         { name: 'asc' },
       ],
     });
 
-    return items.map((item) => ({
-      id: item.id,
-      name: item.name,
-      description: item.description,
-      category: item.category,
-      subcategory: item.subcategory,
-      price: item.price ? Number(item.price) : 0,
-      imageUrl: item.imageUrl,
-      isComplimentary: item.isComplimentary,
-      isAvailable: item.isAvailable,
-      isArchived: item.isArchived,
-      displayOrder: item.displayOrder,
-      usedCount: item._count.orderItems,
-      canDelete: item._count.orderItems === 0,
-      createdAt: item.createdAt,
-      updatedAt: item.updatedAt,
-    }));
+    const categories = new Map<string, {
+      name: string;
+      products: { name: string; description: string | null; imageUrl: string | null; price: number | null }[];
+    }>();
+
+    for (const item of items) {
+      const categoryName = item.menuCategory.name;
+      const category = categories.get(categoryName) ?? { name: categoryName, products: [] };
+      category.products.push({
+        name: item.name,
+        description: item.description,
+        imageUrl: item.imageUrl,
+        price: item.price === null ? null : Number(item.price),
+      });
+      categories.set(categoryName, category);
+    }
+
+    return { categories: [...categories.values()] };
   }
 
-
   async createMenuItem(dto: CreateMenuItemDto, userId: string) {
-    const price = dto.isComplimentary ? null : dto.price ?? null;
-
-    const created = await this.prisma.menuItem.create({
-      data: {
-        name: dto.name.trim(),
-        description: dto.description?.trim() || null,
-        category: dto.category,
-        subcategory: dto.subcategory || null,
-        price,
-        imageUrl: dto.imageUrl?.trim() || null,
-        isComplimentary: dto.isComplimentary ?? true,
-        isAvailable: dto.isAvailable ?? true,
-        displayOrder: dto.displayOrder ?? 0,
-      },
+    const data = {
+      ...dto,
+      name: dto.name.trim(),
+      description: dto.description?.trim() || null,
+      imageUrl: dto.imageUrl?.trim() || null,
+      price: dto.price == null ? null : new Prisma.Decimal(dto.price),
+      isComplimentary: dto.isComplimentary ?? true,
+      isAdditional: dto.isAdditional ?? false,
+      isYapa: dto.isYapa ?? false,
+    };
+    validateProduct(data);
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`LOCK TABLE "items_menu" IN ROW EXCLUSIVE MODE`;
+      await validateCategory(tx, dto.category);
+      const item = presentProduct(await tx.menuItem.create({ data, include: catalogDetails }));
+      await this.auditService.log({
+        action: 'CREAR_PRODUCTO_CATALOGO', entity: 'items_menu', entityId: String(item.id), userId,
+        details: { ...data, price: item.price },
+      }, tx);
+      return item;
     });
-
-    await this.auditService.log({
-      action: 'CREAR_PRODUCTO_CATALOGO',
-      entity: 'items_menu',
-      entityId: String(created.id),
-      userId,
-      details: {
-        name: created.name,
-        category: created.category,
-        isComplimentary: created.isComplimentary,
-        price: created.price,
-      },
-    });
-
-    return created;
   }
 
   async updateMenuItem(id: number, dto: UpdateMenuItemDto, userId: string) {
-    const item = await this.prisma.menuItem.findUnique({ where: { id } });
-    if (!item) throw new NotFoundException('Producto no encontrado');
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`LOCK TABLE "items_menu" IN ROW EXCLUSIVE MODE`;
+      await tx.$queryRaw`SELECT id FROM "items_menu" WHERE id = ${id} FOR UPDATE`;
+      const current = await tx.menuItem.findUnique({ where: { id }, include: catalogDetails });
+      if (!current) throw new NotFoundException('Producto no encontrado');
+      if (current.isArchived) throw new BadRequestException('Desarchiva el producto antes de editarlo');
 
-    const updateData: Prisma.MenuItemUpdateInput = {};
-    if (dto.name !== undefined) updateData.name = dto.name.trim();
-    if (dto.description !== undefined) updateData.description = dto.description?.trim() || null;
-    if (dto.category !== undefined) updateData.category = dto.category;
-    if (dto.subcategory !== undefined) updateData.subcategory = dto.subcategory || null;
-    if (dto.imageUrl !== undefined) updateData.imageUrl = dto.imageUrl?.trim() || null;
-    if (dto.isComplimentary !== undefined) updateData.isComplimentary = dto.isComplimentary;
-    if (dto.isAvailable !== undefined) updateData.isAvailable = dto.isAvailable;
-    if (dto.isArchived !== undefined) updateData.isArchived = dto.isArchived;
-    if (dto.displayOrder !== undefined) updateData.displayOrder = dto.displayOrder;
-
-    if (dto.price !== undefined) {
-      updateData.price = dto.price;
-    }
-
-    const updated = await this.prisma.menuItem.update({
-      where: { id },
-      data: updateData,
+      const data = {
+        ...dto,
+        name: dto.name?.trim(),
+        description: dto.description === undefined ? undefined : dto.description?.trim() || null,
+        imageUrl: dto.imageUrl === undefined ? undefined : dto.imageUrl?.trim() || null,
+        price: dto.price === undefined ? undefined : dto.price === null ? null : new Prisma.Decimal(dto.price),
+      };
+      validateProduct({
+        name: data.name ?? current.name,
+        isComplimentary: data.isComplimentary ?? current.isComplimentary,
+        isAdditional: data.isAdditional ?? current.isAdditional,
+        isYapa: data.isYapa ?? current.isYapa,
+        price: data.price === undefined ? current.price : data.price,
+      });
+      if (data.category !== undefined && data.category !== current.category) {
+        await validateCategory(tx, data.category);
+      }
+      const previous = presentProduct(current);
+      const item = presentProduct(await tx.menuItem.update({ where: { id }, data, include: catalogDetails }));
+      const changes: Prisma.InputJsonObject = Object.fromEntries(
+        (Object.keys(dto) as (keyof UpdateMenuItemDto)[])
+          .filter((key) => previous[key] !== item[key])
+          .map((key) => [key, { from: previous[key], to: item[key] }]),
+      );
+      if (Object.keys(changes).length > 0) {
+        await this.auditService.log({
+          action: 'ACTUALIZAR_PRODUCTO_CATALOGO', entity: 'items_menu', entityId: String(id), userId,
+          details: { changes },
+        }, tx);
+      }
+      return item;
     });
-
-    await this.auditService.log({
-      action: 'ACTUALIZAR_PRODUCTO_CATALOGO',
-      entity: 'items_menu',
-      entityId: String(id),
-      userId,
-      details: { changes: { ...dto } },
-    });
-
-    return updated;
   }
 
-  async toggleActiveMenuItem(id: number, userId: string) {
-    const item = await this.prisma.menuItem.findUnique({ where: { id } });
-    if (!item) throw new NotFoundException('Producto no encontrado');
-
-    const updated = await this.prisma.menuItem.update({
-      where: { id },
-      data: { isAvailable: !item.isAvailable },
+  async reorderMenu({ section, ids, previousIds }: ReorderCatalogDto, userId: string) {
+    const { flag, order } = menuSections[section];
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`LOCK TABLE "items_menu" IN SHARE ROW EXCLUSIVE MODE`;
+      const items = await tx.menuItem.findMany({
+        where: { isArchived: false, [flag]: true },
+        select: { id: true },
+        orderBy: [{ [order]: 'asc' }, { id: 'asc' }],
+      });
+      const currentIds = items.map(({ id }) => id);
+      const newIds = new Set(ids);
+      if (ids.length !== items.length || previousIds.length !== items.length ||
+        currentIds.some((id, index) => id !== previousIds[index] || !newIds.has(id))) {
+        throw new ConflictException('El menú cambió. Recarga el orden e inténtalo de nuevo');
+      }
+      if (ids.every((id, index) => id === currentIds[index])) return { ids };
+      for (const [index, id] of ids.entries()) {
+        await tx.menuItem.update({ where: { id }, data: { [order]: index + 1 } });
+      }
+      await this.auditService.log({
+        action: 'REORDENAR_CATALOGO', entity: 'items_menu', entityId: section, userId,
+        details: { section, previousIds: currentIds, ids },
+      }, tx);
+      return { ids };
     });
-
-    await this.auditService.log({
-      action: updated.isAvailable ? 'ACTIVAR_PRODUCTO_CATALOGO' : 'DESACTIVAR_PRODUCTO_CATALOGO',
-      entity: 'items_menu',
-      entityId: String(id),
-      userId,
-      details: { name: updated.name, isAvailable: updated.isAvailable },
-    });
-
-    return updated;
   }
 
   async archiveMenuItem(id: number, userId: string) {

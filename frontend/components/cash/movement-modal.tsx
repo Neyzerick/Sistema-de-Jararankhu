@@ -1,13 +1,17 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { ArrowDownRight, ArrowUpRight, Banknote, QrCode, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowDownRight, ArrowUpRight, X } from 'lucide-react';
 import { getErrorMessage } from '@/lib/errors';
+import { ImportesPorMedio, getBalanceError, getCashDistribution, getDistributionError, useCashDistribution } from './importes-por-medio';
+import type { CashMethod } from './importes-por-medio';
 
 export interface EditableCashMovement {
   id: string;
   type: 'INGRESO' | 'EGRESO';
-  method?: 'EFECTIVO' | 'QR';
+  method?: CashMethod;
+  amountCash?: number | null;
+  amountQr?: number | null;
   amount: number;
   reason: string;
 }
@@ -16,7 +20,6 @@ interface MovementModalProps {
   shiftId: string;
   availableCash: number;
   availableQr: number;
-  isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
   apiFetch: <T = unknown>(endpoint: string, options?: RequestInit) => Promise<T>;
@@ -27,44 +30,27 @@ export function MovementModal({
   shiftId,
   availableCash,
   availableQr,
-  isOpen,
   onClose,
   onSuccess,
   apiFetch,
   movementToEdit = null,
 }: MovementModalProps) {
-  const [type, setType] = useState<'EGRESO' | 'INGRESO'>('EGRESO');
-  const [method, setMethod] = useState<'EFECTIVO' | 'QR'>('EFECTIVO');
-  const [amount, setAmount] = useState('');
-  const [reason, setReason] = useState('');
+  const original = getCashDistribution(movementToEdit ?? { amount: 0 });
+  const [type, setType] = useState<'EGRESO' | 'INGRESO'>(movementToEdit?.type ?? 'EGRESO');
+  const { method, cash, qr, distribution, changeMethod, changeAmount } =
+    useCashDistribution(movementToEdit ? original : undefined);
+  const [reason, setReason] = useState(movementToEdit?.reason ?? '');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const isEditing = Boolean(movementToEdit);
-  const originalAmountInSelectedMedium =
-    isEditing && movementToEdit?.type === 'EGRESO' && (movementToEdit.method || 'EFECTIVO') === method
-      ? Number(movementToEdit.amount)
-      : 0;
-  const availableForSelectedMethod =
-    (method === 'QR' ? availableQr : availableCash) + originalAmountInSelectedMedium;
-
-  useEffect(() => {
-    if (!isOpen) return;
-    setType(movementToEdit?.type ?? 'EGRESO');
-    setMethod(movementToEdit?.method ?? 'EFECTIVO');
-    setAmount(movementToEdit ? Number(movementToEdit.amount).toFixed(2) : '');
-    setReason(movementToEdit?.reason ?? '');
-    setError(null);
-  }, [isOpen, movementToEdit]);
-
-  if (!isOpen) return null;
+  const direction = type === 'EGRESO' ? -1 : 1;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    const parsedAmount = parseFloat(amount);
-    if (isNaN(parsedAmount) || parsedAmount <= 0) {
+    if (!Number.isFinite(distribution.amount) || distribution.amount <= 0) {
       setError('Por favor ingresa un monto válido mayor a 0');
       return;
     }
@@ -74,13 +60,10 @@ export function MovementModal({
       return;
     }
 
-    if (!Number.isInteger(parsedAmount * 100)) {
-      setError('El monto debe tener como máximo dos decimales');
-      return;
-    }
-
-    if (type === 'EGRESO' && parsedAmount > availableForSelectedMethod) {
-      setError(`El egreso supera el saldo disponible en ${method === 'QR' ? 'QR' : 'efectivo'}: Bs ${availableForSelectedMethod.toFixed(2)}`);
+    const validationError = getDistributionError(distribution, isEditing ? original.amount : undefined) || getBalanceError(availableCash, availableQr,
+      direction * (distribution.amountCash - original.amountCash), direction * (distribution.amountQr - original.amountQr));
+    if (validationError) {
+      setError(validationError);
       return;
     }
 
@@ -93,8 +76,7 @@ export function MovementModal({
         {
           method: isEditing ? 'PATCH' : 'POST',
           body: JSON.stringify({
-            method,
-            amount: parsedAmount,
+            ...distribution,
             ...(!isEditing ? { type, reason: reason.trim() } : {}),
           }),
         },
@@ -110,7 +92,7 @@ export function MovementModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b1220]/70 backdrop-blur-sm p-4 animate-fade-in">
-      <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#121a2e] p-6 text-slate-100 shadow-2xl">
+      <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-white/10 bg-[#121a2e] p-6 text-slate-100 shadow-2xl">
         <div className="flex items-center justify-between border-b border-white/10 pb-4">
           <div>
             <h3 className="flex items-center gap-2 text-lg font-black text-white">
@@ -184,65 +166,13 @@ export function MovementModal({
             </div>
           )}
 
-          {/* Selector de Medio (EFEC / QR) */}
-          <div>
-            <label className="mb-1.5 block text-xs font-bold text-slate-300">
-              Medio de Pago
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setMethod('EFECTIVO')}
-                className={`inline-flex items-center justify-center gap-2 py-2 text-xs font-bold rounded-xl border transition ${
-                  method === 'EFECTIVO'
-                    ? 'bg-[#0387C0]/20 border-[#38bdf8]/50 text-[#7dd3fc]'
-                    : 'bg-[#0b1220] border-white/10 text-slate-400 hover:bg-white/5'
-                }`}
-              >
-                <Banknote className="h-4 w-4" />
-                Efectivo (EFEC)
-              </button>
-              <button
-                type="button"
-                onClick={() => setMethod('QR')}
-                className={`inline-flex items-center justify-center gap-2 py-2 text-xs font-bold rounded-xl border transition ${
-                  method === 'QR'
-                    ? 'bg-[#0387C0]/20 border-[#38bdf8]/50 text-[#7dd3fc]'
-                    : 'bg-[#0b1220] border-white/10 text-slate-400 hover:bg-white/5'
-                }`}
-              >
-                <QrCode className="h-4 w-4" />
-                QR / Banco
-              </button>
-            </div>
-          </div>
-
-          {/* Monto */}
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-300">
-              Monto (Bs.) *
-            </label>
-            <div className="relative">
-              <span className="absolute left-3.5 top-2.5 text-sm font-bold text-slate-500">
-                Bs
-              </span>
-              <input
-                type="number"
-                step="0.01"
-                min="0.01"
-                required
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                placeholder="0.00"
-                className="w-full rounded-xl border border-white/10 bg-[#0b1220] py-2.5 pl-10 pr-3 text-sm font-black text-white outline-none placeholder:text-slate-500 focus:border-[#7c5cff] focus:ring-2 focus:ring-[#7c5cff]/25"
-              />
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-[#38bdf8]/20 bg-[#0387C0]/8 px-3 py-2 text-[11px] text-slate-300">
-            Saldo disponible en {method === 'QR' ? 'QR' : 'efectivo'}:{' '}
-            <strong className="text-[#7dd3fc]">Bs {availableForSelectedMethod.toFixed(2)}</strong>
-          </div>
+          <ImportesPorMedio
+            method={method} cash={cash} qr={qr} availableCash={availableCash} availableQr={availableQr} minimum={0.01}
+            total={distribution.amount} expectedTotal={isEditing ? original.amount : undefined}
+            onMethodChange={(value) => { setError(null); changeMethod(value); }}
+            onAmountChange={(medium, value) => { setError(null); changeAmount(medium, value); }}
+          />
+          {isEditing && <p className="text-[11px] text-slate-400">La validación de saldo toma en cuenta el movimiento original.</p>}
 
           {/* Motivo / Concepto */}
           {!isEditing ? <div>

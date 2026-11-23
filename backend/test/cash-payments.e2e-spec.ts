@@ -12,6 +12,7 @@ describe('Cash & Payments Module (e2e)', () => {
   let activeShiftId: string;
   let stayId: string;
   let stayAmount: number;
+  let receiptId: string;
   let restoreAdmin: (() => Promise<void>) | undefined;
 
   beforeAll(async () => {
@@ -234,6 +235,7 @@ describe('Cash & Payments Module (e2e)', () => {
       expect(res.body.amountReceived).toBe(amountReceived);
       expect(res.body.change).toBe(20.0);
       expect(res.body.status).toBe('COMPLETADO');
+      receiptId = res.body.id;
 
       // El cobro, no una ruta de cierre separada, finaliza el tiempo del grupo.
       const paidStay = await app.get(PrismaService).stay.findUniqueOrThrow({ where: { id: stayId } });
@@ -274,6 +276,37 @@ describe('Cash & Payments Module (e2e)', () => {
   });
 
   describe('Cierre de Turno y Arqueo de Caja', () => {
+    it('conserva los detalles del comprobante al corregir el medio y registra la auditoría', async () => {
+      const historial = async () => {
+        const { body } = await request(app.getHttpServer())
+          .get('/payments/history?shiftType=MANANA')
+          .set('Authorization', `Bearer ${adminToken}`)
+          .expect(200);
+        return body.payments.find((payment: { id: string }) => payment.id === receiptId);
+      };
+      const original = await historial();
+      expect(original.amount).toBe(stayAmount);
+      expect(original.details.filter((item: { type: string }) => item.type === 'ESTADIA')).toHaveLength(2);
+
+      await request(app.getHttpServer())
+        .patch(`/payments/${receiptId}/method`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ method: 'QR' })
+        .expect(200);
+
+      expect(await historial()).toMatchObject({
+        id: receiptId, paymentNumber: original.paymentNumber, amount: original.amount,
+        details: original.details, method: 'QR', amountQr: stayAmount,
+      });
+      const audit = await app.get(PrismaService).auditLog.findFirstOrThrow({
+        where: { entityId: receiptId, action: 'PAYMENT_METHOD_CORRECTED' },
+      });
+      expect(audit.userId).toBe(original.user.id);
+      expect(audit.details).toMatchObject({
+        previousMethod: 'EFECTIVO', correctedMethod: 'QR', cashShiftId: activeShiftId, amount: stayAmount,
+      });
+    });
+
     it('debe cerrar el turno calculando el arqueo físico y diferencias', async () => {
       // Obtener el balance esperado antes del cierre
       const currentRes = await request(app.getHttpServer())
@@ -290,6 +323,7 @@ describe('Cash & Payments Module (e2e)', () => {
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
           actualCash,
+          cashCarryover: 25,
           notes: 'Cuadre perfecto de turno',
         })
         .expect(201);
@@ -298,6 +332,16 @@ describe('Cash & Payments Module (e2e)', () => {
       expect(closeRes.body.actualCash).toBe(actualCash);
       expect(closeRes.body.difference).toBe(0);
       expect(closeRes.body.closedAt).toBeDefined();
+      const suggestion = await request(app.getHttpServer())
+        .get('/cash/opening-suggestion')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200);
+      expect(suggestion.body.cashCarryover).toBe(25);
+      await request(app.getHttpServer())
+        .patch(`/payments/${receiptId}/method`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ method: 'EFECTIVO' })
+        .expect(400);
     });
 
     it('debe listar los turnos en el historial de arqueos', async () => {
@@ -317,6 +361,7 @@ describe('Cash & Payments Module (e2e)', () => {
   describe('Sprint 3: División de Cuentas y Arqueo Detallado de Cortes', () => {
     let secondShiftId: string;
     let splitStayId: string;
+    let precioPersona: number;
 
     it('debe abrir turno Tarde (T) especificando shiftType y Saldo Anterior', async () => {
       const openRes = await request(app.getHttpServer())
@@ -353,31 +398,35 @@ describe('Cash & Payments Module (e2e)', () => {
         .set('Authorization', `Bearer ${adminToken}`)
         .expect(201);
 
-      const prisma = app.get(PrismaService);
-      // Forzar timeCost a 40.00 para prueba de división exacta (20 + 20)
-      await prisma.stay.update({
-        where: { id: splitStayId },
-        data: { timeCost: 40.0 },
-      });
+      const pendientes = await request(app.getHttpServer())
+        .get('/payments/pending')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200);
+      const grupo = pendientes.body.find((item: { id: string }) => item.id === splitStayId);
+      expect(grupo.members).toHaveLength(2);
+      const [primera, segunda] = grupo.members;
+      precioPersona = stayAmount / 2;
 
-      // 2. Persona 1 paga su parte en EFECTIVO (Bs. 20)
+      // Cada solicitud identifica al integrante, igual que el formulario de Caja.
       const pay1 = await request(app.getHttpServer())
         .post('/payments')
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
           stayId: splitStayId,
           method: 'EFECTIVO',
-          amount: 20.0,
-          amountReceived: 20.0,
+          stayMemberIds: [primera.id],
+          amount: precioPersona,
+          amountCash: precioPersona,
+          amountQr: 0,
           notes: 'Pago 1/2 persona 1',
         })
         .expect(201);
 
-      expect(pay1.body.amount).toBe(20.0);
-      expect(pay1.body.stay.paidAmount).toBe(20.0);
+      expect(pay1.body.amount).toBe(precioPersona);
+      expect(pay1.body.stay.paidAmount).toBe(precioPersona);
       expect(pay1.body.stay.paymentStatus).toBe('PENDIENTE');
 
-      // 3. Verificar que sigue en estadías pendientes con saldo restante de Bs. 20
+      // Solo queda pendiente la segunda persona.
       const pendingRes = await request(app.getHttpServer())
         .get('/payments/pending')
         .set('Authorization', `Bearer ${adminToken}`)
@@ -385,23 +434,30 @@ describe('Cash & Payments Module (e2e)', () => {
 
       const pendingStay = pendingRes.body.find((s: any) => s.id === splitStayId);
       expect(pendingStay).toBeDefined();
-      expect(pendingStay.paidAmount).toBe(20.0);
-      expect(pendingStay.remainingBalance).toBe(20.0);
+      expect(pendingStay.paidAmount).toBe(precioPersona);
+      expect(pendingStay.remainingBalance).toBe(precioPersona);
+      expect(pendingStay.members).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: primera.id, paymentStatus: 'PAGADO' }),
+        expect.objectContaining({ id: segunda.id, paymentStatus: 'PENDIENTE' }),
+      ]));
 
-      // 4. Persona 2 paga su parte por QR (Bs. 20) completando el 100%
+      // La segunda persona paga por QR y liquida el grupo.
       const pay2 = await request(app.getHttpServer())
         .post('/payments')
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
           stayId: splitStayId,
           method: 'QR',
-          amount: 20.0,
+          stayMemberIds: [segunda.id],
+          amount: precioPersona,
+          amountCash: 0,
+          amountQr: precioPersona,
           notes: 'Pago 2/2 persona 2 por QR',
         })
         .expect(201);
 
-      expect(pay2.body.amount).toBe(20.0);
-      expect(pay2.body.stay.paidAmount).toBe(40.0);
+      expect(pay2.body.amount).toBe(precioPersona);
+      expect(pay2.body.stay.paidAmount).toBe(2 * precioPersona);
       expect(pay2.body.stay.paymentStatus).toBe('PAGADO');
 
       // 5. Verificar que ya no aparece en pendientes
@@ -415,36 +471,35 @@ describe('Cash & Payments Module (e2e)', () => {
     });
 
     it('debe registrar arqueo detallado con cortes de billetes y monedas (HU-M04-11, 12, 13)', async () => {
-      // Saldo anterior: 200. Pago en efectivo recibido: 20. Total esperado: 220.
-      // Simulamos conteo físico con cortes bolivianos exactos:
-      // 1 billete de 200 (=200) + 1 billete de 20 (=20) = 220
+      // Fondo de 200 más la porción en efectivo del grupo con la tarifa del seed.
+      const efectivoContado = 200 + precioPersona;
       const cashCountDetails = {
         '200': 1,
         '100': 0,
         '50': 0,
-        '20': 1,
+        '20': 0,
         '10': 0,
         '5': 0,
         '2': 0,
-        '1': 0,
+        '1': Math.floor(precioPersona),
         '0.5': 0,
         '0.2': 0,
-        '0.1': 0,
+        '0.1': Math.round((precioPersona % 1) * 10),
       };
 
       const closeRes = await request(app.getHttpServer())
         .post(`/cash/${secondShiftId}/close`)
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
-          actualCash: 220.0,
+          actualCash: efectivoContado,
           cashCountDetails,
           notes: 'Arqueo detallado de cortes exacto',
         })
         .expect(201);
 
       expect(closeRes.body.status).toBe('CERRADO');
-      expect(closeRes.body.actualCash).toBe(220.0);
-      expect(closeRes.body.expectedCash).toBe(220.0);
+      expect(closeRes.body.actualCash).toBe(efectivoContado);
+      expect(closeRes.body.expectedCash).toBe(efectivoContado);
       expect(closeRes.body.difference).toBe(0);
       expect(closeRes.body.cashCountDetails).toEqual(cashCountDetails);
     });

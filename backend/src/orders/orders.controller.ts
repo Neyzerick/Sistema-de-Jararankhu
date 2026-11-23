@@ -103,8 +103,9 @@ export class OrdersController {
     @Param('itemId', ParseUUIDPipe) itemId: string,
     @Body() dto: UpdateItemFulfillmentDto,
     @CurrentUser('sub') userId: string,
+    @CurrentUser('roles') roles: string[],
   ) {
-    return this.fulfillmentService.updateItemFulfillment(orderId, itemId, dto, userId);
+    return this.fulfillmentService.updateItemFulfillment(orderId, itemId, dto, userId, roles);
   }
 
   @Delete(':orderId/items/:itemId')

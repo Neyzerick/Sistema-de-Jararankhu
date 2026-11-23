@@ -3,12 +3,14 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { OpenShiftDto } from './dto/open-shift.dto.js';
 import { CloseShiftDto } from './dto/close-shift.dto.js';
 import { CreateMovementDto } from './dto/create-movement.dto.js';
 import { UpdateMovementDto } from './dto/update-movement.dto.js';
+import { calculateBalances, getMovementTender, resolveTender, validateBalanceReduction } from './cash-balances.js';
 
 @Injectable()
 export class CashService {
@@ -20,65 +22,9 @@ export class CashService {
   private readonly cashDenominations = new Set(['200', '100', '50', '20', '10', '5', '2', '1', '0.5', '0.2', '0.1']);
 
   private assertCurrencyAmount(amount: number, label: string) {
-    if (!Number.isFinite(amount) || Math.round(amount * 100) !== amount * 100) {
+    if (!Number.isFinite(amount) || Number(amount.toFixed(2)) !== amount) {
       throw new BadRequestException(`${label} debe ser un monto válido con máximo dos decimales`);
     }
-  }
-
-  /** Mantiene efectivo y QR como libros separados; tarjeta no es un medio operativo. */
-  private calculateBalances(
-    initialCash: number,
-    payments: Array<{ method: string; amount: unknown; amountCash?: unknown; amountQr?: unknown }>,
-    movements: Array<{ type: string; method: string; amount: unknown }>,
-  ) {
-    let totalCashSales = 0;
-    let totalQrSales = 0;
-    let totalCashIn = 0;
-    let totalCashOut = 0;
-    let totalQrIn = 0;
-    let totalQrOut = 0;
-
-    for (const payment of payments) {
-      const amount = Number(payment.amount);
-      if (payment.method === 'MIXTO') {
-        totalCashSales += Number(payment.amountCash || 0);
-        totalQrSales += Number(payment.amountQr || 0);
-      } else if (payment.method === 'EFECTIVO') {
-        totalCashSales += amount;
-      } else if (payment.method === 'QR' || payment.method === 'TRANSFERENCIA') {
-        // TRANSFERENCIA solo se mantiene para visualizar registros históricos
-        // como saldo digital; no puede crearse en nuevos cobros.
-        totalQrSales += amount;
-      }
-    }
-
-    for (const movement of movements) {
-      const amount = Number(movement.amount);
-      const isQr = movement.method === 'QR';
-      if (movement.type === 'INGRESO') {
-        if (isQr) totalQrIn += amount;
-        else totalCashIn += amount;
-      } else if (movement.type === 'EGRESO') {
-        if (isQr) totalQrOut += amount;
-        else totalCashOut += amount;
-      }
-    }
-
-    const expectedCash = Number((initialCash + totalCashSales + totalCashIn - totalCashOut).toFixed(2));
-    const qrBalance = Number((totalQrSales + totalQrIn - totalQrOut).toFixed(2));
-    return {
-      totalCashSales: Number(totalCashSales.toFixed(2)),
-      totalQrSales: Number(totalQrSales.toFixed(2)),
-      totalCashIn: Number(totalCashIn.toFixed(2)),
-      totalCashOut: Number(totalCashOut.toFixed(2)),
-      totalQrIn: Number(totalQrIn.toFixed(2)),
-      totalQrOut: Number(totalQrOut.toFixed(2)),
-      expectedCash,
-      qrBalance,
-      totalSales: Number((totalCashSales + totalQrSales).toFixed(2)),
-      totalIngresos: Number((totalCashSales + totalQrSales + totalCashIn + totalQrIn).toFixed(2)),
-      totalEgresos: Number((totalCashOut + totalQrOut).toFixed(2)),
-    };
   }
 
   private validateCashCount(actualCash: number, details?: Record<string, number>) {
@@ -166,7 +112,7 @@ export class CashService {
 
     const initialCash = Number(shift.initialCash);
 
-    const balances = this.calculateBalances(initialCash, shift.payments, shift.movements);
+    const balances = calculateBalances(initialCash, shift.payments, shift.movements);
 
     return {
       ...shift,
@@ -178,6 +124,7 @@ export class CashService {
       movements: shift.movements.map((m) => ({
         ...m,
         amount: Number(m.amount),
+        ...getMovementTender(m),
       })),
       payments: shift.payments.map((p) => ({
         ...p,
@@ -297,77 +244,80 @@ export class CashService {
 
 
   async closeShift(shiftId: string, dto: CloseShiftDto, userId: string) {
-    const shift = await this.prisma.cashShift.findUnique({
-      where: { id: shiftId },
-      include: {
-        payments: { where: { status: 'COMPLETADO' } },
-        movements: true,
-      },
-    });
+    const { closedShift, initialCash, actualCash, difference, cashCarryover, balances } = await this.prisma.$transaction(async (tx) => {
+      const shift = await tx.cashShift.findUnique({
+        where: { id: shiftId },
+        include: {
+          payments: { where: { status: 'COMPLETADO' } },
+          movements: true,
+        },
+      });
 
-    if (!shift) {
-      throw new NotFoundException('Turno de caja no encontrado');
-    }
+      if (!shift) {
+        throw new NotFoundException('Turno de caja no encontrado');
+      }
 
-    if (shift.status !== 'ABIERTO') {
-      throw new BadRequestException('El turno de caja ya se encuentra cerrado');
-    }
+      if (shift.status !== 'ABIERTO') {
+        throw new BadRequestException('El turno de caja ya se encuentra cerrado');
+      }
 
-    const initialCash = Number(shift.initialCash);
-    this.validateCashCount(dto.actualCash, dto.cashCountDetails);
-    const cashCarryover = Number((dto.cashCarryover || 0).toFixed(2));
-    this.assertCurrencyAmount(cashCarryover, 'El fondo para siguiente turno');
-    if (cashCarryover > dto.actualCash) {
-      throw new BadRequestException('El fondo para siguiente turno no puede ser mayor al efectivo físico contado');
-    }
-    const balances = this.calculateBalances(initialCash, shift.payments, shift.movements);
-    const actualCash = Number(dto.actualCash.toFixed(2));
-    const difference = Number((actualCash - balances.expectedCash).toFixed(2));
-    if (difference !== 0 && (!dto.notes || dto.notes.trim().length < 10)) {
-      throw new BadRequestException('Debes registrar una observación de al menos 10 caracteres cuando exista faltante o sobrante de efectivo');
-    }
+      const initialCash = Number(shift.initialCash);
+      this.validateCashCount(dto.actualCash, dto.cashCountDetails);
+      const cashCarryover = Number((dto.cashCarryover || 0).toFixed(2));
+      this.assertCurrencyAmount(cashCarryover, 'El fondo para siguiente turno');
+      if (cashCarryover > dto.actualCash) {
+        throw new BadRequestException('El fondo para siguiente turno no puede ser mayor al efectivo físico contado');
+      }
+      const balances = calculateBalances(initialCash, shift.payments, shift.movements);
+      const actualCash = Number(dto.actualCash.toFixed(2));
+      const difference = Number((actualCash - balances.expectedCash).toFixed(2));
+      if (difference !== 0 && (!dto.notes || dto.notes.trim().length < 10)) {
+        throw new BadRequestException('Debes registrar una observación de al menos 10 caracteres cuando exista faltante o sobrante de efectivo');
+      }
 
-    const updatedNotes = dto.notes
-      ? shift.notes
-        ? `${shift.notes} | Cierre: ${dto.notes}`
-        : dto.notes
-      : shift.notes;
+      const updatedNotes = dto.notes
+        ? shift.notes
+          ? `${shift.notes} | Cierre: ${dto.notes}`
+          : dto.notes
+        : shift.notes;
 
-    const closedShift = await this.prisma.cashShift.update({
-      where: { id: shiftId },
-      data: {
-        status: 'CERRADO',
-        closedByUserId: userId,
-        closedAt: new Date(),
-        expectedCash: balances.expectedCash,
-        actualCash,
-        difference,
-        subtotalCash: balances.totalCashSales,
-        subtotalQr: balances.totalQrSales,
-        totalQr: balances.qrBalance,
-        totalSales: balances.totalSales,
-        cashCarryover,
-        cashCountDetails: dto.cashCountDetails ?? undefined,
-        notes: updatedNotes,
+      const closedShift = await tx.cashShift.update({
+        where: { id: shiftId },
+        data: {
+          status: 'CERRADO',
+          closedByUserId: userId,
+          closedAt: new Date(),
+          expectedCash: balances.expectedCash,
+          actualCash,
+          difference,
+          subtotalCash: balances.totalCashSales,
+          subtotalQr: balances.totalQrSales,
+          totalQr: balances.qrBalance,
+          totalSales: balances.totalSales,
+          cashCarryover,
+          cashCountDetails: dto.cashCountDetails ?? undefined,
+          notes: updatedNotes,
 
-      },
-      include: {
-        openedBy: {
-          select: {
-            id: true,
-            username: true,
-            email: true,
+        },
+        include: {
+          openedBy: {
+            select: {
+              id: true,
+              username: true,
+              email: true,
+            },
+          },
+          closedBy: {
+            select: {
+              id: true,
+              username: true,
+              email: true,
+            },
           },
         },
-        closedBy: {
-          select: {
-            id: true,
-            username: true,
-            email: true,
-          },
-        },
-      },
-    });
+      });
+      return { closedShift, initialCash, actualCash, difference, cashCarryover, balances };
+    }, { isolationLevel: 'Serializable' });
 
     await this.auditService.log({
       action: 'CASH_SHIFT_CLOSED',
@@ -407,7 +357,8 @@ export class CashService {
   }
 
   async createMovement(shiftId: string, dto: CreateMovementDto, userId: string) {
-    const movementMethod = dto.method || 'EFECTIVO';
+    const method = dto.method ?? 'EFECTIVO';
+    const split = resolveTender(method, dto.amount, dto);
     this.assertCurrencyAmount(dto.amount, 'El monto del movimiento');
     if (!dto.reason?.trim()) {
       throw new BadRequestException('El concepto o motivo del movimiento es obligatorio');
@@ -429,24 +380,20 @@ export class CashService {
         throw new BadRequestException('No se pueden registrar movimientos en un turno de caja cerrado');
       }
 
-      const balances = this.calculateBalances(Number(shift.initialCash), shift.payments, shift.movements);
+      const balances = calculateBalances(Number(shift.initialCash), shift.payments, shift.movements);
       if (dto.type === 'EGRESO') {
-        const available = movementMethod === 'QR' ? balances.qrBalance : balances.expectedCash;
-        if (dto.amount > available) {
-          const medium = movementMethod === 'QR' ? 'QR' : 'efectivo';
-          throw new BadRequestException(
-            `El egreso de Bs ${dto.amount.toFixed(2)} supera el saldo disponible en ${medium} (Bs ${available.toFixed(2)})`,
-          );
-        }
+        validateBalanceReduction(balances, { amountCash: -split.amountCash, amountQr: -split.amountQr });
       }
 
-      return tx.cashMovement.create({
+      const created = await tx.cashMovement.create({
         data: {
           cashShiftId: shiftId,
           userId,
           type: dto.type,
-          method: movementMethod,
+          method,
           amount: dto.amount,
+          amountCash: method === 'MIXTO' ? split.amountCash : null,
+          amountQr: method === 'MIXTO' ? split.amountQr : null,
           reason: dto.reason.trim(),
         },
         include: {
@@ -455,35 +402,18 @@ export class CashService {
           },
         },
       });
+      await this.auditService.log({
+        action: 'CASH_MOVEMENT_CREATED', entity: 'CashMovement', entityId: created.id, userId,
+        details: { shiftId, type: dto.type, method, amount: dto.amount, ...split, reason: dto.reason.trim() },
+      }, tx);
+      return created;
     }, { isolationLevel: 'Serializable' });
 
-    await this.auditService.log({
-      action: 'CASH_MOVEMENT_CREATED',
-      entity: 'CashMovement',
-      entityId: movement.id,
-      userId,
-      details: {
-        shiftId,
-        type: dto.type,
-        method: movementMethod,
-        amount: dto.amount,
-        reason: dto.reason,
-      },
-    });
-
-
-    return {
-      ...movement,
-      amount: Number(movement.amount),
-    };
+    return { ...movement, amount: Number(movement.amount), ...split };
   }
 
   async updateMovement(shiftId: string, movementId: string, dto: UpdateMovementDto, userId: string) {
     this.assertCurrencyAmount(dto.amount, 'El monto del movimiento');
-
-    // Se excluye el movimiento que se corrige para validar el saldo contra el
-    // resto del turno. Así cambiar, por ejemplo, un egreso de efectivo a QR no
-    // puede dejar negativo ninguno de los dos libros.
     const updatedMovement = await this.prisma.$transaction(async (tx) => {
       const shift = await tx.cashShift.findUnique({
         where: { id: shiftId },
@@ -502,66 +432,43 @@ export class CashService {
       if (!movement) {
         throw new NotFoundException('El movimiento indicado no pertenece a este turno');
       }
-      if (Number(movement.amount) === dto.amount && movement.method === dto.method) {
-        throw new BadRequestException('El movimiento ya tiene ese monto y medio de pago');
+      const amount = Number(movement.amount);
+      if (dto.amount !== amount) {
+        throw new BadRequestException('El total de la corrección debe coincidir con el monto registrado');
       }
-
-      const balances = this.calculateBalances(
-        Number(shift.initialCash),
-        shift.payments,
-        shift.movements.filter((item) => item.id !== movementId),
-      );
-      if (movement.type === 'EGRESO') {
-        const available = dto.method === 'QR' ? balances.qrBalance : balances.expectedCash;
-        if (dto.amount > available) {
-          const medium = dto.method === 'QR' ? 'QR' : 'efectivo';
-          throw new BadRequestException(
-            `El egreso de Bs ${dto.amount.toFixed(2)} supera el saldo disponible en ${medium} (Bs ${available.toFixed(2)})`,
-          );
-        }
+      const split = resolveTender(dto.method, amount, dto);
+      const original = getMovementTender(movement);
+      if (movement.method === dto.method && original.amountCash === split.amountCash && original.amountQr === split.amountQr) {
+        throw new BadRequestException('El movimiento ya tiene ese monto y distribución');
       }
+      const balances = calculateBalances(Number(shift.initialCash), shift.payments, shift.movements);
+      const direction = movement.type === 'EGRESO' ? -1 : 1;
+      validateBalanceReduction(balances, {
+        amountCash: direction * (split.amountCash - original.amountCash),
+        amountQr: direction * (split.amountQr - original.amountQr),
+      });
 
-      return {
-        previous: movement,
-        current: await tx.cashMovement.update({
-          where: { id: movementId },
-          data: {
-            amount: dto.amount,
-            method: dto.method,
-          },
-          include: {
-            user: {
-              select: { id: true, username: true, email: true },
-            },
-          },
-        }),
-      };
+      const current = await tx.cashMovement.update({
+        where: { id: movementId },
+        data: {
+          method: dto.method,
+          amountCash: dto.method === 'MIXTO' ? split.amountCash : null,
+          amountQr: dto.method === 'MIXTO' ? split.amountQr : null,
+        },
+        include: { user: { select: { id: true, username: true, email: true } } },
+      });
+      await this.auditService.log({
+        action: 'CASH_MOVEMENT_CORRECTED', entity: 'CashMovement', entityId: movementId, userId,
+        details: {
+          shiftId, type: movement.type, reason: movement.reason,
+          previous: { amount: Number(movement.amount), method: movement.method, ...original },
+          current: { amount, method: dto.method, ...split },
+        },
+      }, tx);
+      return { ...current, amount, ...split };
     }, { isolationLevel: 'Serializable' });
 
-    await this.auditService.log({
-      action: 'CASH_MOVEMENT_CORRECTED',
-      entity: 'CashMovement',
-      entityId: movementId,
-      userId,
-      details: {
-        shiftId,
-        type: updatedMovement.previous.type,
-        reason: updatedMovement.previous.reason,
-        previous: {
-          amount: Number(updatedMovement.previous.amount),
-          method: updatedMovement.previous.method,
-        },
-        current: {
-          amount: Number(updatedMovement.current.amount),
-          method: updatedMovement.current.method,
-        },
-      },
-    });
-
-    return {
-      ...updatedMovement.current,
-      amount: Number(updatedMovement.current.amount),
-    };
+    return updatedMovement;
   }
 
   async getShiftsHistory(limit = 20, offset = 0) {
@@ -653,6 +560,106 @@ export class CashService {
     return movements.map((m) => ({
       ...m,
       amount: Number(m.amount),
+      ...getMovementTender(m),
     }));
+  }
+
+  async getMovementsHistory(
+    limit = 50,
+    offset = 0,
+    filters: { date?: string; shiftType?: string } = {},
+    isAdmin = true,
+  ) {
+    const todayBolivia = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'America/La_Paz',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+
+    // Los cajeros solo tienen visibilidad de los movimientos del mismo día civil (Bolivia UTC-4) y sin filtrar por turnos externos
+    const effectiveDate = isAdmin ? (filters.date || undefined) : todayBolivia;
+    const effectiveShiftType = isAdmin ? filters.shiftType : undefined;
+
+    const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.trunc(limit), 1), 100) : 50;
+    const safeOffset = Number.isFinite(offset) ? Math.max(Math.trunc(offset), 0) : 0;
+    const where: Prisma.CashMovementWhereInput = {};
+
+    if (effectiveDate) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate)) {
+        throw new BadRequestException('La fecha debe tener el formato AAAA-MM-DD');
+      }
+      const [year, month, day] = effectiveDate.split('-').map(Number);
+      const validationDate = new Date(Date.UTC(year, month - 1, day));
+      if (
+        validationDate.getUTCFullYear() !== year ||
+        validationDate.getUTCMonth() !== month - 1 ||
+        validationDate.getUTCDate() !== day
+      ) {
+        throw new BadRequestException('La fecha indicada no es válida');
+      }
+      const start = new Date(`${effectiveDate}T00:00:00.000-04:00`);
+      const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
+      where.createdAt = { gte: start, lt: end };
+    }
+
+    if (effectiveShiftType) {
+      if (!['MANANA', 'TARDE'].includes(effectiveShiftType)) {
+        throw new BadRequestException('El turno debe ser MANANA o TARDE');
+      }
+      where.cashShift = { is: { shiftType: effectiveShiftType as 'MANANA' | 'TARDE' } };
+    }
+
+    const [movements, total] = await Promise.all([
+      this.prisma.cashMovement.findMany({
+        where,
+        take: safeLimit,
+        skip: safeOffset,
+        orderBy: { createdAt: 'desc' },
+        include: {
+          user: {
+            select: {
+              id: true,
+              username: true,
+              email: true,
+              firstName: true,
+              lastName: true,
+            },
+          },
+          cashShift: {
+            select: {
+              id: true,
+              shiftType: true,
+              status: true,
+              openedAt: true,
+              closedAt: true,
+            },
+          },
+        },
+      }),
+      this.prisma.cashMovement.count({ where }),
+    ]);
+
+    return {
+      total,
+      limit: safeLimit,
+      offset: safeOffset,
+      movements: movements.map((m) => ({
+        id: m.id,
+        cashShiftId: m.cashShiftId,
+        type: m.type,
+        method: m.method,
+        amount: Number(m.amount),
+        ...getMovementTender(m),
+        reason: m.reason,
+        createdAt: m.createdAt,
+        shiftType: m.cashShift?.shiftType,
+        user: {
+          id: m.user.id,
+          username: m.user.username,
+          name: `${m.user.firstName || ''} ${m.user.lastName || ''}`.trim() || m.user.username,
+        },
+      })),
+    };
   }
 }

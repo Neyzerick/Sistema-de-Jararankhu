@@ -17,7 +17,23 @@ type Shift = {
 
 type Report = {
   shift: { id: string; type: string; status: string; openedAt: string; closedAt: string | null; openedBy: string; closedBy: string | null };
-  summary: { people: number; groups: number; additionalCount: number; stayIncome: number; productIncome: number; totalIncome: number };
+  summary: {
+    people: number;
+    groups: number;
+    additionalCount: number;
+    stayIncome: number;
+    stayIncomeCash?: number;
+    stayIncomeQr?: number;
+    productIncome: number;
+    productIncomeCash?: number;
+    productIncomeQr?: number;
+    tvIncome: number;
+    tvIncomeCash?: number;
+    tvIncomeQr?: number;
+    totalCash?: number;
+    totalQr?: number;
+    totalIncome: number;
+  };
   products: Array<{ name: string; kind: 'CORTESIA' | 'ADICIONAL'; quantity: number; amount: number }>;
 };
 type Analytics = {
@@ -132,7 +148,37 @@ export default function ReportsPage() {
                 <Metric icon={<BarChart3 className="h-5 w-5" />} label="Grupos atendidos" value={report.summary.groups} tone="violet" />
                 <Metric icon={<Receipt className="h-5 w-5" />} label="Adicionales vendidos" value={report.summary.additionalCount} tone="emerald" />
               </div>
-              <div className="grid gap-4 md:grid-cols-3"><Income label="Ingresos por estadía" value={report.summary.stayIncome} description="Tiempo de permanencia" /><Income label="Ingresos por productos" value={report.summary.productIncome} description="Adicionales y agrandados" /><Income label="Total vendido" value={report.summary.totalIncome} description="Ingresos consolidados del turno" total /></div>
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <Income
+                  label="Ingresos por estadía"
+                  value={report.summary.stayIncome}
+                  cash={report.summary.stayIncomeCash}
+                  qr={report.summary.stayIncomeQr}
+                  description="Tiempo de permanencia"
+                />
+                <Income
+                  label="Ingresos por productos"
+                  value={report.summary.productIncome}
+                  cash={report.summary.productIncomeCash}
+                  qr={report.summary.productIncomeQr}
+                  description="Adicionales y agrandados"
+                />
+                <Income
+                  label="Ingresos por TV"
+                  value={report.summary.tvIncome}
+                  cash={report.summary.tvIncomeCash}
+                  qr={report.summary.tvIncomeQr}
+                  description="Cargos por uso de TV"
+                />
+                <Income
+                  label="Total vendido"
+                  value={report.summary.totalIncome}
+                  cash={report.summary.totalCash}
+                  qr={report.summary.totalQr}
+                  description="Ingresos consolidados del turno"
+                  total
+                />
+              </div>
               <SummaryTable report={report} />
               <ProductDetailTable products={report.products} />
             </>}
@@ -157,24 +203,74 @@ export default function ReportsPage() {
 }
 
 function SummaryTable({ report }: { report: Report }) {
-  return <section className="min-w-0 overflow-hidden rounded-[1.5rem] border border-white/8 bg-[#111a2e]">
-    <div className="border-b border-white/8 px-5 py-4"><h2 className="font-black">Resumen del día</h2><p className="mt-1 text-xs text-slate-400">La misma información base que se refleja en los archivos Excel y PDF.</p></div>
-    <div className="grid divide-y divide-white/8 md:grid-cols-2 md:divide-x md:divide-y-0">
-      <table className="w-full table-fixed text-sm"><tbody>
-        <SummaryRow label="Personas atendidas" value={String(report.summary.people)} />
-        <SummaryRow label="Grupos atendidos" value={String(report.summary.groups)} />
-      </tbody></table>
-      <table className="w-full table-fixed text-sm"><tbody>
-        <SummaryRow label="Ingresos por estadía" value={money(report.summary.stayIncome)} isCurrency />
-        <SummaryRow label="Ingresos por productos" value={money(report.summary.productIncome)} isCurrency />
-        <SummaryRow label="Total vendido" value={money(report.summary.totalIncome)} isCurrency total />
-      </tbody></table>
-    </div>
-  </section>;
-}
+  return (
+    <section className="min-w-0 overflow-hidden rounded-[1.5rem] border border-white/8 bg-[#111a2e]">
+      <div className="border-b border-white/8 px-4 py-4 sm:px-5">
+        <h2 className="font-black text-base sm:text-lg">Resumen del turno y desglose de ingresos</h2>
+        <p className="mt-1 text-xs text-slate-400">
+          Desglose obligatorio dividido entre Efectivo y QR, tal como se exporta a Excel y PDF.
+        </p>
+      </div>
 
-function SummaryRow({ label, value, isCurrency = false, total = false }: { label: string; value: string; isCurrency?: boolean; total?: boolean }) {
-  return <tr className={total ? 'bg-emerald-400/10' : ''}><th scope="row" className={`break-words px-3 py-3 text-left text-xs font-bold sm:px-5 ${total ? 'text-emerald-200' : 'text-slate-400'}`}>{label}</th><td className={`break-words px-3 py-3 text-right font-mono font-black sm:px-5 ${total ? 'text-emerald-300' : isCurrency ? 'text-sky-200' : 'text-slate-100'}`}>{value}</td></tr>;
+      <div className="p-4 sm:p-5 space-y-5">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <div className="rounded-xl border border-white/5 bg-[#09101c] p-3">
+            <span className="text-[11px] font-bold text-slate-400">Personas atendidas</span>
+            <p className="mt-1 font-mono text-xl font-black text-sky-200">{report.summary.people}</p>
+          </div>
+          <div className="rounded-xl border border-white/5 bg-[#09101c] p-3">
+            <span className="text-[11px] font-bold text-slate-400">Grupos atendidos</span>
+            <p className="mt-1 font-mono text-xl font-black text-violet-200">{report.summary.groups}</p>
+          </div>
+          <div className="col-span-2 sm:col-span-1 rounded-xl border border-white/5 bg-[#09101c] p-3">
+            <span className="text-[11px] font-bold text-slate-400">Adicionales vendidos</span>
+            <p className="mt-1 font-mono text-xl font-black text-emerald-200">{report.summary.additionalCount}</p>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto rounded-xl border border-white/10 bg-[#09101c]">
+          <table className="w-full min-w-[500px] border-collapse text-left text-xs sm:text-sm">
+            <thead>
+              <tr className="border-b border-white/10 bg-white/[0.03] text-[11px] font-black uppercase tracking-wider text-slate-400">
+                <th className="px-4 py-3">Concepto</th>
+                <th className="px-4 py-3 text-right text-emerald-400">Efectivo</th>
+                <th className="px-4 py-3 text-right text-sky-400">QR</th>
+                <th className="px-4 py-3 text-right text-white">Total</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/5 font-mono text-xs sm:text-sm">
+              <tr className="hover:bg-white/[0.02]">
+                <td className="px-4 py-3 font-sans font-bold text-slate-200">Tiempo de estadía</td>
+                <td className="px-4 py-3 text-right text-emerald-300">{money(report.summary.stayIncomeCash || 0)}</td>
+                <td className="px-4 py-3 text-right text-sky-300">{money(report.summary.stayIncomeQr || 0)}</td>
+                <td className="px-4 py-3 text-right font-black text-white">{money(report.summary.stayIncome)}</td>
+              </tr>
+              <tr className="hover:bg-white/[0.02]">
+                <td className="px-4 py-3 font-sans font-bold text-slate-200">Venta de productos</td>
+                <td className="px-4 py-3 text-right text-emerald-300">{money(report.summary.productIncomeCash || 0)}</td>
+                <td className="px-4 py-3 text-right text-sky-300">{money(report.summary.productIncomeQr || 0)}</td>
+                <td className="px-4 py-3 text-right font-black text-white">{money(report.summary.productIncome)}</td>
+              </tr>
+              {Number(report.summary.tvIncome || 0) > 0 && (
+                <tr className="hover:bg-white/[0.02]">
+                  <td className="px-4 py-3 font-sans font-bold text-slate-200">Ingresos por TV</td>
+                  <td className="px-4 py-3 text-right text-emerald-300">{money(report.summary.tvIncomeCash || 0)}</td>
+                  <td className="px-4 py-3 text-right text-sky-300">{money(report.summary.tvIncomeQr || 0)}</td>
+                  <td className="px-4 py-3 text-right font-black text-white">{money(report.summary.tvIncome)}</td>
+                </tr>
+              )}
+              <tr className="border-t-2 border-emerald-400/30 bg-emerald-400/10 font-black">
+                <td className="px-4 py-3 font-sans text-emerald-200">TOTAL VENDIDO</td>
+                <td className="px-4 py-3 text-right text-emerald-300">{money(report.summary.totalCash || 0)}</td>
+                <td className="px-4 py-3 text-right text-sky-300">{money(report.summary.totalQr || 0)}</td>
+                <td className="px-4 py-3 text-right text-emerald-200">{money(report.summary.totalIncome)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  );
 }
 
 function ProductDetailTable({ products }: { products: Report['products'] }) {
@@ -184,7 +280,7 @@ function ProductDetailTable({ products }: { products: Report['products'] }) {
 
   return <section className="min-w-0 overflow-hidden rounded-[1.5rem] border border-white/8 bg-[#111a2e]">
     <div className="border-b border-white/8 px-4 py-4 sm:px-5"><h2 className="font-black">Detalle de productos</h2><p className="mt-1 text-xs text-slate-400">Cantidad solicitada por producto, separando cortesías y adicionales.</p></div>
-    {rows === 0 ? <p className="px-4 py-8 text-center text-sm text-slate-500">No se registraron productos en este turno.</p> : <div className="p-3 sm:p-4"><table className="w-full table-fixed border-collapse text-left text-[10px] sm:text-sm"><colgroup><col className="w-[39%]" /><col className="w-[11%]" /><col className="w-[39%]" /><col className="w-[11%]" /></colgroup><thead><tr className="text-center text-[10px] font-black"><th colSpan={2} className="border border-[#b7dbe8] bg-[#bfe3f0] px-1 py-2 text-slate-800">CORTESÍA</th><th colSpan={2} className="border border-[#bad6a8] bg-[#cfe5b8] px-1 py-2 text-slate-800">ADICIONAL</th></tr><tr className="uppercase tracking-wide text-slate-500"><th className="border border-white/10 bg-[#09101c] px-1.5 py-2">Producto</th><th className="border border-white/10 bg-[#09101c] px-1 py-2 text-center">Cant.</th><th className="border border-white/10 bg-[#09101c] px-1.5 py-2">Producto</th><th className="border border-white/10 bg-[#09101c] px-1 py-2 text-center">Cant.</th></tr></thead><tbody>{Array.from({ length: rows }, (_, index) => { const courtesyProduct = courtesy[index]; const additionalProduct = additional[index]; return <tr key={`${courtesyProduct?.name || 'empty'}-${additionalProduct?.name || 'empty'}-${index}`} className="odd:bg-white/[0.025]"><td className="break-words border border-white/8 px-1.5 py-2 font-bold text-slate-200 sm:px-3">{courtesyProduct?.name || ''}</td><td className="border border-white/8 px-1 py-2 text-center font-mono font-black text-sky-200">{courtesyProduct?.quantity || ''}</td><td className="break-words border border-white/8 px-1.5 py-2 font-bold text-slate-200 sm:px-3">{additionalProduct?.name || ''}</td><td className="border border-white/8 px-1 py-2 text-center font-mono font-black text-emerald-200">{additionalProduct?.quantity || ''}</td></tr>; })}</tbody></table></div>}
+    {rows === 0 ? <p className="px-4 py-8 text-center text-sm text-slate-500">No se registraron productos en este turno.</p> : <div className="p-3 sm:p-4"><table className="w-full table-fixed border-collapse text-left text-[10px] sm:text-sm"><colgroup><col className="w-[39%]" /><col className="w-[11%]" /><col className="w-[39%]" /><col className="w-[11%]" /></colgroup><thead><tr className="text-center text-[10px] font-black"><th colSpan={2} className="border border-menu-cortesia/30 bg-menu-cortesia/15 px-1 py-2 text-menu-cortesia">CORTESÍA</th><th colSpan={2} className="border border-menu-adicional/30 bg-menu-adicional/15 px-1 py-2 text-menu-adicional">ADICIONAL</th></tr><tr className="uppercase tracking-wide text-slate-500"><th className="border border-white/10 bg-[#09101c] px-1.5 py-2">Producto</th><th className="border border-white/10 bg-[#09101c] px-1 py-2 text-center">Cant.</th><th className="border border-white/10 bg-[#09101c] px-1.5 py-2">Producto</th><th className="border border-white/10 bg-[#09101c] px-1 py-2 text-center">Cant.</th></tr></thead><tbody>{Array.from({ length: rows }, (_, index) => { const courtesyProduct = courtesy[index]; const additionalProduct = additional[index]; return <tr key={`${courtesyProduct?.name || 'empty'}-${additionalProduct?.name || 'empty'}-${index}`} className="odd:bg-white/[0.025]"><td className="break-words border border-white/8 px-1.5 py-2 font-bold text-slate-200 sm:px-3">{courtesyProduct?.name || ''}</td><td className="border border-white/8 px-1 py-2 text-center font-mono font-black text-menu-cortesia">{courtesyProduct?.quantity || ''}</td><td className="break-words border border-white/8 px-1.5 py-2 font-bold text-slate-200 sm:px-3">{additionalProduct?.name || ''}</td><td className="border border-white/8 px-1 py-2 text-center font-mono font-black text-menu-adicional">{additionalProduct?.quantity || ''}</td></tr>; })}</tbody></table></div>}
   </section>;
 }
 
@@ -192,7 +288,7 @@ function AnalyticsPanel({ onError }: { onError: (message: string) => void }) {
   return <section className="space-y-5">
     <div className="rounded-[1.4rem] border border-white/8 bg-[#111a2e] p-4"><h2 className="font-black">Análisis de demanda y consumo</h2><p className="mt-1 text-xs text-slate-400">Cada gráfica tiene su propio período y rango de fechas; cambiar una no modifica las demás.</p></div>
     <section className="grid gap-5 lg:grid-cols-2"><AnalyticsChart title="Ingresos por período" subtitle="Eje X: fecha o período. Eje Y: bolivianos vendidos." select={(data) => data.trends.map((row) => ({ label: row.label, value: row.total, display: money(row.total) }))} color="from-emerald-300 to-emerald-500" onError={onError} /><AnalyticsChart title="Horas con más personas atendidas" subtitle="Eje X: hora de inicio. Eje Y: personas atendidas durante la semana elegida." select={(data) => data.peakHours.map((row) => ({ label: row.hour, value: row.people, display: `${row.people} personas` }))} color="from-sky-300 to-sky-500" weeklyHours onError={onError} /></section>
-    <section className="grid gap-5 lg:grid-cols-2"><AnalyticsChart title="Cortesías más solicitadas" subtitle="Eje X: producto. Eje Y: unidades pedidas no canceladas." select={(data) => data.topCourtesy.map((row) => ({ label: row.name, value: row.quantity, display: `${row.quantity} unidades` }))} color="from-amber-300 to-amber-500" empty="Aún no hay cortesías solicitadas en este período." onError={onError} /><AnalyticsChart title="Adicionales más vendidos" subtitle="Eje X: producto. Eje Y: unidades vendidas." select={(data) => data.topAdditional.map((row) => ({ label: row.name, value: row.quantity, display: `${row.quantity} unidades` }))} color="from-violet-300 to-violet-500" empty="Aún no hay adicionales vendidos en este período." onError={onError} /></section>
+    <section className="grid gap-5 lg:grid-cols-2"><AnalyticsChart title="Cortesías más solicitadas" subtitle="Eje X: producto. Eje Y: unidades pedidas no canceladas." select={(data) => data.topCourtesy.map((row) => ({ label: row.name, value: row.quantity, display: `${row.quantity} unidades` }))} color="from-menu-cortesia to-menu-cortesia/70" empty="Aún no hay cortesías solicitadas en este período." onError={onError} /><AnalyticsChart title="Adicionales más vendidos" subtitle="Eje X: producto. Eje Y: unidades vendidas." select={(data) => data.topAdditional.map((row) => ({ label: row.name, value: row.quantity, display: `${row.quantity} unidades` }))} color="from-menu-adicional to-menu-adicional/70" empty="Aún no hay adicionales vendidos en este período." onError={onError} /></section>
   </section>;
 }
 
@@ -285,6 +381,45 @@ function Metric({ icon, label, value, tone }: { icon: ReactNode; label: string; 
   return <div className="min-w-0 rounded-[1.2rem] border border-white/8 bg-[#111a2e] p-3 sm:rounded-[1.35rem] sm:p-4"><div className={`mb-2 inline-flex rounded-lg p-1.5 sm:mb-3 sm:rounded-xl sm:p-2 ${colors[tone]}`}>{icon}</div><p className="min-h-8 text-[11px] font-bold leading-4 text-slate-400 sm:min-h-0 sm:text-xs">{label}</p><p className="mt-1 text-xl font-black sm:text-2xl">{value}</p></div>;
 }
 
-function Income({ label, value, description, total = false }: { label: string; value: number; description: string; total?: boolean }) {
-  return <div className={`rounded-[1.35rem] border p-5 ${total ? 'border-emerald-400/30 bg-emerald-400/10' : 'border-white/8 bg-[#111a2e]'}`}><div className="flex items-center gap-2 text-xs font-bold text-slate-400"><Wallet className="h-4 w-4" />{label}</div><p className={`mt-2 text-2xl font-black ${total ? 'text-emerald-300' : 'text-white'}`}>{money(value)}</p><p className="mt-1 text-xs text-slate-500">{description}</p></div>;
+function Income({
+  label,
+  value,
+  cash,
+  qr,
+  description,
+  total = false,
+}: {
+  label: string;
+  value: number;
+  cash?: number;
+  qr?: number;
+  description: string;
+  total?: boolean;
+}) {
+  return (
+    <div
+      className={`rounded-[1.35rem] border p-4 sm:p-5 flex flex-col justify-between ${
+        total ? 'border-emerald-400/30 bg-emerald-400/10' : 'border-white/8 bg-[#111a2e]'
+      }`}
+    >
+      <div>
+        <div className="flex items-center gap-2 text-xs font-bold text-slate-400">
+          <Wallet className="h-4 w-4" />
+          {label}
+        </div>
+        <p className={`mt-2 text-2xl font-black ${total ? 'text-emerald-300' : 'text-white'}`}>{money(value)}</p>
+        {cash !== undefined && qr !== undefined && (
+          <div className="mt-2.5 flex flex-wrap gap-1.5 text-[11px] font-bold">
+            <span className="inline-flex items-center rounded-lg border border-emerald-400/25 bg-emerald-500/10 px-2 py-0.5 font-mono text-emerald-300">
+              <span className="font-sans text-[10px] uppercase text-emerald-400/80 mr-1">Ef:</span> {money(cash)}
+            </span>
+            <span className="inline-flex items-center rounded-lg border border-sky-400/25 bg-sky-500/10 px-2 py-0.5 font-mono text-sky-300">
+              <span className="font-sans text-[10px] uppercase text-sky-400/80 mr-1">QR:</span> {money(qr)}
+            </span>
+          </div>
+        )}
+      </div>
+      <p className="mt-3 text-xs text-slate-500">{description}</p>
+    </div>
+  );
 }

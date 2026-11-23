@@ -1,3 +1,4 @@
+import { dispatchOrder } from '../orders/dispatch-order.js';
 import {
   Injectable,
   NotFoundException,
@@ -7,6 +8,9 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { PricingService } from '../settings/pricing.service.js';
 import { CreateStayDto } from './dto/create-stay.dto.js';
+import { STAY_TV_FEE } from './stay-tv-fee.js';
+import { EXTERNAL_SALE_MARKER, isExternalSale } from './external-sale.js';
+import { formatStayStartTime } from './stay-start-time.js';
 import { Prisma } from '@prisma/client';
 
 const STAY_USER_SELECT = {
@@ -164,13 +168,17 @@ export class StaysService {
 
     const now = new Date();
     const elapsedMinutes =
-      stay.totalMinutes ??
-      Math.max(0, Math.floor((now.getTime() - new Date(stay.startTime).getTime()) / 60000));
+      stay.status === 'PENDIENTE'
+        ? 0
+        : stay.totalMinutes ??
+          Math.max(0, Math.floor((now.getTime() - new Date(stay.startTime).getTime()) / 60000));
 
     const members = (stay.members || []).map((m) => {
       let mElapsed = m.totalMinutes || 0;
 
-      if (m.status === 'ACTIVO') {
+      if (stay.status === 'PENDIENTE') {
+        mElapsed = 0;
+      } else if (m.status === 'ACTIVO') {
         mElapsed = Math.max(0, Math.floor((now.getTime() - new Date(m.startTime).getTime()) / 60000));
       }
 
@@ -194,20 +202,21 @@ export class StaysService {
   // ─── REGISTRAR GRUPO (AÚN SIN INICIAR EL TIEMPO) ──────────────────────────
 
   async registerStay(createStayDto: CreateStayDto, currentUserId: string) {
-    const isExternalSale = Boolean(
-      createStayDto.requestedHours === 0 || createStayDto.notes?.includes('VENTA_EXTERNA'),
-    );
+    const externalSale = isExternalSale(createStayDto);
+    if (externalSale && createStayDto.usesTv) {
+      throw new BadRequestException('El uso de TV solo se puede añadir a una estadía de sala');
+    }
+    const tvFee = createStayDto.usesTv ? STAY_TV_FEE : null;
     // Para respetar la restricción CHECK de PostgreSQL (requested_hours > 0) sin migraciones,
     // se guarda 1 hora técnica para ventas externas, las cuales quedan identificadas por [VENTA_EXTERNA]
     // y con costo de tiempo 0.
-    const requestedHours = isExternalSale ? 1 : Math.max(1, createStayDto.requestedHours || 1);
-    const count = isExternalSale ? 1 : Math.max(1, createStayDto.peopleCount);
+    const requestedHours = externalSale ? 1 : Math.max(1, createStayDto.requestedHours || 1);
+    const count = externalSale ? 1 : Math.max(1, createStayDto.peopleCount);
     const registeredAt = new Date();
-    const hours = registeredAt.getHours().toString().padStart(2, '0');
-    const minutes = registeredAt.getMinutes().toString().padStart(2, '0');
-    const time24h = `${hours}:${minutes}`;
-
-    const clientName = createStayDto.clientName?.trim() || time24h;
+    const clientName = externalSale ? createStayDto.clientName?.trim() || '' : 'Por iniciar';
+    const notes = externalSale && !createStayDto.notes?.includes('VENTA_EXTERNA')
+      ? [EXTERNAL_SALE_MARKER, createStayDto.notes?.trim()].filter(Boolean).join(' ')
+      : createStayDto.notes;
 
     // Preparar miembros
     const membersData = [];
@@ -215,7 +224,7 @@ export class StaysService {
       const name =
         createStayDto.memberNames && createStayDto.memberNames[i]
           ? createStayDto.memberNames[i]
-          : isExternalSale
+          : externalSale
             ? 'Venta Externa'
             : `Persona ${i + 1}`;
 
@@ -226,7 +235,7 @@ export class StaysService {
         startTime: registeredAt,
         status: 'ACTIVO' as const,
         paymentStatus: 'PENDIENTE' as const,
-        timeCost: isExternalSale ? 0 : null,
+        timeCost: externalSale ? 0 : null,
       });
     }
 
@@ -238,8 +247,9 @@ export class StaysService {
         userId: currentUserId,
         startTime: registeredAt,
         status: 'PENDIENTE',
-        timeCost: isExternalSale ? 0 : null,
-        notes: createStayDto.notes,
+        tvFee,
+        timeCost: externalSale ? 0 : null,
+        notes,
         members: {
           create: membersData,
         },
@@ -260,26 +270,27 @@ export class StaysService {
         peopleCount: stay.peopleCount,
         membersCount: membersData.length,
         status: 'PENDIENTE',
-        isExternalSale,
+        isExternalSale: externalSale,
+        tvFee,
       },
     });
 
     const members = stay.members.map((m) => ({
       ...m,
-      timeCost: isExternalSale ? 0 : null,
+      timeCost: externalSale ? 0 : null,
       paidAmount: 0,
       elapsedMinutes: 0,
     }));
 
     const activeScheme = await this.pricingService.getActivePricingScheme();
-    const pricing = isExternalSale
+    const pricing = externalSale
       ? { totalCost: 0, minutesCharged: 0, effectiveMinutes: 0, rateApplied: 0, breakdown: [] }
       : this.pricingService.calculateStayPricing(requestedHours * 60, count, activeScheme, requestedHours);
 
     return {
       ...stay,
       requestedHours,
-      timeCost: isExternalSale ? 0 : null,
+      timeCost: externalSale ? 0 : null,
       paidAmount: 0,
       elapsedMinutes: 0,
       estimatedCost: pricing.totalCost,
@@ -289,7 +300,6 @@ export class StaysService {
   }
 
   async startStay(stayId: string, currentUserId: string) {
-    const startedAt = new Date();
     const result = await this.prisma.$transaction(async (tx) => {
       const current = await tx.stay.findUnique({ where: { id: stayId } });
       if (!current) throw new NotFoundException('Grupo no encontrado');
@@ -297,25 +307,28 @@ export class StaysService {
         throw new BadRequestException('La estadía ya fue iniciada o no puede iniciarse');
       }
 
-      const isExternalSale = Boolean(
-        current.notes?.includes('VENTA_EXTERNA') || current.requestedHours === 0,
-      );
+      const externalSale = isExternalSale(current);
 
-      await tx.stayMember.updateMany({
-        where: { stayId, status: 'ACTIVO' },
-        data: {
-          startTime: startedAt,
-          ...(isExternalSale ? { timeCost: 0 } : {}),
-        },
-      });
-
-      const stay = await tx.stay.update({
-        where: { id: stayId },
+      const startedAt = new Date();
+      const transition = await tx.stay.updateMany({
+        where: { id: stayId, status: 'PENDIENTE' },
         data: {
           status: 'ACTIVA',
           startTime: startedAt,
-          ...(isExternalSale ? { timeCost: 0 } : {}),
+          clientName: externalSale && current.clientName ? current.clientName : formatStayStartTime(startedAt),
+          ...(externalSale ? { timeCost: 0 } : {}),
         },
+      });
+      if (transition.count === 0) {
+        throw new BadRequestException('La estadía ya fue iniciada o no puede iniciarse');
+      }
+
+      await tx.stayMember.updateMany({
+        where: { stayId, status: 'ACTIVO' },
+        data: { startTime: startedAt, ...(externalSale ? { timeCost: 0 } : {}) },
+      });
+      const stay = await tx.stay.findUniqueOrThrow({
+        where: { id: stayId },
         include: { user: STAY_USER_SELECT, members: true },
       });
 
@@ -332,14 +345,7 @@ export class StaysService {
         where: { stayId, sentAt: { not: null } },
       });
       const batchNumber = sentBatchCount + 1;
-      await tx.order.update({
-        where: { id: draft.id },
-        data: { status: 'EN_PREPARACION', sentAt: startedAt, batchNumber },
-      });
-      await tx.orderItem.updateMany({
-        where: { orderId: draft.id, status: 'PENDIENTE' },
-        data: { status: 'EN_PREPARACION' },
-      });
+      await dispatchOrder(tx, draft, startedAt, batchNumber);
       await tx.order.create({
         data: { stayId, userId: currentUserId, status: 'PENDIENTE', batchNumber: batchNumber + 1 },
       });
@@ -351,7 +357,7 @@ export class StaysService {
       entity: 'Stay',
       entityId: result.stay.id,
       userId: currentUserId,
-      details: { clientName: result.stay.clientName, peopleCount: result.stay.peopleCount, startedAt },
+      details: { clientName: result.stay.clientName, peopleCount: result.stay.peopleCount, startedAt: result.stay.startTime },
     });
     if (result.sentOrder) {
       await this.auditService.log({
@@ -370,7 +376,11 @@ export class StaysService {
     const cancelled = await this.prisma.$transaction(async (tx) => {
       const stay = await tx.stay.findUnique({ where: { id: stayId } });
       if (!stay) throw new NotFoundException('Registro provisional no encontrado');
-      if (stay.status !== 'PENDIENTE') {
+      const transition = await tx.stay.updateMany({
+        where: { id: stayId, status: 'PENDIENTE' },
+        data: { status: 'CANCELADA' },
+      });
+      if (transition.count === 0) {
         throw new BadRequestException('Solo se puede cancelar un registro provisional');
       }
 
@@ -389,6 +399,50 @@ export class StaysService {
       details: { clientName: cancelled.clientName, peopleCount: cancelled.peopleCount },
     });
     return { id: stayId, cancelled: true };
+  }
+
+  async deleteStay(stayId: string, currentUserId: string) {
+    const deleted = await this.prisma.$transaction(async (tx) => {
+      const stay = await tx.stay.findUnique({
+        where: { id: stayId },
+        include: {
+          payments: { select: { id: true, status: true } },
+          members: { select: { id: true, paymentStatus: true } },
+        },
+      });
+
+      if (!stay) {
+        throw new NotFoundException('Estadía no encontrada');
+      }
+
+      if (stay.payments.some((p) => p.status === 'COMPLETADO') || Number(stay.paidAmount) > 0) {
+        throw new BadRequestException('No se puede eliminar una estadía que ya cuenta con cobros o pagos registrados');
+      }
+
+      if (stay.members.some((m) => m.paymentStatus === 'PAGADO')) {
+        throw new BadRequestException('No se puede eliminar una estadía con integrantes ya liquidados');
+      }
+
+      await tx.stayMember.deleteMany({ where: { stayId } });
+      await tx.order.deleteMany({ where: { stayId } });
+      await tx.stay.delete({ where: { id: stayId } });
+
+      return stay;
+    });
+
+    await this.auditService.log({
+      action: 'STAY_DELETED',
+      entity: 'Stay',
+      entityId: stayId,
+      userId: currentUserId,
+      details: {
+        clientName: deleted.clientName,
+        peopleCount: deleted.peopleCount,
+        startTime: deleted.startTime,
+      },
+    });
+
+    return { id: stayId, deleted: true, message: 'Estadía eliminada correctamente' };
   }
 
 

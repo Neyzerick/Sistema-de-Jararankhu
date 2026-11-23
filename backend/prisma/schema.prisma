@@ -81,47 +81,9 @@ enum OrderItemStatus {
   CANCELADO
 }
 
-enum MenuCategory {
-  BEBIDA_CALIENTE
-  BEBIDA_CALIENTE_ADICIONAL
-  BEBIDA_EMBOTELLADA
-  BEBIDA_FRIA
-  COCTEL_SIN_ALCOHOL
-  COMIDA_RAPIDA
-  FRAPPE
-  LICUADO
-  SANDWICH
-  SNACK
-  SNACK_LIQUIDO
-  OTRO
-}
-
-enum MenuSubcategory {
-  AGUA
-  CAFE
-  CASCADA
-  CASCADITA
-  COCTEL
-  COMBO
-  ENERGIZANTE
-  FRAPPE
-  FRAPPE_GRANDE
-  FRAPPE_PEQUENO
-  GASEOSA
-  INFUSION
-  LICUADO_GRANDE
-  LICUADO_PEQUENO
-  MATE
-  NOODLES
-  RAMEN
-  SANDWICH
-  SNACK_DULCE
-  SNACK_SALADO
-  SODA
-  TE
-  YELI
-  YOGUR
-  OTRO
+enum FulfillmentDestination {
+  COCINA
+  ENTREGA_DIRECTA
 }
 
 // ─── USUARIOS Y SEGURIDAD ─────────────────────────────────────────────────────
@@ -192,6 +154,8 @@ model Stay {
   totalMinutes   Int?              @map("total_minutes")
   timeCost       Decimal?          @map("time_cost") @db.Decimal(10, 2)
   paidAmount     Decimal           @default(0.00) @map("paid_amount") @db.Decimal(10, 2)
+  tvFee          Decimal?          @map("tv_fee") @db.Decimal(10, 2)
+  tvFeePaid      Boolean           @default(false) @map("tv_fee_paid")
   notes          String?
   createdAt      DateTime          @default(now()) @map("created_at")
   updatedAt      DateTime          @updatedAt @map("updated_at")
@@ -274,6 +238,8 @@ model CashMovement {
   type        CashMovementType
   method      String           @default("EFECTIVO") @map("payment_method")
   amount      Decimal          @db.Decimal(10, 2)
+  amountCash  Decimal?         @map("amount_cash") @db.Decimal(10, 2)
+  amountQr    Decimal?         @map("amount_qr") @db.Decimal(10, 2)
   reason      String
   createdAt   DateTime         @default(now()) @map("created_at")
 
@@ -377,24 +343,40 @@ model AuditLog {
 
 // ─── CONSUMOS Y PEDIDOS ───────────────────────────────────────────────────────
 
+model MenuCategory {
+  id             String     @id @default(uuid())
+  name           String     @db.VarChar(80)
+  normalizedName String     @unique @map("normalized_name")
+  isArchived     Boolean    @default(false) @map("is_archived")
+  wasAssigned    Boolean    @default(false) @map("was_assigned")
+  products       MenuItem[]
+
+  @@map("categorias_menu")
+}
+
 model MenuItem {
   id              Int              @id @default(autoincrement())
   name            String
   description     String?
-  category        MenuCategory     @default(BEBIDA_FRIA)
-  subcategory     MenuSubcategory?
+  category        String           @default("BEBIDA_FRIA")
   price           Decimal?         @db.Decimal(10, 2)
   imageUrl        String?          @map("image_url")
   isComplimentary Boolean          @default(true) @map("is_complimentary")
   isAvailable     Boolean          @default(true) @map("is_available")
-  displayOrder    Int              @default(0) @map("display_order")
+  isAdditional    Boolean          @default(false) @map("is_additional")
+  isYapa          Boolean          @default(false) @map("is_yapa")
+  destination     FulfillmentDestination @default(COCINA)
+  complimentaryOrder Int          @default(2147483647) @map("complimentary_order")
+  additionalOrder    Int          @default(2147483647) @map("additional_order")
+  yapaOrder          Int          @default(2147483647) @map("yapa_order")
   isArchived      Boolean          @default(false) @map("is_archived")
   createdAt       DateTime         @default(now()) @map("created_at")
   updatedAt       DateTime         @updatedAt @map("updated_at")
 
-  orderItems OrderItem[]
+  menuCategory MenuCategory @relation(fields: [category], references: [id], onDelete: Restrict)
+  orderItems   OrderItem[]
 
-  @@index([category, isAvailable, displayOrder])
+  @@index([category, isAvailable])
   @@index([isArchived])
   @@map("items_menu")
 }
@@ -426,6 +408,8 @@ model OrderItem {
   menuItemId      Int             @map("menu_item_id")
   quantity        Int             @default(1)
   upsizeQuantity  Int             @default(0) @map("upsize_quantity")
+  unitPrice       Decimal         @default(0) @map("unit_price") @db.Decimal(10, 2)
+  destination     FulfillmentDestination @default(COCINA)
   upsizeUnitPrice Decimal         @default(0.00) @map("upsize_unit_price") @db.Decimal(10, 2)
   preparedRegularQuantity Int     @default(0) @map("prepared_regular_quantity")
   preparedUpsizeQuantity  Int     @default(0) @map("prepared_upsize_quantity")

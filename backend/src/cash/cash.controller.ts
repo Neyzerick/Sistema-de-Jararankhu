@@ -122,6 +122,19 @@ export class CashController {
     return this.cashService.updateMovement(id, movementId, dto, currentUserId);
   }
 
+  @Get('movements/history')
+  @Roles('ADMINISTRADOR', 'CAJERO')
+  getMovementsHistory(
+    @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit?: number,
+    @Query('offset', new DefaultValuePipe(0), ParseIntPipe) offset?: number,
+    @Query('date') date?: string,
+    @Query('shiftType') shiftType?: string,
+    @CurrentUser('roles') roles: string[] = [],
+  ) {
+    const isAdmin = Array.isArray(roles) && roles.includes('ADMINISTRADOR');
+    return this.cashService.getMovementsHistory(limit, offset, { date, shiftType }, isAdmin);
+  }
+
   @Get(':id/movements')
   @Roles('ADMINISTRADOR', 'CAJERO')
   getShiftMovements(@Param('id', ParseUUIDPipe) id: string) {

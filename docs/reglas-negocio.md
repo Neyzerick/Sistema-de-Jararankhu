@@ -26,8 +26,19 @@ actualizarse cuando una decisión de negocio cambie.
   ni se cobra todavía.
 - Un grupo pendiente se trabaja desde Consumos y Pedidos. Puede preparar y
   editar su primer pedido, pero Cocina no lo recibe todavía.
-- `Iniciar estadía` convierte el grupo a `ACTIVA`, fija la hora real de inicio y
-  envía el primer pedido con ítems a Cocina en la misma operación.
+- Al pulsar «Iniciar estadía», el grupo pasa a activo y toma como nombre su hora
+  real de inicio en formato HH:mm de Bolivia. La primera comanda, si existe, se
+  envía en la misma operación. Cada comanda mide su espera desde su propio envío.
+- Al registrar un grupo de sala se puede añadir uso de TV por Bs 15. El cargo
+  se fija en el registro y queda detallado en el comprobante y los reportes.
+  Cualquier integrante puede pagarlo completo en un cobro parcial. Si sigue
+  pendiente, se incluye al liquidar el grupo.
+- Una venta externa queda «Por confirmar» hasta confirmar su primer pedido.
+  Pedidos, Cocina, Caja, comprobantes y reportes la identifican por la hora
+  de confirmación en Bolivia. Puede tener una referencia de cliente y admite
+  productos de la sección Adicional.
+- Los grupos pendientes aparecen como «Por iniciar». Pedidos, Cocina, Caja,
+  comprobantes y reportes identifican la estadía por su hora de inicio.
 - `Cancelar registro` elimina el borrador y sus pedidos. No debe crear cobro,
   estadía activa ni datos operativos visibles; puede quedar una auditoría técnica.
 - Una estadía `FINALIZADA` conserva su tiempo para cobro e historial. Una
@@ -38,12 +49,42 @@ actualizarse cuando una decisión de negocio cambie.
 
 ## Cortesías, adicionales y agrandados
 
+- Cada producto puede aparecer en una o varias secciones del menú: Cortesía,
+  Adicional y Yapa. La sección desde la que se agrega determina si usa el cupo
+  de cortesía o se cobra. Yapa se muestra en el menú para consulta.
+- Cada producto tiene una categoría. Dentro de cada sección, el menú agrupa
+  los productos por categoría. Los grupos aparecen según la posición de su
+  primer producto visible y cada grupo respeta el orden de sus productos.
+- El administrador puede crear y renombrar categorías. Los nombres son únicos
+  sin distinguir mayúsculas ni espacios repetidos. Renombrar una categoría
+  conserva sus productos y el orden guardado en cada sección.
+- El administrador puede archivar o restaurar categorías. Para archivar una
+  categoría con productos, debe trasladarlos a otra activa en la misma
+  operación. El traslado conserva sus precios, disponibilidad, destinos y
+  posiciones guardadas. El borrado definitivo se reserva a categorías creadas
+  desde que se registran las asignaciones y que nunca tuvieron productos.
+- Configuración guarda el orden de cada sección por separado. Dentro de una
+  sección se pueden mover categorías completas y productos dentro de su
+  categoría. La disponibilidad se guarda al pulsar el botón del producto.
+  Apagar un producto lo oculta del menú y conserva su posición.
+  El administrador confirma la edición de un producto o el orden con su botón de guardado.
+  La edición del producto se cierra al guardarlo correctamente.
+  Al salir de la pantalla o pestaña se descartan los cambios sin guardar.
+- El menú público de visitantes muestra únicamente los productos activos de la
+  sección Adicional, agrupados por categoría. Es de consulta: no crea pedidos,
+  no requiere inicio de sesión y no expone información operativa.
 - El sistema permite como máximo una bebida de cortesía por persona del grupo.
-- La bebida de cortesía base no se cobra. El agrandado sí se cobra con el precio
-  guardado en el ítem del pedido. Al añadir el primer agrandado se toma el precio
+  Al agregar o aumentar una cortesía se cuentan las unidades de todos los pedidos
+  de la estadía, incluidos los enviados a Cocina. Reducir la cantidad de un
+  borrador libera cupo. En borradores antiguos con exceso se puede mantener o
+  reducir la cantidad para corregirlos.
+- Solo se pueden agrandar las bebidas elegibles pedidas como cortesía. Los
+  adicionales y la Yapa quedan fuera de esta opción. La bebida de cortesía
+  base no se cobra; el agrandado se cobra con el precio guardado en el ítem. Al añadir el primer agrandado se toma el precio
   del tarifario activo; cambios posteriores del tarifario no alteran ese pedido.
-- Los adicionales se cobran por cantidad. Es válido pagar una parte y dejar el
-  resto pendiente.
+- Los adicionales se cobran por cantidad con el precio unitario guardado al
+  pedirlos. Es válido pagar una parte y dejar el resto pendiente. Cambiar el
+  precio del catálogo se aplica a las próximas unidades añadidas al pedido.
 - Para evitar dobles cobros, cada ítem registra cantidades originales y pagadas
   de producto y de agrandado. Los detalles de pago son la fuente histórica de
   cada cobro parcial.
@@ -55,15 +96,23 @@ actualizarse cuando una decisión de negocio cambie.
 - Los pedidos pasan por `PENDIENTE`, `EN_PREPARACION`, `LISTO` y `ENTREGADO`.
 - Cocina solo prepara ítems enviados. Las cantidades preparadas y entregadas no
   pueden superar las solicitadas.
+- Cada ítem conserva el destino del producto al momento de agregarlo. Al
+  enviar la comanda, los ítems de Cocina pasan a preparación y los de Entrega
+  directa quedan listos para que el mesero confirme la entrega. Una comanda
+  puede combinar ambos destinos y se completa cuando se entregan todos los ítems.
 - Un pedido entregado debe mostrarse con el estado visual verde del sistema.
 
 ## Caja, movimientos y auditoría
 
 - Solo puede existir un turno de caja abierto a la vez.
-- Efectivo y QR son libros separados. Un egreso no puede superar el saldo
-  disponible de su propio medio.
-- Ingresos y egresos manuales se pueden corregir solo con el turno abierto;
-  se puede cambiar monto y medio, no tipo ni concepto.
+- Efectivo y QR tienen saldos separados. Los movimientos mixtos guardan cuánto
+  corresponde a cada medio. Cada parte del egreso debe cubrirse con su saldo.
+- Mientras el turno esté abierto, se puede corregir el medio de ingresos,
+  egresos y cobros. El importe total registrado se conserva. Si el medio es
+  mixto, los importes por Efectivo y QR deben sumar el total original. La
+  validación toma en cuenta el registro anterior al evaluar cada saldo.
+- En movimientos se conserva el tipo y el concepto. En cobros se conserva
+  el detalle histórico de lo liquidado. Caja y los reportes usan lo recaudado.
 - Toda corrección conserva el movimiento y genera auditoría con valores anterior
   y nuevo.
 - El fondo declarado al cerrar un turno se sugiere como saldo inicial del turno
@@ -74,6 +123,6 @@ actualizarse cuando una decisión de negocio cambie.
 - Los cobros guardan una fotografía del tarifario y de sus detalles. Cambiar un
   tarifario no altera pagos pasados.
 - Los reportes de turno se calculan desde detalles de pago para respetar cobros
-  parciales y separar ingresos de estadía y productos.
+  parciales y separar ingresos de estadía, productos y TV.
 - Antes de cerrar un turno se debe validar el arqueo, la diferencia y la
   observación requerida ante faltantes o sobrantes.

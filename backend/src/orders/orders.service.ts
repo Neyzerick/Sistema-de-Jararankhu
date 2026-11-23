@@ -1,3 +1,6 @@
+import { isExternalSale } from '../stays/external-sale.js';
+import { dispatchOrder } from './dispatch-order.js';
+import type { Prisma } from '@prisma/client';
 import {
   Injectable,
   NotFoundException,
@@ -46,8 +49,9 @@ export class OrdersService {
 
   async getMenuItems() {
     return this.prisma.menuItem.findMany({
-      where: { isAvailable: true },
-      orderBy: [{ category: 'asc' }, { displayOrder: 'asc' }, { name: 'asc' }],
+      where: { isAvailable: true, isArchived: false },
+      include: { menuCategory: { select: { name: true } } },
+      orderBy: [{ complimentaryOrder: 'asc' }, { additionalOrder: 'asc' }, { id: 'asc' }],
     });
   }
 
@@ -100,7 +104,7 @@ export class OrdersService {
         orders: stay.orders,
         // Para compatibilidad: expone el batch activo como 'order'
         order: currentBatch,
-        pendingComplimentary: complimentaryCount < stay.peopleCount,
+        pendingComplimentary: !isExternalSale(stay) && complimentaryCount < stay.peopleCount,
       };
     });
   }
@@ -171,6 +175,25 @@ export class OrdersService {
 
   // ─── ÍTEMS DEL PEDIDO ─────────────────────────────────────────────────────
 
+  private async validarCupoCortesias(
+    tx: Prisma.TransactionClient,
+    estadia: { id: string; peopleCount: number; requestedHours?: number; notes?: string | null },
+    unidadesNuevas: number,
+  ) {
+    if (isExternalSale(estadia)) {
+      throw new BadRequestException('Las ventas externas solo admiten productos de la sección Adicional');
+    }
+    const total = await tx.orderItem.aggregate({
+      where: { order: { stayId: estadia.id }, isComplimentary: true },
+      _sum: { quantity: true },
+    });
+    if ((total._sum.quantity ?? 0) + unidadesNuevas > estadia.peopleCount) {
+      throw new BadRequestException(
+        `Solo se permiten ${estadia.peopleCount} bebidas de cortesía para este grupo (${estadia.peopleCount} personas)`,
+      );
+    }
+  }
+
   async addItem(orderId: string, dto: AddOrderItemDto, currentUserId: string) {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
@@ -191,18 +214,25 @@ export class OrdersService {
     });
 
     if (!menuItem) throw new NotFoundException('Ítem del menú no encontrado');
-    if (!menuItem.isAvailable) {
+    if (!menuItem.isAvailable || menuItem.isArchived) {
       throw new BadRequestException(`"${menuItem.name}" no está disponible actualmente`);
     }
 
     const quantity = dto.quantity ?? 1;
     const upsizeQuantity = dto.upsizeQuantity ?? 0;
     const isComplimentary = dto.isComplimentary ?? false;
+    if (isComplimentary ? !menuItem.isComplimentary : !menuItem.isAdditional) {
+      throw new BadRequestException('El producto no está habilitado en esa sección');
+    }
+    const unitPrice = isComplimentary ? 0 : menuItem.price ?? 0;
 
     if (upsizeQuantity > quantity) {
       throw new BadRequestException('Los agrandados no pueden superar la cantidad pedida');
     }
 
+    if (upsizeQuantity > 0 && !isComplimentary) {
+      throw new BadRequestException('Solo se pueden agrandar bebidas pedidas como cortesía');
+    }
     const canUpsize = ['FRAPPE', 'BEBIDA_FRIA'].includes(menuItem.category);
     if (upsizeQuantity > 0 && !canUpsize) {
       throw new BadRequestException('Solo los frappés y bebidas frías pueden agrandarse');
@@ -227,17 +257,7 @@ export class OrdersService {
 
       // Máximo una cortesía por persona, contando todos los batches del grupo.
       if (isComplimentary) {
-        const totalComplimentary = await tx.orderItem.aggregate({
-          _sum: { quantity: true },
-          where: { order: { stayId: order.stayId }, isComplimentary: true },
-        });
-        const currentComplimentary = totalComplimentary._sum.quantity ?? 0;
-        const maxComplimentary = currentOrder.stay.peopleCount;
-        if (currentComplimentary + quantity > maxComplimentary) {
-          throw new BadRequestException(
-            `Solo se permiten ${maxComplimentary} bebidas de cortesía para este grupo (${currentOrder.stay.peopleCount} personas)`,
-          );
-        }
+        await this.validarCupoCortesias(tx, currentOrder.stay, quantity);
       }
 
       // Una línea pendiente representa un producto homogéneo.
@@ -246,6 +266,8 @@ export class OrdersService {
           orderId,
           menuItemId: dto.menuItemId,
           isComplimentary,
+          unitPrice,
+          destination: menuItem.destination,
           notes: dto.notes ?? null,
           status: 'PENDIENTE',
         },
@@ -274,6 +296,8 @@ export class OrdersService {
             quantity,
             upsizeQuantity,
             upsizeUnitPrice,
+            unitPrice,
+            destination: menuItem.destination,
             notes: dto.notes,
             isComplimentary,
             status: 'PENDIENTE',
@@ -293,6 +317,8 @@ export class OrdersService {
         quantity,
         upsizeQuantity,
         upsizeUnitPrice: Number(item.upsizeUnitPrice || 0),
+        unitPrice: Number(item.unitPrice),
+        destination: item.destination,
         isComplimentary,
       },
     });
@@ -306,70 +332,88 @@ export class OrdersService {
     dto: UpdateOrderItemDto,
     currentUserId: string,
   ) {
-    const item = await this.prisma.orderItem.findUnique({
-      where: { id: itemId },
-      include: { order: { include: { stay: true } }, menuItem: true },
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId }, select: { stayId: true },
     });
+    if (!order) throw new NotFoundException('Ítem no encontrado en este pedido');
 
-    if (!item || item.orderId !== orderId) {
-      throw new NotFoundException('Ítem no encontrado en este pedido');
-    }
+    await this.prisma.$transaction(async (tx) => {
+      // Altas, ediciones y envío a cocina comparten el bloqueo por estadía.
+      await tx.$queryRaw`SELECT id FROM "estadias" WHERE id = ${order.stayId} FOR UPDATE`;
+      const item = await tx.orderItem.findUnique({
+        where: { id: itemId },
+        include: { order: { include: { stay: true } }, menuItem: true },
+      });
 
-    if (!canManagePendingOrder(item.order.stay.status)) {
-      throw new BadRequestException('El grupo ya fue cerrado');
-    }
-    if (item.order.status !== 'PENDIENTE' || item.order.sentAt) {
-      throw new BadRequestException('Solo se pueden editar ítems de un pedido sin enviar');
-    }
+      if (!item || item.orderId !== orderId) {
+        throw new NotFoundException('Ítem no encontrado en este pedido');
+      }
 
-    if (item.status !== 'PENDIENTE') {
-      throw new BadRequestException('Solo se pueden editar ítems en estado PENDIENTE');
-    }
+      if (!canManagePendingOrder(item.order.stay.status)) {
+        throw new BadRequestException('El grupo ya fue cerrado');
+      }
+      if (item.order.status !== 'PENDIENTE' || item.order.sentAt) {
+        throw new BadRequestException('Solo se pueden editar ítems de un pedido sin enviar');
+      }
 
-    const nextQuantity = dto.quantity ?? item.quantity;
-    const nextUpsizeQuantity = dto.upsizeQuantity ?? item.upsizeQuantity;
-    if (nextUpsizeQuantity > nextQuantity) {
-      throw new BadRequestException('Los agrandados no pueden superar la cantidad pedida');
-    }
-    if (nextUpsizeQuantity > 0 && !['FRAPPE', 'BEBIDA_FRIA'].includes(item.menuItem.category)) {
-      throw new BadRequestException('Solo los frappés y bebidas frías pueden agrandarse');
-    }
+      if (item.status !== 'PENDIENTE') {
+        throw new BadRequestException('Solo se pueden editar ítems en estado PENDIENTE');
+      }
 
-    const nextUpsizeUnitPrice = nextUpsizeQuantity > 0 && Number(item.upsizeUnitPrice || 0) <= 0
-      ? Number((await this.pricingService.getActivePricingScheme()).upsizePrice)
-      : Number(item.upsizeUnitPrice || 0);
+      const nextQuantity = dto.quantity ?? item.quantity;
+      const nextUpsizeQuantity = dto.upsizeQuantity ?? item.upsizeQuantity;
+      if (nextUpsizeQuantity > nextQuantity) {
+        throw new BadRequestException('Los agrandados no pueden superar la cantidad pedida');
+      }
+      if (!item.isComplimentary && nextUpsizeQuantity > item.upsizeQuantity) {
+        throw new BadRequestException('Solo se pueden agrandar bebidas pedidas como cortesía');
+      }
+      if (nextUpsizeQuantity > 0 && !['FRAPPE', 'BEBIDA_FRIA'].includes(item.menuItem.category)) {
+        throw new BadRequestException('Solo los frappés y bebidas frías pueden agrandarse');
+      }
 
-    await this.prisma.orderItem.update({
-      where: { id: itemId },
-      data: {
-        quantity: nextQuantity,
-        upsizeQuantity: nextUpsizeQuantity,
-        upsizeUnitPrice: nextUpsizeUnitPrice,
-        notes: dto.notes !== undefined ? dto.notes : item.notes,
-      },
-    });
+      if (item.isComplimentary && nextQuantity > item.quantity) {
+        await this.validarCupoCortesias(tx, item.order.stay, nextQuantity - item.quantity);
+      }
 
-    await this.auditService.log({
-      action: 'ORDER_ITEM_UPDATED',
-      entity: 'OrderItem',
-      entityId: itemId,
-      userId: currentUserId,
-      details: {
-        orderId,
-        menuItemName: item.menuItem.name,
-        previous: {
-          quantity: item.quantity,
-          upsizeQuantity: item.upsizeQuantity,
-          upsizeUnitPrice: Number(item.upsizeUnitPrice || 0),
-        },
-        current: {
+      const nextUpsizeUnitPrice = nextUpsizeQuantity > 0 && Number(item.upsizeUnitPrice || 0) <= 0
+        ? Number((await this.pricingService.getActivePricingScheme(tx)).upsizePrice)
+        : Number(item.upsizeUnitPrice || 0);
+
+      await tx.orderItem.update({
+        where: { id: itemId },
+        data: {
           quantity: nextQuantity,
           upsizeQuantity: nextUpsizeQuantity,
           upsizeUnitPrice: nextUpsizeUnitPrice,
           notes: dto.notes !== undefined ? dto.notes : item.notes,
         },
-      },
-    });
+      });
+
+      await tx.auditLog.create({
+        data: {
+          action: 'ORDER_ITEM_UPDATED',
+          entity: 'OrderItem',
+          entityId: itemId,
+          userId: currentUserId,
+          details: {
+            orderId,
+            menuItemName: item.menuItem.name,
+            previous: {
+              quantity: item.quantity,
+              upsizeQuantity: item.upsizeQuantity,
+              upsizeUnitPrice: Number(item.upsizeUnitPrice || 0),
+            },
+            current: {
+              quantity: nextQuantity,
+              upsizeQuantity: nextUpsizeQuantity,
+              upsizeUnitPrice: nextUpsizeUnitPrice,
+              notes: dto.notes !== undefined ? dto.notes : item.notes,
+            },
+          },
+        },
+      });
+    }, { timeout: 10000 });
 
     return this.getOrderById(orderId);
   }
@@ -437,14 +481,7 @@ export class OrdersService {
         where: { stayId: order.stayId, sentAt: { not: null } },
       });
       const batchNumber = sentBatchCount + 1;
-      await tx.order.update({
-        where: { id: orderId },
-        data: { status: 'EN_PREPARACION', sentAt: new Date(), batchNumber },
-      });
-      await tx.orderItem.updateMany({
-        where: { orderId, status: 'PENDIENTE' },
-        data: { status: 'EN_PREPARACION' },
-      });
+      await dispatchOrder(tx, order, new Date(), batchNumber);
 
       const nextDraft = await tx.order.findFirst({
         where: { stayId: order.stayId, status: 'PENDIENTE', sentAt: null },

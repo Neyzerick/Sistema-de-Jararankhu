@@ -1,4 +1,4 @@
-import { IsArray, IsInt, IsOptional, IsString, Max, MaxLength, Min, ArrayMaxSize } from 'class-validator';
+import { IsArray, IsBoolean, IsInt, IsOptional, IsString, Max, MaxLength, Min, ArrayMaxSize } from 'class-validator';
 
 export class CreateStayDto {
   @IsString()
@@ -16,6 +16,10 @@ export class CreateStayDto {
   @Max(12, { message: 'Las horas solicitadas no pueden exceder 12' })
   @IsOptional()
   requestedHours?: number; // Opcional (0 para ventas externas sin tiempo, 1 por defecto para sala)
+
+  @IsBoolean()
+  @IsOptional()
+  usesTv?: boolean;
 
   @IsArray()
   @ArrayMaxSize(100, { message: 'No se pueden registrar más de 100 integrantes' })
