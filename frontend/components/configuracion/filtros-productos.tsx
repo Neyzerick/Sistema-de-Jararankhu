@@ -1,118 +1,118 @@
 import { useId, useState } from 'react';
 import { Archive, ArrowDownUp, CircleMinus, Layers, Plus, Power, RotateCcw, Search, ShoppingBag, SlidersHorizontal } from 'lucide-react';
-import { SECCION_MENU } from '@/components/etiqueta-seccion-menu';
-import { agruparPorOrdenDelMenu, DESTINATIONS, MENU_SECTIONS, menuSections, productsBySection, type CategoriaMenu, type Destination, type MenuSection } from '@/lib/catalogo';
-import type { CatalogProduct } from './editor-producto';
-import { DESTINATION_STYLE } from './estilo-secciones';
+import { ESTILOS_SECCION_MENU } from '@/components/etiqueta-seccion-menu';
+import { agruparPorOrdenDelMenu, DESTINOS, SECCIONES_MENU, seccionesMenu, productosPorSeccion, type CategoriaMenu, type Destino, type SeccionMenu } from '@/lib/catalogo';
+import type { ProductoCatalogo } from './editor-producto';
+import { ESTILO_DESTINO } from './estilo-secciones';
 import { OpcionesFiltro } from './opciones-filtro';
 
 type EstadoProducto = 'todos' | 'activo' | 'inactivo' | 'archivado';
 type OrdenProducto = 'nombre-asc' | 'nombre-desc' | 'precio-asc' | 'precio-desc' | 'menu';
 
-const secciones = menuSections.map((section) => ({ value: section, label: MENU_SECTIONS[section].label, ...SECCION_MENU[section] }));
+const secciones = seccionesMenu.map((seccion) => ({ valor: seccion, etiqueta: SECCIONES_MENU[seccion].etiqueta, IconoComponente: ESTILOS_SECCION_MENU[seccion].Icono, tono: ESTILOS_SECCION_MENU[seccion].tono }));
 const tipos = [
-  { value: '' as const, label: 'Todos' },
+  { valor: '' as const, etiqueta: 'Todos' },
   ...secciones,
 ];
 const destinos = [
-  { value: '' as const, label: 'Todos' },
-  ...Object.entries(DESTINATIONS).map(([id, label]) => ({
-    value: id as Destination, label, ...DESTINATION_STYLE[id as Destination],
+  { valor: '' as const, etiqueta: 'Todos' },
+  ...Object.entries(DESTINOS).map(([id, etiqueta]) => ({
+    valor: id as Destino, etiqueta, IconoComponente: ESTILO_DESTINO[id as Destino].Icono, tono: ESTILO_DESTINO[id as Destino].tono,
   })),
 ];
 const estados = [
-  { value: 'todos', label: 'Todos', Icon: Layers },
-  { value: 'activo', label: 'Activos', Icon: Power, tone: 'border-emerald-400/45 bg-emerald-500/20 text-emerald-200' },
-  { value: 'inactivo', label: 'Inactivos', Icon: CircleMinus, tone: 'border-rose-400/45 bg-rose-500/15 text-rose-300' },
-  { value: 'archivado', label: 'Archivados', Icon: Archive, tone: 'border-amber-400/45 bg-amber-500/20 text-amber-200' },
-] satisfies { value: EstadoProducto; label: string; Icon: typeof Archive; tone?: string }[];
+  { valor: 'todos', etiqueta: 'Todos', IconoComponente: Layers },
+  { valor: 'activo', etiqueta: 'Activos', IconoComponente: Power, tono: 'border-emerald-400/45 bg-emerald-500/20 text-emerald-200' },
+  { valor: 'inactivo', etiqueta: 'Inactivos', IconoComponente: CircleMinus, tono: 'border-rose-400/45 bg-rose-500/15 text-rose-300' },
+  { valor: 'archivado', etiqueta: 'Archivados', IconoComponente: Archive, tono: 'border-amber-400/45 bg-amber-500/20 text-amber-200' },
+] satisfies { valor: EstadoProducto; etiqueta: string; IconoComponente: typeof Archive; tono?: string }[];
 
 const porNombre = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
 
 export const filtrosIniciales = {
-  search: '',
-  category: '',
-  section: '' as MenuSection | '',
-  destination: '' as Destination | '',
-  status: 'todos' as EstadoProducto,
-  minPrice: '',
-  maxPrice: '',
-  order: 'nombre-asc' as OrdenProducto,
+  busqueda: '',
+  categoria: '',
+  seccion: '' as SeccionMenu | '',
+  destino: '' as Destino | '',
+  estado: 'todos' as EstadoProducto,
+  precioMinimo: '',
+  precioMaximo: '',
+  orden: 'nombre-asc' as OrdenProducto,
 };
 
 export type FiltrosCatalogo = typeof filtrosIniciales;
 
-function seccionDelFiltro({ section, order }: FiltrosCatalogo): MenuSection | '' {
-  return section || (order === 'menu' ? 'CORTESIA' : '');
+function seccionDelFiltro({ seccion, orden: pedido }: FiltrosCatalogo): SeccionMenu | '' {
+  return seccion || (pedido === 'menu' ? 'CORTESIA' : '');
 }
 
-function rangoPrecio({ minPrice, maxPrice }: FiltrosCatalogo) {
-  const min = minPrice === '' ? 0 : Number(minPrice);
-  const max = maxPrice === '' ? Infinity : Number(maxPrice);
-  return { min, max, valid: min >= 0 && min <= max };
+function rangoPrecio({ precioMinimo, precioMaximo }: FiltrosCatalogo) {
+  const minimo = precioMinimo === '' ? 0 : Number(precioMinimo);
+  const maximo = precioMaximo === '' ? Infinity : Number(precioMaximo);
+  return { min: minimo, max: maximo, valid: minimo >= 0 && minimo <= maximo };
 }
 
-export function filtrarProductos(products: CatalogProduct[], filters: FiltrosCatalogo) {
-  const term = filters.search.trim().toLocaleLowerCase('es');
-  const { min, max, valid } = rangoPrecio(filters);
-  if (!valid) return [];
-  const filtraPrecio = filters.minPrice !== '' || filters.maxPrice !== '';
-  const section = seccionDelFiltro(filters);
+export function filtrarProductos(productos: ProductoCatalogo[], filtros: FiltrosCatalogo) {
+  const termino = filtros.busqueda.trim().toLocaleLowerCase('es');
+  const { min: minimo, max: maximo, valid: valido } = rangoPrecio(filtros);
+  if (!valido) return [];
+  const filtraPrecio = filtros.precioMinimo !== '' || filtros.precioMaximo !== '';
+  const seccion = seccionDelFiltro(filtros);
 
-  return products.filter((product) => {
-    const status = product.isArchived ? 'archivado' : product.isAvailable ? 'activo' : 'inactivo';
-    if (filters.status !== 'todos' && filters.status !== status) return false;
-    if (filters.category && product.category !== filters.category) return false;
-    if (section && !product[MENU_SECTIONS[section].flag]) return false;
-    if (filters.destination && product.destination !== filters.destination) return false;
-    if (filtraPrecio && (product.price == null || Number(product.price) < min || Number(product.price) > max)) return false;
-    return !term || [product.name, product.description, product.menuCategory.name]
-      .some((value) => value?.toLocaleLowerCase('es').includes(term));
+  return productos.filter((producto) => {
+    const estado = producto.isArchived ? 'archivado' : producto.isAvailable ? 'activo' : 'inactivo';
+    if (filtros.estado !== 'todos' && filtros.estado !== estado) return false;
+    if (filtros.categoria && producto.category !== filtros.categoria) return false;
+    if (seccion && !producto[SECCIONES_MENU[seccion].indicador]) return false;
+    if (filtros.destino && producto.destination !== filtros.destino) return false;
+    if (filtraPrecio && (producto.price == null || Number(producto.price) < minimo || Number(producto.price) > maximo)) return false;
+    return !termino || [producto.name, producto.description, producto.menuCategory.name]
+      .some((valor) => valor?.toLocaleLowerCase('es').includes(termino));
   });
 }
 
-export function ordenarProductos(products: CatalogProduct[], filters: FiltrosCatalogo) {
-  const { order } = filters;
-  const section = seccionDelFiltro(filters);
-  if (order === 'menu' && section) {
-    const sectionProducts = productsBySection(products, section);
-    const groups = agruparPorOrdenDelMenu(sectionProducts);
-    return [...groups.flatMap(({ items }) => items), ...products.filter((item) => !item[MENU_SECTIONS[section].flag])];
+export function ordenarProductos(productos: ProductoCatalogo[], filtros: FiltrosCatalogo) {
+  const { orden: pedido } = filtros;
+  const seccion = seccionDelFiltro(filtros);
+  if (pedido === 'menu' && seccion) {
+    const productosDeSeccion = productosPorSeccion(productos, seccion);
+    const grupos = agruparPorOrdenDelMenu(productosDeSeccion);
+    return [...grupos.flatMap(({ elementos }) => elementos), ...productos.filter((elemento) => !elemento[SECCIONES_MENU[seccion].indicador])];
   }
 
-  return [...products].sort((first, second) => {
-    const name = porNombre.compare(first.name, second.name);
-    if (order === 'nombre-asc' || order === 'nombre-desc') {
-      return (order === 'nombre-asc' ? name : -name) || first.id - second.id;
+  return [...productos].sort((primero, segundo) => {
+    const nombre = porNombre.compare(primero.name, segundo.name);
+    if (pedido === 'nombre-asc' || pedido === 'nombre-desc') {
+      return (pedido === 'nombre-asc' ? nombre : -nombre) || primero.id - segundo.id;
     }
-    const missingPrice = Number(first.price == null) - Number(second.price == null);
-    const price = Number(first.price ?? 0) - Number(second.price ?? 0);
-    return missingPrice || (order === 'precio-asc' ? price : -price) || name || first.id - second.id;
+    const faltaPrecio = Number(primero.price == null) - Number(segundo.price == null);
+    const precio = Number(primero.price ?? 0) - Number(segundo.price ?? 0);
+    return faltaPrecio || (pedido === 'precio-asc' ? precio : -precio) || nombre || primero.id - segundo.id;
   });
 }
 
 const control = 'min-h-10 min-w-0 w-full rounded-xl border border-white/10 bg-[#09101c] px-3 py-2';
-const field = 'min-w-0 space-y-1';
+const campo = 'min-w-0 space-y-1';
 
-export function FiltrosProductos({ filters, categories, count, creating, onChange, onCreate }: {
-  filters: FiltrosCatalogo;
-  categories: CategoriaMenu[];
-  count: number;
-  creating: boolean;
-  onChange: (filters: FiltrosCatalogo) => void;
-  onCreate: () => void;
+export function FiltrosProductos({ filtros, categorias, cantidad, creando, alCambiar, alCrear }: {
+  filtros: FiltrosCatalogo;
+  categorias: CategoriaMenu[];
+  cantidad: number;
+  creando: boolean;
+  alCambiar: (filtros: FiltrosCatalogo) => void;
+  alCrear: () => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const filtersId = useId();
-  const priceErrorId = useId();
-  const hasFilters = Object.keys(filtrosIniciales).some((key) => {
-    const field = key as keyof FiltrosCatalogo;
-    return filters[field] !== filtrosIniciales[field];
+  const [expandido, establecerExpandido] = useState(false);
+  const idFiltros = useId();
+  const idErrorPrecio = useId();
+  const tieneFiltros = Object.keys(filtrosIniciales).some((clave) => {
+    const campo = clave as keyof FiltrosCatalogo;
+    return filtros[campo] !== filtrosIniciales[campo];
   });
-  const validRange = rangoPrecio(filters).valid;
+  const rangoValido = rangoPrecio(filtros).valid;
 
-  function update<Key extends keyof FiltrosCatalogo>(key: Key, value: FiltrosCatalogo[Key]) {
-    onChange({ ...filters, [key]: value });
+  function actualizar<Key extends keyof FiltrosCatalogo>(clave: Key, valor: FiltrosCatalogo[Key]) {
+    alCambiar({ ...filtros, [clave]: valor });
   }
 
   return (
@@ -122,56 +122,56 @@ export function FiltrosProductos({ filters, categories, count, creating, onChang
           <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-400" />
           <input type="search" aria-label="Buscar productos" placeholder="Buscar producto"
             className="w-full min-w-0 bg-transparent! text-sm shadow-none! focus:outline-hidden"
-            value={filters.search} onChange={(event) => update('search', event.target.value)} />
+            value={filtros.busqueda} onChange={(evento) => actualizar('busqueda', evento.target.value)} />
         </label>
-        <button type="button" aria-expanded={expanded} aria-controls={filtersId} onClick={() => setExpanded(!expanded)}
+        <button type="button" aria-expanded={expandido} aria-controls={idFiltros} onClick={() => establecerExpandido(!expandido)}
           className="flex min-h-10 items-center gap-2 rounded-xl border border-white/15 px-3 py-2 font-bold hover:bg-white/5 @2xl:hidden">
           <SlidersHorizontal aria-hidden="true" className="h-4 w-4" /> Filtros
         </button>
-        <button type="button" disabled={creating} onClick={onCreate}
+        <button type="button" disabled={creando} onClick={alCrear}
           className="flex min-h-10 min-w-0 items-center justify-center gap-2 justify-self-end rounded-xl bg-gradient-to-r from-[#7c5cff] to-[#C659A2] px-3 py-2 font-black text-white shadow-lg shadow-[#7c5cff]/20 hover:brightness-110 disabled:opacity-40">
           <Plus aria-hidden="true" className="h-4 w-4 shrink-0" /> Nuevo producto
         </button>
       </div>
-      <div id={filtersId} className={`${expanded ? 'grid' : 'hidden'} min-w-0 grid-cols-1 items-start gap-3 @lg:grid-cols-2 @2xl:grid @5xl:grid-cols-12`}>
-        <label className={`block ${field} @5xl:col-span-4`}>
+      <div id={idFiltros} className={`${expandido ? 'grid' : 'hidden'} min-w-0 grid-cols-1 items-start gap-3 @lg:grid-cols-2 @2xl:grid @5xl:grid-cols-12`}>
+        <label className={`block ${campo} @5xl:col-span-4`}>
           <span className="font-semibold text-slate-400">Categoría</span>
-          <select aria-label="Filtrar por categoría" value={filters.category}
-            onChange={(event) => update('category', event.target.value)} className={control}>
+          <select aria-label="Filtrar por categoría" value={filtros.categoria}
+            onChange={(evento) => actualizar('categoria', evento.target.value)} className={control}>
             <option value="">Todas las categorías</option>
-            {categories.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+            {categorias.map(({ id, name: nombre }) => <option key={id} value={id}>{nombre}</option>)}
           </select>
         </label>
-        <div className={`${field} @5xl:col-span-4`}>
+        <div className={`${campo} @5xl:col-span-4`}>
           <p className="font-semibold text-slate-400">Tipo</p>
-          <OpcionesFiltro expandir label="Filtrar por tipo" value={seccionDelFiltro(filters)}
-            options={filters.order === 'menu' ? secciones : tipos}
-            onChange={(value) => update('section', value)} />
+          <OpcionesFiltro expandir etiqueta="Filtrar por tipo" valor={seccionDelFiltro(filtros)}
+            opciones={filtros.orden === 'menu' ? secciones : tipos}
+            alCambiar={(valor) => actualizar('seccion', valor)} />
         </div>
-        <div className={`${field} @5xl:col-span-4`}>
+        <div className={`${campo} @5xl:col-span-4`}>
           <p className="font-semibold text-slate-400">Destino</p>
-          <OpcionesFiltro expandir label="Filtrar por destino" value={filters.destination} options={destinos}
-            onChange={(value) => update('destination', value)} />
+          <OpcionesFiltro expandir etiqueta="Filtrar por destino" valor={filtros.destino} opciones={destinos}
+            alCambiar={(valor) => actualizar('destino', valor)} />
         </div>
-        <div className={`${field} @5xl:col-span-5`}>
+        <div className={`${campo} @5xl:col-span-5`}>
           <p className="font-semibold text-slate-400">Estado</p>
-          <OpcionesFiltro expandir label="Filtrar por estado" value={filters.status} options={estados}
-            onChange={(value) => update('status', value)} />
+          <OpcionesFiltro expandir etiqueta="Filtrar por estado" valor={filtros.estado} opciones={estados}
+            alCambiar={(valor) => actualizar('estado', valor)} />
         </div>
         <fieldset className="grid min-w-0 grid-cols-2 gap-2 @5xl:col-span-4">
           <legend className="mb-1 font-semibold text-slate-400">Precio configurado (Bs)</legend>
           <input aria-label="Precio mínimo (Bs)" type="number" min="0" step="0.01" placeholder="Mínimo"
-            aria-invalid={!validRange} aria-describedby={!validRange ? priceErrorId : undefined}
-            value={filters.minPrice} onChange={(event) => update('minPrice', event.target.value)} className={control} />
+            aria-invalid={!rangoValido} aria-describedby={!rangoValido ? idErrorPrecio : undefined}
+            value={filtros.precioMinimo} onChange={(evento) => actualizar('precioMinimo', evento.target.value)} className={control} />
           <input aria-label="Precio máximo (Bs)" type="number" min="0" step="0.01" placeholder="Máximo"
-            aria-invalid={!validRange} aria-describedby={!validRange ? priceErrorId : undefined}
-            value={filters.maxPrice} onChange={(event) => update('maxPrice', event.target.value)} className={control} />
+            aria-invalid={!rangoValido} aria-describedby={!rangoValido ? idErrorPrecio : undefined}
+            value={filtros.precioMaximo} onChange={(evento) => actualizar('precioMaximo', evento.target.value)} className={control} />
         </fieldset>
-        <label className={`block ${field} @5xl:col-span-3`}>
+        <label className={`block ${campo} @5xl:col-span-3`}>
           <span className="flex items-center gap-1.5 font-semibold text-slate-400">
             <ArrowDownUp aria-hidden="true" className="h-3.5 w-3.5" /> Ordenar por
           </span>
-          <select value={filters.order} onChange={(event) => update('order', event.target.value as OrdenProducto)}
+          <select value={filtros.orden} onChange={(evento) => actualizar('orden', evento.target.value as OrdenProducto)}
             className={control}>
             <option value="nombre-asc">Nombre A–Z</option>
             <option value="nombre-desc">Nombre Z–A</option>
@@ -180,16 +180,16 @@ export function FiltrosProductos({ filters, categories, count, creating, onChang
             <option value="menu">Orden del menú</option>
           </select>
         </label>
-        {!validRange && <p id={priceErrorId} role="alert" className="col-span-full text-rose-300">Ingresa precios positivos o cero. El máximo debe ser igual o mayor al mínimo.</p>}
+        {!rangoValido && <p id={idErrorPrecio} role="alert" className="col-span-full text-rose-300">Ingresa precios positivos o cero. El máximo debe ser igual o mayor al mínimo.</p>}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
         <p role="status" className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-white/10 bg-[#09101c] px-2.5 text-xs font-semibold text-slate-200">
           <ShoppingBag aria-hidden="true" className="size-4 shrink-0 text-violet-300" />
-          <span><strong className="text-sm font-bold tabular-nums text-white">{count}</strong>{' '}
-            {count === 1 ? 'producto' : 'productos'}
+          <span><strong className="text-sm font-bold tabular-nums text-white">{cantidad}</strong>{' '}
+            {cantidad === 1 ? 'producto' : 'productos'}
           </span>
         </p>
-        <button type="button" disabled={!hasFilters} onClick={() => onChange(filtrosIniciales)}
+        <button type="button" disabled={!tieneFiltros} onClick={() => alCambiar(filtrosIniciales)}
           className="ml-auto inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-violet-400/40 bg-violet-500/15 px-3 py-1.5 font-semibold text-violet-100 transition-colors enabled:hover:border-violet-300/65 enabled:hover:bg-violet-500/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300 disabled:border-white/10 disabled:bg-white/5 disabled:text-slate-400">
           <RotateCcw aria-hidden="true" className="size-3.5 shrink-0" />
           Limpiar filtros

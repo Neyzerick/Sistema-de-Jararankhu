@@ -1,66 +1,68 @@
 import { useState } from 'react';
-import { apiFetch } from '@/lib/api';
-import { agruparPorOrdenDelMenu, MENU_SECTIONS, productsBySection, type MenuSection } from '@/lib/catalogo';
-import { getErrorMessage } from '@/lib/errors';
-import type { CatalogProduct } from './editor-producto';
+import { consultarApi } from '@/lib/cliente-api';
+import { agruparPorOrdenDelMenu, SECCIONES_MENU, productosPorSeccion, type SeccionMenu } from '@/lib/catalogo';
+import { obtenerMensajeError } from '@/lib/errores';
+import type { ProductoCatalogo } from './editor-producto';
 import { ListaOrdenMenu, type GrupoOrdenMenu } from './lista-orden-menu';
 import { VistaPreviaMenu } from './vista-previa-menu';
 import type { PantallaMenu } from '@/components/pedidos/menu-productos';
 
-const panels = [
+const paneles = [
   { id: 'orden', label: 'Ordenar' },
   { id: 'vista-previa', label: 'Vista previa' },
 ] as const;
 
 export type PanelOrdenMenu = 'orden' | 'vista-previa';
 
-export function OrdenMenu({ section, products, panel, onPanelChange, screen, onScreenChange, onSave, onReload }: {
-  section: MenuSection;
-  products: CatalogProduct[];
+export function OrdenMenu({ seccion, productos, panel, alCambiarPanel, pantalla, alCambiarPantalla, alGuardar, alRecargar }: {
+  seccion: SeccionMenu;
+  productos: ProductoCatalogo[];
   panel: PanelOrdenMenu;
-  onPanelChange: (panel: PanelOrdenMenu) => void;
-  screen: PantallaMenu;
-  onScreenChange: (screen: PantallaMenu) => void;
-  onSave: (section: MenuSection, ids: number[]) => void;
-  onReload: () => Promise<void>;
+  alCambiarPanel: (panel: PanelOrdenMenu) => void;
+  pantalla: PantallaMenu;
+  alCambiarPantalla: (pantalla: PantallaMenu) => void;
+  alGuardar: (seccion: SeccionMenu, ids: number[]) => void;
+  alRecargar: () => Promise<void>;
 }) {
-  const saved = productsBySection(products.filter((product) => !product.isArchived), section);
-  const ids = saved.map((item) => item.id);
-  const savedGroups = agruparPorOrdenDelMenu(saved);
-  const [draft, setDraft] = useState<GrupoOrdenMenu[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
-  const groups = draft ?? savedGroups;
-  const displayed = groups.flatMap(({ items }) => items);
-  const previewItems = displayed.filter((item) => item.isAvailable);
-  const savedGrouping = savedGroups.flatMap(({ items }) => items);
-  const changed = displayed.some((item, index) => item.id !== savedGrouping[index].id);
+  // El borrador ordena localmente la vista previa hasta que el usuario decide guardar.
+  const guardado = productosPorSeccion(productos.filter((producto) => !producto.isArchived), seccion);
+  const ids = guardado.map((elemento) => elemento.id);
+  const gruposGuardados = agruparPorOrdenDelMenu(guardado);
+  const [borrador, establecerBorrador] = useState<GrupoOrdenMenu[] | null>(null);
+  const [ocupado, establecerOcupado] = useState(false);
+  const [mensaje, establecerMensaje] = useState<{ text: string; error?: boolean } | null>(null);
+  const grupos = borrador ?? gruposGuardados;
+  const visibles = grupos.flatMap(({ elementos }) => elementos);
+  const elementosVistaPrevia = visibles.filter((elemento) => elemento.isAvailable);
+  const agrupacionGuardada = gruposGuardados.flatMap(({ elementos }) => elementos);
+  const modificado = visibles.some((elemento, indice) => elemento.id !== agrupacionGuardada[indice].id);
 
-  async function save() {
-    setBusy(true);
-    setMessage(null);
+  // Envía el orden anterior junto al nuevo para que la API detecte cambios concurrentes.
+  async function guardar() {
+    establecerOcupado(true);
+    establecerMensaje(null);
     try {
-      const result = await apiFetch<{ ids: number[] }>('/settings/catalog/order', {
-        method: 'PATCH', body: JSON.stringify({ section, previousIds: ids, ids: displayed.map((item) => item.id) }),
+      const resultado = await consultarApi<{ ids: number[] }>('/settings/catalog/order', {
+        method: 'PATCH', body: JSON.stringify({ section: seccion, previousIds: ids, ids: visibles.map((elemento) => elemento.id) }),
       });
-      onSave(section, result.ids);
-      setDraft(null);
-      setMessage({ text: 'Orden guardado' });
+      alGuardar(seccion, resultado.ids);
+      establecerBorrador(null);
+      establecerMensaje({ text: 'Orden guardado' });
     } catch (error) {
-      setMessage({ text: getErrorMessage(error, 'No se pudo guardar el orden'), error: true });
+      establecerMensaje({ text: obtenerMensajeError(error, 'No se pudo guardar el orden'), error: true });
     } finally {
-      setBusy(false);
+      establecerOcupado(false);
     }
   }
 
   return (
-    <section aria-label={`Orden de ${MENU_SECTIONS[section].label}`}>
+    <section aria-label={`Orden de ${SECCIONES_MENU[seccion].etiqueta}`}>
       <div className="sticky top-0 z-10 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#111a2e] p-3">
         <nav aria-label="Paneles de orden del menú" className="flex w-full gap-1 rounded-xl border border-white/10 bg-white/5 p-1 lg:hidden">
-          {panels.map(({ id, label }) => (
-            <button key={id} type="button" aria-pressed={panel === id} onClick={() => onPanelChange(id)}
+          {paneles.map(({ id, label: etiqueta }) => (
+            <button key={id} type="button" aria-pressed={panel === id} onClick={() => alCambiarPanel(id)}
               className={`flex-1 rounded-lg px-3 py-2 text-xs font-bold ${panel === id ? 'bg-violet-600 text-white' : 'text-slate-300'}`}>
-              {label}
+              {etiqueta}
             </button>
           ))}
         </nav>
@@ -68,27 +70,27 @@ export function OrdenMenu({ section, products, panel, onPanelChange, screen, onS
           Arrastra los productos dentro de su categoría o mueve la categoría completa. También puedes usar las flechas.
         </p>
         <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={busy || !changed} onClick={() => { setDraft(null); setMessage(null); }}
+          <button type="button" disabled={ocupado || !modificado} onClick={() => { establecerBorrador(null); establecerMensaje(null); }}
             className="rounded-lg px-3 py-2 text-xs text-slate-300 hover:bg-white/10 disabled:opacity-40">Cancelar</button>
-          <button type="button" disabled={busy || !changed} onClick={() => void save()}
+          <button type="button" disabled={ocupado || !modificado} onClick={() => void guardar()}
             className="rounded-lg bg-violet-600 px-3 py-2 text-xs font-bold text-white hover:bg-violet-500 disabled:opacity-40">
-            {busy ? 'Guardando…' : 'Guardar orden'}
+            {ocupado ? 'Guardando…' : 'Guardar orden'}
           </button>
         </div>
-        {message && (
+        {mensaje && (
           <div className="flex w-full items-center justify-between gap-2">
-            <p role="status" className={`text-xs ${message.error ? 'text-rose-300' : 'text-emerald-300'}`}>{message.text}</p>
-            {message.error && (
-              <button type="button" disabled={busy} className="text-xs text-violet-200 underline" onClick={async () => {
-                setBusy(true);
+            <p role="status" className={`text-xs ${mensaje.error ? 'text-rose-300' : 'text-emerald-300'}`}>{mensaje.text}</p>
+            {mensaje.error && (
+              <button type="button" disabled={ocupado} className="text-xs text-violet-200 underline" onClick={async () => {
+                establecerOcupado(true);
                 try {
-                  await onReload();
-                  setDraft(null);
-                  setMessage(null);
+                  await alRecargar();
+                  establecerBorrador(null);
+                  establecerMensaje(null);
                 } catch (error) {
-                  setMessage({ text: getErrorMessage(error, 'No se pudo recargar el menú'), error: true });
+                  establecerMensaje({ text: obtenerMensajeError(error, 'No se pudo recargar el menú'), error: true });
                 } finally {
-                  setBusy(false);
+                  establecerOcupado(false);
                 }
               }}>Recargar orden</button>
             )}
@@ -97,13 +99,13 @@ export function OrdenMenu({ section, products, panel, onPanelChange, screen, onS
       </div>
       <div className="items-start gap-4 lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <div className={panel === 'orden' ? '' : 'hidden lg:block'}>
-          <ListaOrdenMenu groups={groups} disabled={busy} onChange={(next) => {
-            setDraft(next);
-            setMessage(null);
+          <ListaOrdenMenu grupos={grupos} deshabilitado={ocupado} alCambiar={(siguiente) => {
+            establecerBorrador(siguiente);
+            establecerMensaje(null);
           }} />
         </div>
         <div className={`min-w-0 lg:sticky lg:top-24 ${panel === 'vista-previa' ? '' : 'hidden lg:block'}`}>
-          <VistaPreviaMenu section={section} items={previewItems} screen={screen} onScreenChange={onScreenChange} />
+          <VistaPreviaMenu seccion={seccion} elementos={elementosVistaPrevia} pantalla={pantalla} alCambiarPantalla={alCambiarPantalla} />
         </div>
       </div>
     </section>

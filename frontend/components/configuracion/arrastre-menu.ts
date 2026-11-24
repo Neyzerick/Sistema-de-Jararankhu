@@ -1,148 +1,148 @@
 import { useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
 
 export type OrigenArrastre = {
-  kind: 'category' | 'product';
-  key: string;
-  category: string;
-  name: string;
-  detail?: string;
-  imageUrl?: string | null;
+  tipo: 'category' | 'product';
+  clave: string;
+  categoria: string;
+  nombre: string;
+  detalle?: string;
+  urlImagen?: string | null;
 };
 
-export type DestinoArrastre = { key: string; side: 'before' | 'after' };
+export type DestinoArrastre = { clave: string; lado: 'before' | 'after' };
 
 type Posicion = { x: number; y: number };
 type Arrastre = {
-  source: OrigenArrastre;
-  handle: HTMLButtonElement;
-  pointerId: number;
-  start: Posicion;
-  point: Posicion;
-  offset: Posicion;
-  width: number;
-  scroll: Element;
-  frame: number;
-  started: boolean;
-  target: DestinoArrastre | null;
+  origen: OrigenArrastre;
+  botonArrastre: HTMLButtonElement;
+  idPuntero: number;
+  inicio: Posicion;
+  punto: Posicion;
+  desplazamiento: Posicion;
+  ancho: number;
+  contenedor: Element;
+  marco: number;
+  iniciado: boolean;
+  destino: DestinoArrastre | null;
 };
 
-function scrollContainer(element: HTMLElement): Element {
-  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
-    if (/(auto|scroll)/.test(getComputedStyle(parent).overflowY) && parent.scrollHeight > parent.clientHeight) {
-      return parent;
+function contenedorDesplazable(elemento: HTMLElement): Element {
+  for (let padre = elemento.parentElement; padre; padre = padre.parentElement) {
+    if (/(auto|scroll)/.test(getComputedStyle(padre).overflowY) && padre.scrollHeight > padre.clientHeight) {
+      return padre;
     }
   }
   return document.scrollingElement ?? document.documentElement;
 }
 
-function findTarget(root: HTMLElement | null, source: OrigenArrastre, { x, y }: Posicion): DestinoArrastre | null {
-  const hit = document.elementFromPoint(x, y);
-  const group = hit?.closest<HTMLElement>('[data-order-category]');
-  if (!group || !root?.contains(group)) return null;
-  const category = group.dataset.orderCategory;
-  if (source.kind === 'product' && category !== source.category) return null;
+function buscarDestino(raiz: HTMLElement | null, origen: OrigenArrastre, { x, y }: Posicion): DestinoArrastre | null {
+  const coincidencia = document.elementFromPoint(x, y);
+  const grupo = coincidencia?.closest<HTMLElement>('[data-order-category]');
+  if (!grupo || !raiz?.contains(grupo)) return null;
+  const categoria = grupo.dataset.orderCategory;
+  if (origen.tipo === 'product' && categoria !== origen.categoria) return null;
 
-  const target = source.kind === 'category' ? group : hit?.closest<HTMLElement>('[data-order-product]');
-  const key = source.kind === 'category' ? category : target?.dataset.orderProduct;
-  if (!target || !key || key === source.key) return null;
-  const rect = target.getBoundingClientRect();
-  return { key, side: y < rect.top + rect.height / 2 ? 'before' : 'after' };
+  const destino = origen.tipo === 'category' ? grupo : coincidencia?.closest<HTMLElement>('[data-order-product]');
+  const clave = origen.tipo === 'category' ? categoria : destino?.dataset.orderProduct;
+  if (!destino || !clave || clave === origen.clave) return null;
+  const rectangulo = destino.getBoundingClientRect();
+  return { clave, lado: y < rectangulo.top + rectangulo.height / 2 ? 'before' : 'after' };
 }
 
-function floatingPosition({ point, offset, width }: Arrastre) {
-  const x = Math.min(Math.max(8, point.x - offset.x), Math.max(8, innerWidth - width - 8));
-  const y = Math.min(Math.max(8, point.y - offset.y), Math.max(8, innerHeight - 56));
+function posicionFlotante({ punto, desplazamiento: offset, ancho }: Arrastre) {
+  const x = Math.min(Math.max(8, punto.x - offset.x), Math.max(8, innerWidth - ancho - 8));
+  const y = Math.min(Math.max(8, punto.y - offset.y), Math.max(8, innerHeight - 56));
   return `translate3d(${x}px, ${y}px, 0)`;
 }
 
 export function useArrastreMenu(
-  root: RefObject<HTMLDivElement | null>,
-  floating: RefObject<HTMLDivElement | null>,
-  onDrop: (source: OrigenArrastre, target: DestinoArrastre) => void,
+  raiz: RefObject<HTMLDivElement | null>,
+  flotante: RefObject<HTMLDivElement | null>,
+  alSoltar: (origen: OrigenArrastre, destino: DestinoArrastre) => void,
 ) {
-  const drag = useRef<Arrastre | null>(null);
-  const [active, setActive] = useState<{ source: OrigenArrastre; width: number; transform: string } | null>(null);
-  const [target, setTarget] = useState<DestinoArrastre | null>(null);
+  const arrastre = useRef<Arrastre | null>(null);
+  const [activo, establecerActivo] = useState<{ source: OrigenArrastre; width: number; transform: string } | null>(null);
+  const [destino, establecerDestino] = useState<DestinoArrastre | null>(null);
 
   useEffect(() => {
-    function cancel(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || !drag.current) return;
-      event.preventDefault();
-      clearDrag();
-      setActive(null);
-      setTarget(null);
+    function cancelar(evento: KeyboardEvent) {
+      if (evento.key !== 'Escape' || !arrastre.current) return;
+      evento.preventDefault();
+      limpiarArrastre();
+      establecerActivo(null);
+      establecerDestino(null);
     }
-    function clearDrag() {
-      const current = drag.current;
-      if (!current) return;
-      drag.current = null;
-      cancelAnimationFrame(current.frame);
-      if (current.handle.hasPointerCapture(current.pointerId)) current.handle.releasePointerCapture(current.pointerId);
+    function limpiarArrastre() {
+      const actual = arrastre.current;
+      if (!actual) return;
+      arrastre.current = null;
+      cancelAnimationFrame(actual.marco);
+      if (actual.botonArrastre.hasPointerCapture(actual.idPuntero)) actual.botonArrastre.releasePointerCapture(actual.idPuntero);
     }
-    window.addEventListener('keydown', cancel);
+    window.addEventListener('keydown', cancelar);
     return () => {
-      window.removeEventListener('keydown', cancel);
-      clearDrag();
+      window.removeEventListener('keydown', cancelar);
+      limpiarArrastre();
     };
   }, []);
 
-  function track() {
-    const current = drag.current;
-    if (!current) return;
-    if (!current.started && Math.hypot(current.point.x - current.start.x, current.point.y - current.start.y) >= 4) {
-      current.started = true;
-      setActive({ source: current.source, width: current.width, transform: floatingPosition(current) });
+  function seguimiento() {
+    const actual = arrastre.current;
+    if (!actual) return;
+    if (!actual.iniciado && Math.hypot(actual.punto.x - actual.inicio.x, actual.punto.y - actual.inicio.y) >= 4) {
+      actual.iniciado = true;
+      establecerActivo({ source: actual.origen, width: actual.ancho, transform: posicionFlotante(actual) });
     }
-    if (current.started) {
-      const rect = current.scroll.getBoundingClientRect();
-      const top = Math.max(0, rect.top);
-      const bottom = current.scroll === document.scrollingElement ? innerHeight : Math.min(innerHeight, rect.bottom);
-      const distance = current.point.y < top + 48 ? -10 : current.point.y > bottom - 48 ? 10 : 0;
-      if (distance) current.scroll.scrollBy(0, distance);
-      if (floating.current) floating.current.style.transform = floatingPosition(current);
+    if (actual.iniciado) {
+      const rectangulo = actual.contenedor.getBoundingClientRect();
+      const superior = Math.max(0, rectangulo.top);
+      const inferior = actual.contenedor === document.scrollingElement ? innerHeight : Math.min(innerHeight, rectangulo.bottom);
+      const distancia = actual.punto.y < superior + 48 ? -10 : actual.punto.y > inferior - 48 ? 10 : 0;
+      if (distancia) actual.contenedor.scrollBy(0, distancia);
+      if (flotante.current) flotante.current.style.transform = posicionFlotante(actual);
 
-      const next = findTarget(root.current, current.source, current.point);
-      if (next?.key !== current.target?.key || next?.side !== current.target?.side) {
-        current.target = next;
-        setTarget(next);
+      const siguiente = buscarDestino(raiz.current, actual.origen, actual.punto);
+      if (siguiente?.clave !== actual.destino?.clave || siguiente?.lado !== actual.destino?.lado) {
+        actual.destino = siguiente;
+        establecerDestino(siguiente);
       }
     }
-    current.frame = requestAnimationFrame(track);
+    actual.marco = requestAnimationFrame(seguimiento);
   }
 
-  function start(event: PointerEvent<HTMLButtonElement>, source: OrigenArrastre) {
-    if (!event.isPrimary || event.button !== 0 || drag.current) return;
-    const handle = event.currentTarget;
-    const row = handle.closest<HTMLElement>('[data-order-handle-row]') ?? handle;
-    const rect = row.getBoundingClientRect();
-    const width = Math.min(rect.width, 320, innerWidth - 16);
-    const point = { x: event.clientX, y: event.clientY };
-    handle.setPointerCapture(event.pointerId);
-    drag.current = {
-      source, handle, pointerId: event.pointerId, start: point, point, width,
-      offset: { x: Math.min(point.x - rect.left, width - 16), y: point.y - rect.top },
-      scroll: scrollContainer(handle), frame: requestAnimationFrame(track),
-      started: false, target: null,
+  function inicio(evento: PointerEvent<HTMLButtonElement>, origen: OrigenArrastre) {
+    if (!evento.isPrimary || evento.button !== 0 || arrastre.current) return;
+    const manejar = evento.currentTarget;
+    const fila = manejar.closest<HTMLElement>('[data-order-handle-row]') ?? manejar;
+    const rectangulo = fila.getBoundingClientRect();
+    const ancho = Math.min(rectangulo.width, 320, innerWidth - 16);
+    const punto = { x: evento.clientX, y: evento.clientY };
+    manejar.setPointerCapture(evento.pointerId);
+    arrastre.current = {
+      origen, botonArrastre: manejar, idPuntero: evento.pointerId, inicio: punto, punto, ancho,
+      desplazamiento: { x: Math.min(punto.x - rectangulo.left, ancho - 16), y: punto.y - rectangulo.top },
+      contenedor: contenedorDesplazable(manejar), marco: requestAnimationFrame(seguimiento),
+      iniciado: false, destino: null,
     };
   }
 
-  function move(event: PointerEvent<HTMLButtonElement>) {
-    const current = drag.current;
-    if (current?.pointerId === event.pointerId) current.point = { x: event.clientX, y: event.clientY };
+  function mover(evento: PointerEvent<HTMLButtonElement>) {
+    const actual = arrastre.current;
+    if (actual?.idPuntero === evento.pointerId) actual.punto = { x: evento.clientX, y: evento.clientY };
   }
 
-  function finish(event: PointerEvent<HTMLButtonElement>, dropped: boolean) {
-    const current = drag.current;
-    if (!current || current.pointerId !== event.pointerId) return;
-    drag.current = null;
-    cancelAnimationFrame(current.frame);
-    setActive(null);
-    setTarget(null);
-    const point = { x: event.clientX, y: event.clientY };
-    if (!dropped || Math.hypot(point.x - current.start.x, point.y - current.start.y) < 4) return;
-    const destination = findTarget(root.current, current.source, point);
-    if (destination) onDrop(current.source, destination);
+  function finalizar(evento: PointerEvent<HTMLButtonElement>, soltado: boolean) {
+    const actual = arrastre.current;
+    if (!actual || actual.idPuntero !== evento.pointerId) return;
+    arrastre.current = null;
+    cancelAnimationFrame(actual.marco);
+    establecerActivo(null);
+    establecerDestino(null);
+    const punto = { x: evento.clientX, y: evento.clientY };
+    if (!soltado || Math.hypot(punto.x - actual.inicio.x, punto.y - actual.inicio.y) < 4) return;
+    const destinoLocal = buscarDestino(raiz.current, actual.origen, punto);
+    if (destinoLocal) alSoltar(actual.origen, destinoLocal);
   }
 
-  return { active, target, start, move, finish };
+  return { activo, destino, inicio, mover, finalizar };
 }

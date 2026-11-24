@@ -1,7 +1,7 @@
 'use client';
 
 import { Users, X } from 'lucide-react';
-import { useAuth } from '@/components/auth-provider';
+import { useSesion } from '@/components/proveedor-sesion';
 import { DirectorioUsuarios } from '@/components/usuarios/directorio-usuarios';
 import { FormularioUsuario } from '@/components/usuarios/formulario-usuario';
 import { ModalRoles } from '@/components/usuarios/modal-roles';
@@ -10,9 +10,9 @@ import { ModalClaveTemporal } from '@/components/usuarios/modal-clave-temporal';
 import { ModalEliminarUsuario } from '@/components/usuarios/modal-eliminar-usuario';
 import { useUsuarios } from '@/components/usuarios/use-usuarios';
 
-export default function UsersManagementPage() {
-  const { user, hasRole } = useAuth();
-  if (!user || !hasRole('ADMINISTRADOR')) {
+export default function PaginaUsuarios() {
+  const { usuario, tieneRol } = useSesion();
+  if (!usuario || !tieneRol('ADMINISTRADOR')) {
     return (
       <div className="rounded-2xl border border-[#F86A7B]/40 bg-[#F86A7B]/10 p-6 text-center text-[#fda4af]">
         <h2 className="mb-1 text-lg font-bold">Acceso denegado</h2>
@@ -20,14 +20,14 @@ export default function UsersManagementPage() {
       </div>
     );
   }
-  return <AdministrarUsuarios idActual={user.id} />;
+  return <AdministrarUsuarios idActual={usuario.id} />;
 }
 
 function AdministrarUsuarios({ idActual }: { idActual: string }) {
   const estado = useUsuarios();
-  const { dialogo, abrirDialogo, error, setError, fetchUsers, successMessage, setSuccessMessage } = estado;
+  const { dialogo, abrirDialogo, error, establecerError, consultarUsuarios, mensajeExito, establecerMensajeExito } = estado;
   const cerrar = () => abrirDialogo(null);
-  const propsDialogo = { cerrar, guardando: estado.guardando, error: estado.errorDialogo };
+  const propiedadesDialogo = { cerrar, guardando: estado.guardando, error: estado.errorDialogo };
 
   return (
     <div className="relative space-y-6 overflow-hidden pb-6">
@@ -65,10 +65,10 @@ function AdministrarUsuarios({ idActual }: { idActual: string }) {
         </div>
       </div>
 
-      {successMessage && (
+      {mensajeExito && (
         <div className="jar-fade-scale flex items-center justify-between rounded-xl border border-[#34d399]/25 bg-[#34d399]/10 p-4 text-sm text-[#6ee7b7]">
-          <span>{successMessage}</span>
-          <button type="button" onClick={() => setSuccessMessage(null)} className="text-[#6ee7b7]" aria-label="Cerrar aviso">
+          <span>{mensajeExito}</span>
+          <button type="button" onClick={() => establecerMensajeExito(null)} className="text-[#6ee7b7]" aria-label="Cerrar aviso">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -78,23 +78,23 @@ function AdministrarUsuarios({ idActual }: { idActual: string }) {
         <div className="jar-fade-scale flex items-center justify-between rounded-xl border border-[#fb7185]/35 bg-[#F86A7B]/10 p-4 text-sm text-[#fda4af]">
           <span>{error}</span>
           <div className="flex items-center gap-3">
-            <button type="button" onClick={fetchUsers} className="text-xs underline">
+            <button type="button" onClick={consultarUsuarios} className="text-xs underline">
               Reintentar
             </button>
-            <button type="button" onClick={() => setError(null)} aria-label="Cerrar error">
+            <button type="button" onClick={() => establecerError(null)} aria-label="Cerrar error">
               <X className="h-4 w-4" />
             </button>
           </div>
         </div>
       )}
 
-      <DirectorioUsuarios users={estado.users} isLoading={estado.isLoading}
+      <DirectorioUsuarios usuarios={estado.usuarios} cargando={estado.cargando}
         acciones={{ idActual, guardando: estado.guardando, cambiarAcceso: estado.cambiarAcceso, abrirDialogo }} />
       <p className="text-right text-xs italic text-slate-500">Un gran equipo hace grandes momentos</p>
-      {dialogo?.tipo === 'crear' && <FormularioUsuario {...propsDialogo} crear={estado.crear} />}
-      {dialogo?.tipo === 'roles' && <ModalRoles {...propsDialogo} usuario={dialogo.usuario} guardar={estado.asignarRoles} />}
-      {dialogo?.tipo === 'restablecer' && <ModalRestablecerClave {...propsDialogo} usuario={dialogo.usuario} restablecer={estado.restablecer} />}
-      {dialogo?.tipo === 'eliminar' && <ModalEliminarUsuario {...propsDialogo} usuario={dialogo.usuario} eliminar={estado.eliminar} />}
+      {dialogo?.tipo === 'crear' && <FormularioUsuario {...propiedadesDialogo} crear={estado.crear} />}
+      {dialogo?.tipo === 'roles' && <ModalRoles {...propiedadesDialogo} usuario={dialogo.usuario} guardar={estado.asignarRoles} />}
+      {dialogo?.tipo === 'restablecer' && <ModalRestablecerClave {...propiedadesDialogo} usuario={dialogo.usuario} restablecer={estado.restablecer} />}
+      {dialogo?.tipo === 'eliminar' && <ModalEliminarUsuario {...propiedadesDialogo} usuario={dialogo.usuario} eliminar={estado.eliminar} />}
       {dialogo?.tipo === 'credencial' && <ModalClaveTemporal datos={dialogo.datos} cerrar={cerrar} />}
     </div>
   );

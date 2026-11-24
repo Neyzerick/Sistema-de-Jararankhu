@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
-import './globals.css';
-import { AuthProvider } from '@/components/auth-provider';
+import './estilos-globales.css';
+import { ProveedorSesion } from '@/components/proveedor-sesion';
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -18,8 +18,8 @@ export const metadata: Metadata = {
   description: 'Sistema de Gestión y Control de Tiempo - Jararankhu Anticafé',
 };
 
-export default function RootLayout({
-  children,
+export default function DisenoRaiz({
+  children: contenido,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
@@ -29,7 +29,7 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`} suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col bg-[#0b1220] text-slate-100" suppressHydrationWarning>
-        <AuthProvider>{children}</AuthProvider>
+        <ProveedorSesion>{contenido}</ProveedorSesion>
       </body>
     </html>
   );

@@ -12,11 +12,11 @@ export interface Usuario {
 
 export type AltaUsuario = Pick<Usuario, 'firstName' | 'lastName' | 'username' | 'roles'>;
 export type CredencialTemporal = {
-  title: string;
-  description: string;
-  username: string;
-  fullName: string;
-  tempPassword: string;
+  titulo: string;
+  descripcion: string;
+  nombreUsuario: string;
+  nombreCompleto: string;
+  claveTemporal: string;
 };
 
 export type DialogoUsuario =

@@ -1,4 +1,4 @@
-interface MenuItemData {
+interface DatosProductoMenu {
   id: number;
   name: string;
   category: string;
@@ -19,7 +19,7 @@ export interface ProductoCocina {
   isComplimentary: boolean;
   yapaMemberId?: string | null;
   status: 'PENDIENTE' | 'EN_PREPARACION' | 'LISTO' | 'ENTREGADO' | 'CANCELADO';
-  menuItem: MenuItemData;
+  menuItem: DatosProductoMenu;
 }
 
 export interface ComandaCocina {

@@ -1,25 +1,25 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import type { ActiveGroupData, MenuItemData, OrderData, OrderItemData } from '../components/pedidos/tipos-pedido';
+import type { GrupoActivo, DatosProductoMenu, DatosPedido, DatosProductoPedido } from '../components/pedidos/tipos-pedido';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
 
 const mesero = { id: 'usuario-1', username: 'Ana' };
 const fecha = '2026-11-18T13:00:00.000Z';
-const cortesia: MenuItemData = {
+const cortesia: DatosProductoMenu = {
   id: 1, name: 'Limonada', category: 'BEBIDA_FRIA', menuCategory: { name: 'Bebidas Frías' },
   isAvailable: true, isComplimentary: true, isAdditional: false, isYapa: false,
   destination: 'COCINA', complimentaryOrder: 1, additionalOrder: 1, yapaOrder: 1,
 };
-const adicional: MenuItemData = {
+const adicional: DatosProductoMenu = {
   ...cortesia, id: 2, name: 'Frappé de prueba', category: 'FRAPPE', menuCategory: { name: 'Frappés' },
   isComplimentary: false, isAdditional: true, price: 12,
 };
 
-function crearBorrador(numero = 1): OrderData {
+function crearBorrador(numero = 1): DatosPedido {
   return { id: 'pedido-' + numero, stayId: 'mesa-1', batchNumber: numero, status: 'PENDIENTE', user: mesero, items: [] };
 }
 
-function crearItem(pedido: OrderData, producto: MenuItemData): OrderItemData {
+function crearItem(pedido: DatosPedido, producto: DatosProductoMenu): DatosProductoPedido {
   return {
     id: 'item-' + producto.id, orderId: pedido.id, menuItemId: producto.id, menuItem: producto,
     quantity: 1, upsizeQuantity: 0, upsizeUnitPrice: 4, unitPrice: Number(producto.price ?? 0), destination: producto.destination, notes: '', isComplimentary: producto.isComplimentary,
@@ -28,7 +28,7 @@ function crearItem(pedido: OrderData, producto: MenuItemData): OrderItemData {
   };
 }
 
-function crearGrupo(borrador: OrderData, externo = false): ActiveGroupData {
+function crearGrupo(borrador: DatosPedido, externo = false): GrupoActivo {
   return {
     id: borrador.stayId, clientName: 'Mesa de Ana', peopleCount: 1, requestedHours: externo ? 0 : 1,
     startTime: fecha, status: 'PENDIENTE', attendedBy: mesero, pendingComplimentary: true,
@@ -36,7 +36,7 @@ function crearGrupo(borrador: OrderData, externo = false): ActiveGroupData {
   };
 }
 
-async function abrirPedidos(page: Page, grupo: ActiveGroupData, mutar: (route: Route, ruta: string) => Promise<void>, menu = [cortesia, adicional]) {
+async function abrirPedidos(page: Page, grupo: GrupoActivo, mutar: (route: Route, ruta: string) => Promise<void>, menu = [cortesia, adicional]) {
   await page.route('**/api/**', async route => {
     const request = route.request();
     const ruta = new URL(request.url()).pathname.slice(4);
@@ -62,7 +62,7 @@ async function mostrarPanel(page: Page, panel: 'grupos' | 'menu') {
   if (await boton.isVisible()) await boton.click();
 }
 
-function enviarPedido(grupo: ActiveGroupData, pedido: OrderData) {
+function enviarPedido(grupo: GrupoActivo, pedido: DatosPedido) {
   pedido.status = 'EN_PREPARACION';
   pedido.sentAt = fecha;
   grupo.status = 'ACTIVA';

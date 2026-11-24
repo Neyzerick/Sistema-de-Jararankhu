@@ -1,11 +1,11 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { Banknote, ClipboardList, Coins, Lock, X } from 'lucide-react';
-import { getErrorMessage } from '@/lib/errors';
+import { Banknote, ClipboardList, Coins, Lock } from 'lucide-react';
+import { obtenerMensajeError } from '@/lib/errores';
 
-interface CashCountModalProps {
-  shift: {
+interface PropiedadesModalArqueo {
+  turno: {
     id: string;
     shiftType: 'MANANA' | 'TARDE';
     initialCash: number;
@@ -18,14 +18,14 @@ interface CashCountModalProps {
     totalQrIn: number;
     totalQrOut: number;
   };
-  isOpen: boolean;
-  onClose: () => void;
-  onSuccess: () => void;
-  apiFetch: <T = unknown>(endpoint: string, options?: RequestInit) => Promise<T>;
+  abierto: boolean;
+  alCerrar: () => void;
+  alCompletar: () => void;
+  consultarApi: <T = unknown>(rutaApi: string, opciones?: RequestInit) => Promise<T>;
 }
 
 // Denominaciones oficiales de Bolivia ordenadas de mayor a menor como en la hoja de Jararankhu
-const DENOMINATIONS = [
+const DENOMINACIONES = [
   { value: 200, label: '200', isCoin: false },
   { value: 100, label: '100', isCoin: false },
   { value: 50, label: '50', isCoin: false },
@@ -39,102 +39,102 @@ const DENOMINATIONS = [
   { value: 0.1, label: '0,1', isCoin: true },
 ];
 
-export function CashCountModal({
-  shift,
-  isOpen,
-  onClose,
-  onSuccess,
-  apiFetch,
-}: CashCountModalProps) {
+export function ModalArqueo({
+  turno,
+  abierto,
+  alCerrar,
+  alCompletar,
+  consultarApi,
+}: PropiedadesModalArqueo) {
   // Estado de cantidades para cada denominación
-  const [counts, setCounts] = useState<Record<string, number>>(() => {
-    const initial: Record<string, number> = {};
-    DENOMINATIONS.forEach((d) => {
-      initial[d.value.toString()] = 0;
+  const [cantidades, establecerCantidades] = useState<Record<string, number>>(() => {
+    const inicial: Record<string, number> = {};
+    DENOMINACIONES.forEach((d) => {
+      inicial[d.value.toString()] = 0;
     });
-    return initial;
+    return inicial;
   });
 
-  const [notes, setNotes] = useState('');
-  const [cashCarryoverInput, setCashCarryoverInput] = useState('0.00');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [notas, establecerNotas] = useState('');
+  const [entradaRemanenteEfectivo, establecerEntradaRemanenteEfectivo] = useState('0.00');
+  const [enviandoFormulario, establecerEnviandoFormulario] = useState(false);
+  const [error, establecerError] = useState<string | null>(null);
 
   // Calcular subtotal de efectivo físico contado
-  const physicalCashTotal = useMemo(() => {
+  const totalEfectivoFisico = useMemo(() => {
     let total = 0;
-    DENOMINATIONS.forEach((d) => {
-      const count = counts[d.value.toString()] || 0;
-      total += count * d.value;
+    DENOMINACIONES.forEach((d) => {
+      const cantidad = cantidades[d.value.toString()] || 0;
+      total += cantidad * d.value;
     });
     return Number(total.toFixed(2));
-  }, [counts]);
+  }, [cantidades]);
 
   // Diferencia contra el efectivo esperado según sistema
-  const difference = useMemo(() => {
-    return Number((physicalCashTotal - shift.expectedCash).toFixed(2));
-  }, [physicalCashTotal, shift.expectedCash]);
+  const diferencia = useMemo(() => {
+    return Number((totalEfectivoFisico - turno.expectedCash).toFixed(2));
+  }, [totalEfectivoFisico, turno.expectedCash]);
 
-  const qrBalance = useMemo(
-    () => Number((shift.totalQrSales + shift.totalQrIn - shift.totalQrOut).toFixed(2)),
-    [shift.totalQrSales, shift.totalQrIn, shift.totalQrOut],
+  const saldoQr = useMemo(
+    () => Number((turno.totalQrSales + turno.totalQrIn - turno.totalQrOut).toFixed(2)),
+    [turno.totalQrSales, turno.totalQrIn, turno.totalQrOut],
   );
 
-  const cashCarryover = useMemo(() => {
-    const parsed = Number(cashCarryoverInput);
-    return Number.isFinite(parsed) ? parsed : 0;
-  }, [cashCarryoverInput]);
-  const cashToWithdraw = Number((physicalCashTotal - cashCarryover).toFixed(2));
+  const remanenteEfectivo = useMemo(() => {
+    const convertido = Number(entradaRemanenteEfectivo);
+    return Number.isFinite(convertido) ? convertido : 0;
+  }, [entradaRemanenteEfectivo]);
+  const efectivoParaRetirar = Number((totalEfectivoFisico - remanenteEfectivo).toFixed(2));
 
-  if (!isOpen) return null;
+  if (!abierto) return null;
 
-  const handleCountChange = (valueStr: string, delta: number) => {
-    setCounts((prev) => {
-      const current = prev[valueStr] || 0;
-      const updated = Math.max(0, current + delta);
-      return { ...prev, [valueStr]: updated };
+  const cambiarCantidad = (valorTexto: string, variacion: number) => {
+    establecerCantidades((anterior) => {
+      const actual = anterior[valorTexto] || 0;
+      const actualizado = Math.max(0, actual + variacion);
+      return { ...anterior, [valorTexto]: actualizado };
     });
   };
 
-  const handleInputChange = (valueStr: string, val: string) => {
-    const parsed = parseInt(val, 10);
-    setCounts((prev) => ({
-      ...prev,
-      [valueStr]: isNaN(parsed) || parsed < 0 ? 0 : parsed,
+  const actualizarCampo = (valorTexto: string, valor: string) => {
+    const convertido = parseInt(valor, 10);
+    establecerCantidades((anterior) => ({
+      ...anterior,
+      [valorTexto]: isNaN(convertido) || convertido < 0 ? 0 : convertido,
     }));
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const confirmarFormulario = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
+    establecerError(null);
 
-    if (difference !== 0 && notes.trim().length < 10) {
-      setError('Registra una observación de al menos 10 caracteres para justificar el faltante o sobrante.');
+    if (diferencia !== 0 && notas.trim().length < 10) {
+      establecerError('Registra una observación de al menos 10 caracteres para justificar el faltante o sobrante.');
       return;
     }
 
-    if (!Number.isFinite(cashCarryover) || cashCarryover < 0 || cashCarryover > physicalCashTotal) {
-      setError('El fondo para siguiente turno debe estar entre Bs 0.00 y el efectivo físico contado.');
+    if (!Number.isFinite(remanenteEfectivo) || remanenteEfectivo < 0 || remanenteEfectivo > totalEfectivoFisico) {
+      establecerError('El fondo para siguiente turno debe estar entre Bs 0.00 y el efectivo físico contado.');
       return;
     }
 
     try {
-      setIsSubmitting(true);
-      await apiFetch(`/cash/${shift.id}/close`, {
+      establecerEnviandoFormulario(true);
+      await consultarApi(`/cash/${turno.id}/close`, {
         method: 'POST',
         body: JSON.stringify({
-          actualCash: physicalCashTotal,
-          cashCountDetails: counts,
-          cashCarryover,
-          notes: notes.trim() || undefined,
+          actualCash: totalEfectivoFisico,
+          cashCountDetails: cantidades,
+          cashCarryover: remanenteEfectivo,
+          notes: notas.trim() || undefined,
         }),
       });
-      onSuccess();
-      onClose();
-    } catch (err) {
-      setError(getErrorMessage(err, 'Error al cerrar el turno'));
+      alCompletar();
+      alCerrar();
+    } catch (errorCapturado) {
+      establecerError(obtenerMensajeError(errorCapturado, 'Error al cerrar el turno'));
     } finally {
-      setIsSubmitting(false);
+      establecerEnviandoFormulario(false);
     }
   };
 
@@ -160,7 +160,7 @@ export function CashCountModal({
                 TURNO
               </span>
               <span className="text-sm font-black text-[#FDD263]">
-                {shift.shiftType === 'MANANA' ? 'MAÑANA' : 'TARDE'}
+                {turno.shiftType === 'MANANA' ? 'MAÑANA' : 'TARDE'}
               </span>
             </div>
           </div>
@@ -172,7 +172,7 @@ export function CashCountModal({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-6 p-5 sm:p-6">
+        <form onSubmit={confirmarFormulario} className="space-y-6 p-5 sm:p-6">
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             {/* Columna Izquierda: Tabla de Cortes de Efectivo */}
             <div className="space-y-3 lg:col-span-7">
@@ -195,9 +195,9 @@ export function CashCountModal({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/6 font-medium">
-                    {DENOMINATIONS.map((d) => {
-                      const count = counts[d.value.toString()] || 0;
-                      const subtotal = Number((count * d.value).toFixed(2));
+                    {DENOMINACIONES.map((d) => {
+                      const cantidad = cantidades[d.value.toString()] || 0;
+                      const subtotal = Number((cantidad * d.value).toFixed(2));
                       return (
                         <tr
                           key={d.value}
@@ -214,7 +214,7 @@ export function CashCountModal({
                               <button
                                 type="button"
                                 onClick={() =>
-                                  handleCountChange(d.value.toString(), -1)
+                                  cambiarCantidad(d.value.toString(), -1)
                                 }
                                 className="flex h-6 w-6 items-center justify-center rounded bg-white/10 text-xs font-black text-slate-200 transition hover:bg-white/20"
                               >
@@ -223,10 +223,10 @@ export function CashCountModal({
                               <input
                                 type="number"
                                 min="0"
-                                value={count === 0 ? '' : count}
+                                value={cantidad === 0 ? '' : cantidad}
                                 placeholder="0"
                                 onChange={(e) =>
-                                  handleInputChange(
+                                  actualizarCampo(
                                     d.value.toString(),
                                     e.target.value,
                                   )
@@ -236,7 +236,7 @@ export function CashCountModal({
                               <button
                                 type="button"
                                 onClick={() =>
-                                  handleCountChange(d.value.toString(), 1)
+                                  cambiarCantidad(d.value.toString(), 1)
                                 }
                                 className="flex h-6 w-6 items-center justify-center rounded bg-white/10 text-xs font-black text-slate-200 transition hover:bg-white/20"
                               >
@@ -257,7 +257,7 @@ export function CashCountModal({
                         Sub Total EFECTIVO Físico:
                       </td>
                       <td className="px-3 py-2.5 text-right text-sm text-[#7dd3fc]">
-                        Bs {physicalCashTotal.toFixed(2)}
+                        Bs {totalEfectivoFisico.toFixed(2)}
                       </td>
                     </tr>
                     <tr className="border-t border-white/10 bg-white/5">
@@ -265,7 +265,7 @@ export function CashCountModal({
                         Saldo QR esperado (Ventas + Ingresos − Egresos):
                       </td>
                       <td className="px-3 py-2 text-right text-xs text-slate-300">
-                        Bs {qrBalance.toFixed(2)}
+                        Bs {saldoQr.toFixed(2)}
                       </td>
                     </tr>
                     <tr className="border-t border-white/10 bg-[#7c5cff]/15 text-white">
@@ -273,7 +273,7 @@ export function CashCountModal({
                         TOTAL EFECTIVO FÍSICO + QR:
                       </td>
                       <td className="px-3 py-2.5 text-right text-sm font-black text-[#FDD263]">
-                        Bs {(physicalCashTotal + qrBalance).toFixed(2)}
+                        Bs {(totalEfectivoFisico + saldoQr).toFixed(2)}
                       </td>
                     </tr>
                   </tfoot>
@@ -292,22 +292,22 @@ export function CashCountModal({
                 <div className="flex items-center justify-between py-1">
                   <span className="font-bold text-slate-400">SALDO ANTERIOR (Fondo Inicial):</span>
                   <span className="font-black text-slate-200">
-                    Bs {shift.initialCash.toFixed(2)}
+                    Bs {turno.initialCash.toFixed(2)}
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between border-t border-white/10 py-1 text-[#6ee7b7]">
                   <span className="font-bold">(+) TOTAL VENTAS EFECTIVO:</span>
                   <span className="font-black">
-                    +Bs {shift.totalCashSales.toFixed(2)}
+                    +Bs {turno.totalCashSales.toFixed(2)}
                   </span>
                 </div>
 
-                {shift.totalCashIn > 0 && (
+                {turno.totalCashIn > 0 && (
                   <div className="flex items-center justify-between border-t border-white/10 py-1 text-[#6ee7b7]">
                     <span className="font-bold">(+) INGRESOS EFECTIVO:</span>
                     <span className="font-black">
-                      +Bs {shift.totalCashIn.toFixed(2)}
+                      +Bs {turno.totalCashIn.toFixed(2)}
                     </span>
                   </div>
                 )}
@@ -315,7 +315,7 @@ export function CashCountModal({
                 <div className="flex items-center justify-between border-t border-white/10 py-1 text-[#fda4af]">
                   <span className="font-bold">(-) EGRESOS EFECTIVO:</span>
                   <span className="font-black">
-                    -Bs {shift.totalCashOut.toFixed(2)}
+                    -Bs {turno.totalCashOut.toFixed(2)}
                   </span>
                 </div>
 
@@ -324,42 +324,42 @@ export function CashCountModal({
                     (=) SALDO ESPERADO EN CAJA:
                   </span>
                   <span className="text-base font-black text-white">
-                    Bs {shift.expectedCash.toFixed(2)}
+                    Bs {turno.expectedCash.toFixed(2)}
                   </span>
                 </div>
               </div>
 
               {/* Comparación de Efectivo Contado vs Esperado */}
               <div
-                className={`rounded-xl border p-4 transition ${difference === 0
+                className={`rounded-xl border p-4 transition ${diferencia === 0
                   ? 'bg-[#058148]/15 border-[#34d399]/40 text-[#6ee7b7]'
-                  : difference > 0
+                  : diferencia > 0
                     ? 'bg-[#0387C0]/15 border-[#38bdf8]/40 text-[#7dd3fc]'
                     : 'bg-[#F86A7B]/15 border-[#fb7185]/40 text-[#fda4af]'
                   }`}
               >
                 <div className="mb-1 flex items-center justify-between">
                   <span className="text-xs font-extrabold uppercase tracking-wide">
-                    {difference === 0
+                    {diferencia === 0
                       ? 'Caja cuadrada exacta'
-                      : difference > 0
+                      : diferencia > 0
                         ? 'Sobrante en caja'
                         : 'Faltante en caja'}
                   </span>
                   <span className="text-xs font-black">
-                    {difference === 0
+                    {diferencia === 0
                       ? '0.00'
-                      : difference > 0
-                        ? `+Bs ${difference.toFixed(2)}`
-                        : `-Bs ${Math.abs(difference).toFixed(2)}`}
+                      : diferencia > 0
+                        ? `+Bs ${diferencia.toFixed(2)}`
+                        : `-Bs ${Math.abs(diferencia).toFixed(2)}`}
                   </span>
                 </div>
                 <p className="text-[11px] leading-relaxed opacity-80">
-                  {difference === 0
+                  {diferencia === 0
                     ? 'El efectivo físico contado coincide al centavo con el saldo esperado por el sistema.'
-                    : difference > 0
-                      ? `Hay Bs ${difference.toFixed(2)} de más respecto a lo registrado en sistema. Registra el motivo en observaciones.`
-                      : `Faltan Bs ${Math.abs(difference).toFixed(2)} para completar el saldo esperado. Por favor justifica el faltante en observaciones.`}
+                    : diferencia > 0
+                      ? `Hay Bs ${diferencia.toFixed(2)} de más respecto a lo registrado en sistema. Registra el motivo en observaciones.`
+                      : `Faltan Bs ${Math.abs(diferencia).toFixed(2)} para completar el saldo esperado. Por favor justifica el faltante en observaciones.`}
                 </p>
               </div>
 
@@ -375,28 +375,28 @@ export function CashCountModal({
                   <input
                     type="number"
                     min="0"
-                    max={physicalCashTotal}
+                    max={totalEfectivoFisico}
                     step="0.01"
-                    value={cashCarryoverInput}
-                    onChange={(event) => setCashCarryoverInput(event.target.value)}
+                    value={entradaRemanenteEfectivo}
+                    onChange={(evento) => establecerEntradaRemanenteEfectivo(evento.target.value)}
                     className="w-full rounded-lg border border-[#fbbf24]/25 bg-[#0b1220] py-2 pl-9 pr-3 text-sm font-black text-white outline-none focus:border-[#fbbf24]"
                   />
                 </div>
                 <div className="mt-2 flex justify-between font-bold text-slate-300">
                   <span>Efectivo a retirar / entregar:</span>
-                  <span className="text-white">Bs {Math.max(0, cashToWithdraw).toFixed(2)}</span>
+                  <span className="text-white">Bs {Math.max(0, efectivoParaRetirar).toFixed(2)}</span>
                 </div>
               </div>
 
               {/* Observaciones */}
               <div>
                 <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-300">
-                  Observaciones de Cierre {difference !== 0 ? '(Obligatorio por diferencia)' : '(Opcional)'}
+                  Observaciones de Cierre {diferencia !== 0 ? '(Obligatorio por diferencia)' : '(Opcional)'}
                 </label>
                 <textarea
                   rows={3}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
+                  value={notas}
+                  onChange={(e) => establecerNotas(e.target.value)}
                   placeholder="Justificación de diferencias, detalles de egresos o incidencias del turno..."
                   className="w-full rounded-xl border border-white/10 bg-[#0b1220] p-2.5 text-xs text-white outline-none placeholder:text-slate-500 focus:border-[#7c5cff] focus:ring-2 focus:ring-[#7c5cff]/25"
                 />
@@ -408,17 +408,17 @@ export function CashCountModal({
           <div className="flex flex-col items-center justify-end gap-3 border-t border-white/10 pt-4 sm:flex-row">
             <button
               type="button"
-              onClick={onClose}
+              onClick={alCerrar}
               className="w-full rounded-xl border border-white/10 px-5 py-2.5 text-xs font-bold text-slate-300 transition hover:bg-white/5 sm:w-auto"
             >
               Cancelar y Seguir Operando
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={enviandoFormulario}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#C659A2] via-[#F86A7B] to-[#7c5cff] px-6 py-2.5 text-xs font-black text-white shadow-lg transition hover:brightness-110 disabled:opacity-50 sm:w-auto"
             >
-              {isSubmitting ? (
+              {enviandoFormulario ? (
                 'Procesando Cierre...'
               ) : (
                 <>

@@ -2,7 +2,7 @@
 
 ## Vista general
 
-El frontend Next.js usa `frontend/lib/api.ts`, que llama al proxy same-origin
+El frontend Next.js usa `frontend/lib/cliente-api.ts`, que llama al proxy same-origin
 `/api`; este Route Handler reenvía las solicitudes al backend NestJS. NestJS usa
 Prisma para PostgreSQL y registra sus rutas con el prefijo `/api`.
 
@@ -39,8 +39,8 @@ restricciones requieren una migración nueva en `backend/prisma/migrations/`.
 | `frontend/app/dashboard/cash/page.tsx` | Caja, cobros, movimientos y cierres |
 | `frontend/app/dashboard/reports/page.tsx` | Reportes, PDF/Excel y gráficas |
 | `frontend/app/dashboard/settings/page.tsx` | Catálogos y tarifarios |
-| `frontend/components/cash/` | Apertura y resumen del turno, movimientos, cobros, tarjetas de pendientes, arqueo, historial y comprobante |
-| `frontend/components/stays/` | Registro inicial de grupos |
+| `frontend/components/caja/` | Apertura y resumen del turno, movimientos, cobros, tarjetas de pendientes, arqueo, historial y comprobante |
+| `frontend/components/estadias/` | Registro inicial de grupos |
 | `frontend/components/pedidos/` | Catálogo, grupos, borrador, edición de productos y entrega de comandas |
 | `frontend/components/cocina/` | Controles del tablero, grupos, tarjetas de comanda y selección de unidades por producto |
 | `frontend/components/configuracion/` | Edición de productos, orden por sección y tarifarios |
@@ -77,14 +77,14 @@ cada diez segundos. `use-preparacion.ts` conserva la selección mientras se
 cambia de filtro o se pliega un grupo. Al confirmar, envía las cantidades de
 cada producto a `fulfillment`. Pedidos consulta ese avance para entregar a mesa.
 
-El dashboard usa `frontend/components/auth-provider.tsx` para sesión y roles.
+El dashboard usa `frontend/components/proveedor-sesion.tsx` para sesión y roles.
 
 En Caja, la página coordina el turno, la selección de integrantes y la recarga
 de los datos al confirmar una operación. Las pestañas y tarjetas reciben esos
 datos y comunican las acciones a la página. El comprobante recibe el pago
 seleccionado con los campos definidos en `tipos-cobro.ts` y muestra el detalle
-histórico. El registro de grupos pertenece a `components/stays/` y el cálculo
-de tarifas compartido con Configuración está en `lib/stay-pricing.ts`.
+histórico. El registro de grupos pertenece a `components/estadias/` y el cálculo
+de tarifas compartido con Configuración está en `lib/tarifas-estadia.ts`.
 Pedidos calcula la Yapa sobre los umbrales guardados al iniciar la estadía.
 El canje queda en el ítem con su integrante y umbral, y se valida dentro del
 bloqueo por estadía. Cocina conserva el destino del producto. Caja y Reportes

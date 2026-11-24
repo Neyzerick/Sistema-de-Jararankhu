@@ -2,23 +2,23 @@
 import Image from 'next/image';
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAuth } from '@/components/auth-provider';
-import { getDefaultRouteForUser } from '@/lib/auth';
+import { useSesion } from '@/components/proveedor-sesion';
+import { obtenerRutaInicial } from '@/lib/permisos-sesion';
 import titulo from '../public/img/jararankhu-titulo.png';
 
-export default function HomePage() {
-  const { user, isLoading } = useAuth();
-  const router = useRouter();
+export default function PaginaInicio() {
+  const { usuario, cargando } = useSesion();
+  const navegador = useRouter();
 
   useEffect(() => {
-    if (!isLoading) {
-      if (user) {
-        router.replace(getDefaultRouteForUser(user));
+    if (!cargando) {
+      if (usuario) {
+        navegador.replace(obtenerRutaInicial(usuario));
       } else {
-        router.replace('/login');
+        navegador.replace('/login');
       }
     }
-  }, [user, isLoading, router]);
+  }, [usuario, cargando, navegador]);
   return (
     <div className="relative grid min-h-screen w-full overflow-hidden place-items-center bg-[#0d1528] ">
       <div aria-hidden="true" className="pointer-events-none absolute -left-32 -top-32 h-96 w-96 rounded-full bg-[#7c5cff]/15 blur-3xl" />

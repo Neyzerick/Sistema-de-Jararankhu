@@ -3,19 +3,19 @@ import type { ReactNode } from 'react';
 import type { DialogoUsuario, Usuario } from './tipos-usuario';
 
 function BotonAccion({
-  label,
-  onClick,
-  disabled,
-  tone,
-  children,
+  etiqueta,
+  alPulsar,
+  deshabilitado,
+  tono,
+  children: contenido,
 }: {
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-  tone: 'violet' | 'cyan' | 'rose' | 'emerald' | 'amber';
+  etiqueta: string;
+  alPulsar: () => void;
+  deshabilitado?: boolean;
+  tono: 'violet' | 'cyan' | 'rose' | 'emerald' | 'amber';
   children: ReactNode;
 }) {
-  const tones = {
+  const tonos = {
     violet: 'border-[#8b5cf6]/40 text-[#c4b5fd] hover:bg-[#8b5cf6]/20 hover:shadow-[0_0_14px_rgba(139,92,246,.45)]',
     cyan: 'border-[#38bdf8]/35 text-[#7dd3fc] hover:bg-[#0387C0]/20 hover:shadow-[0_0_14px_rgba(56,189,248,.4)]',
     rose: 'border-[#fb7185]/40 text-[#fda4af] hover:bg-[#F86A7B]/20 hover:shadow-[0_0_14px_rgba(248,106,123,.4)]',
@@ -26,13 +26,13 @@ function BotonAccion({
   return (
     <button
       type="button"
-      title={label}
-      aria-label={label}
-      disabled={disabled}
-      onClick={onClick}
-      className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border bg-[#0b1220]/60 transition duration-200 hover:scale-110 disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:scale-100 ${tones[tone]}`}
+      title={etiqueta}
+      aria-label={etiqueta}
+      disabled={deshabilitado}
+      onClick={alPulsar}
+      className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border bg-[#0b1220]/60 transition duration-200 hover:scale-110 disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:scale-100 ${tonos[tono]}`}
     >
-      {children}
+      {contenido}
     </button>
   );
 }
@@ -50,16 +50,16 @@ export function AccionesUsuario({ usuario, acciones, movil = false }: { usuario:
   const activo = usuario.accessStatus === 'ACTIVE';
   return (
     <>
-      <BotonAccion label="Cambiar roles" tone="violet" disabled={guardando} onClick={() => abrirDialogo({ tipo: 'roles', usuario })}>
+      <BotonAccion etiqueta="Cambiar roles" tono="violet" deshabilitado={guardando} alPulsar={() => abrirDialogo({ tipo: 'roles', usuario })}>
         <Shield className="h-4 w-4" />
       </BotonAccion>
-      <BotonAccion label={movil ? 'Restablecer contraseña' : 'Restablecer contraseña (generar temporal)'} tone="cyan" disabled={protegido} onClick={() => abrirDialogo({ tipo: 'restablecer', usuario })}>
+      <BotonAccion etiqueta={movil ? 'Restablecer contraseña' : 'Restablecer contraseña (generar temporal)'} tono="cyan" deshabilitado={protegido} alPulsar={() => abrirDialogo({ tipo: 'restablecer', usuario })}>
         <KeyRound className="h-4 w-4" />
       </BotonAccion>
-      <BotonAccion label={(activo ? 'Desactivar' : 'Activar') + (movil ? '' : ' acceso')} tone={activo ? 'rose' : 'emerald'} disabled={protegido} onClick={() => cambiarAcceso(usuario)}>
+      <BotonAccion etiqueta={(activo ? 'Desactivar' : 'Activar') + (movil ? '' : ' acceso')} tono={activo ? 'rose' : 'emerald'} deshabilitado={protegido} alPulsar={() => cambiarAcceso(usuario)}>
         {activo ? <Ban className="h-4 w-4" /> : <Power className="h-4 w-4" />}
       </BotonAccion>
-      <BotonAccion label="Eliminar usuario" tone="rose" disabled={protegido} onClick={() => abrirDialogo({ tipo: 'eliminar', usuario })}>
+      <BotonAccion etiqueta="Eliminar usuario" tono="rose" deshabilitado={protegido} alPulsar={() => abrirDialogo({ tipo: 'eliminar', usuario })}>
         <Trash2 className="h-4 w-4" />
       </BotonAccion>
     </>

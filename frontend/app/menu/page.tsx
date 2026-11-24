@@ -6,6 +6,6 @@ export const metadata: Metadata = {
   description: 'Menú de productos de Jararankhu Anticafé.',
 };
 
-export default function MenuPage() {
+export default function PaginaMenu() {
   return <MenuPublico />;
 }

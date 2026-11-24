@@ -1,43 +1,43 @@
 import { Banknote, Pencil, TrendingDown, TrendingUp, Users, Wallet } from 'lucide-react';
-import { formatStrict24h } from './formato-hora';
-import type { CurrentShiftData } from './tipos-turno';
+import { formatearHora24h } from './formato-hora';
+import type { DatosTurnoActual } from './tipos-turno';
 
-interface Props {
-  shift: CurrentShiftData;
-  username: string | undefined;
-  activeStayCount: number;
-  isEditingInitialCash: boolean;
-  initialCashEditInput: string;
-  setInitialCashEditInput: (value: string) => void;
-  onCancelEdit: () => void;
-  isSavingInitialCash: boolean;
-  startEditingInitialCash: () => void;
-  saveInitialCash: () => void;
-  totalCashBalance: number;
-  totalQrBalance: number;
-  totalCashIngresos: number;
-  totalQrIngresos: number;
+interface PropiedadesResumenTurno {
+  turno: DatosTurnoActual;
+  nombreUsuario: string | undefined;
+  cantidadEstadiasActivas: number;
+  editandoEfectivoInicial: boolean;
+  entradaCorreccionEfectivo: string;
+  establecerEntradaCorreccionEfectivo: (valor: string) => void;
+  alCancelarEdicion: () => void;
+  guardandoEfectivoInicial: boolean;
+  iniciarEdicionEfectivo: () => void;
+  confirmarEfectivoInicial: () => void;
+  saldoTotalEfectivo: number;
+  saldoTotalQr: number;
+  ingresosEnEfectivo: number;
+  ingresosEnQr: number;
 }
 
 export function ResumenTurno({
-  shift,
-  username,
-  activeStayCount,
-  isEditingInitialCash,
-  initialCashEditInput,
-  setInitialCashEditInput,
-  onCancelEdit,
-  isSavingInitialCash,
-  startEditingInitialCash,
-  saveInitialCash,
-  totalCashBalance,
-  totalQrBalance,
-  totalCashIngresos,
-  totalQrIngresos,
-}: Props) {
-  const totalIngresos = (shift.totalSales || 0) + (shift.totalCashIn || 0) + (shift.totalQrIn || 0);
-  const totalEgresos = (shift.totalCashOut || 0) + (shift.totalQrOut || 0);
-  const total = totalCashBalance + totalQrBalance;
+  turno,
+  nombreUsuario,
+  cantidadEstadiasActivas,
+  editandoEfectivoInicial,
+  entradaCorreccionEfectivo,
+  establecerEntradaCorreccionEfectivo,
+  alCancelarEdicion,
+  guardandoEfectivoInicial,
+  iniciarEdicionEfectivo,
+  confirmarEfectivoInicial,
+  saldoTotalEfectivo,
+  saldoTotalQr,
+  ingresosEnEfectivo,
+  ingresosEnQr,
+}: PropiedadesResumenTurno) {
+  const totalIngresos = (turno.totalSales || 0) + (turno.totalCashIn || 0) + (turno.totalQrIn || 0);
+  const totalEgresos = (turno.totalCashOut || 0) + (turno.totalQrOut || 0);
+  const total = saldoTotalEfectivo + saldoTotalQr;
 
   return (
     <div className="overflow-hidden rounded-[1.6rem] border border-white/8 bg-[#111a2e]/90 shadow-[0_20px_50px_rgba(0,0,0,.35)]">
@@ -46,7 +46,7 @@ export function ResumenTurno({
         <div className="flex items-center gap-2.5">
           <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#34d399]" />
           <span className="text-sm font-black uppercase tracking-wide text-white">
-            Turno Activo: {shift.shiftType === 'MANANA' ? 'Mañana (M)' : 'Tarde (T)'}
+            Turno Activo: {turno.shiftType === 'MANANA' ? 'Mañana (M)' : 'Tarde (T)'}
           </span>
           <span className="rounded-full border border-[#34d399]/30 bg-[#34d399]/10 px-2 py-0.5 text-[10px] font-black uppercase text-[#6ee7b7]">
             Abierto
@@ -55,10 +55,10 @@ export function ResumenTurno({
         <p className="text-[11px] text-slate-400">
           Apertura:{' '}
           <strong className="text-slate-300">
-            {formatStrict24h(shift.openedAt)}
+            {formatearHora24h(turno.openedAt)}
           </strong>{' '}
           · Responsable:{' '}
-          <strong className="text-slate-300">@{shift.openedBy?.username || username}</strong>
+          <strong className="text-slate-300">@{turno.openedBy?.username || nombreUsuario}</strong>
         </p>
       </div>
 
@@ -70,8 +70,8 @@ export function ResumenTurno({
             <span className="text-[9px] font-bold uppercase tracking-wide text-slate-400 sm:text-[11px] sm:tracking-wider">
               Saldo Anterior
             </span>
-            {shift.canEditInitialCash && !isEditingInitialCash ? (
-              <button type="button" onClick={startEditingInitialCash} className="flex h-6 items-center gap-1 rounded-md bg-[#7c5cff]/15 px-1.5 text-[9px] font-bold text-[#c4b5fd] transition hover:bg-[#7c5cff]/25" aria-label="Editar saldo anterior">
+            {turno.canEditInitialCash && !editandoEfectivoInicial ? (
+              <button type="button" onClick={iniciarEdicionEfectivo} className="flex h-6 items-center gap-1 rounded-md bg-[#7c5cff]/15 px-1.5 text-[9px] font-bold text-[#c4b5fd] transition hover:bg-[#7c5cff]/25" aria-label="Editar saldo anterior">
                 <Pencil className="h-3 w-3" /> Editar
               </button>
             ) : (
@@ -80,17 +80,17 @@ export function ResumenTurno({
               </div>
             )}
           </div>
-          {isEditingInitialCash ? (
+          {editandoEfectivoInicial ? (
             <div className="space-y-1.5">
-              <input type="number" min="0" step="0.10" value={initialCashEditInput} onChange={(e) => setInitialCashEditInput(e.target.value)} className="w-full rounded-lg border border-[#7c5cff]/50 bg-[#111a2e] px-2 py-1 text-base font-black text-white outline-none focus:border-[#a78bfa] sm:text-lg" aria-label="Nuevo saldo anterior" />
+              <input type="number" min="0" step="0.10" value={entradaCorreccionEfectivo} onChange={(e) => establecerEntradaCorreccionEfectivo(e.target.value)} className="w-full rounded-lg border border-[#7c5cff]/50 bg-[#111a2e] px-2 py-1 text-base font-black text-white outline-none focus:border-[#a78bfa] sm:text-lg" aria-label="Nuevo saldo anterior" />
               <div className="flex gap-1.5">
-                <button type="button" onClick={onCancelEdit} className="flex-1 rounded-md bg-white/5 py-1 text-[9px] font-bold text-slate-300 hover:bg-white/10">Cancelar</button>
-                <button type="button" onClick={saveInitialCash} disabled={isSavingInitialCash} className="flex-1 rounded-md bg-[#7c5cff] py-1 text-[9px] font-bold text-white hover:bg-[#8b72ff] disabled:opacity-50">{isSavingInitialCash ? '...' : 'Guardar'}</button>
+                <button type="button" onClick={alCancelarEdicion} className="flex-1 rounded-md bg-white/5 py-1 text-[9px] font-bold text-slate-300 hover:bg-white/10">Cancelar</button>
+                <button type="button" onClick={confirmarEfectivoInicial} disabled={guardandoEfectivoInicial} className="flex-1 rounded-md bg-[#7c5cff] py-1 text-[9px] font-bold text-white hover:bg-[#8b72ff] disabled:opacity-50">{guardandoEfectivoInicial ? '...' : 'Guardar'}</button>
               </div>
             </div>
           ) : (
             <>
-              <span className="block text-lg font-black text-white sm:text-2xl">Bs {shift.initialCash.toFixed(2)}</span>
+              <span className="block text-lg font-black text-white sm:text-2xl">Bs {turno.initialCash.toFixed(2)}</span>
               <span className="mt-0.5 block text-[9px] text-slate-500 sm:text-[10px]">Fondo inicial de caja</span>
             </>
           )}
@@ -112,11 +112,11 @@ export function ResumenTurno({
           <div className="mt-1.5 space-y-0.5 text-[9px] text-slate-400 sm:text-[10px]">
             <div className="flex justify-between">
               <span>Efectivo:</span>
-              <span className="font-bold text-slate-300">Bs {totalCashIngresos.toFixed(2)}</span>
+              <span className="font-bold text-slate-300">Bs {ingresosEnEfectivo.toFixed(2)}</span>
             </div>
             <div className="flex justify-between">
               <span>QR:</span>
-              <span className="font-bold text-slate-300">Bs {totalQrIngresos.toFixed(2)}</span>
+              <span className="font-bold text-slate-300">Bs {ingresosEnQr.toFixed(2)}</span>
             </div>
           </div>
         </div>
@@ -137,11 +137,11 @@ export function ResumenTurno({
           <div className="mt-1.5 space-y-0.5 text-[9px] text-slate-400 sm:text-[10px]">
             <div className="flex justify-between">
               <span>Efectivo:</span>
-              <span className="font-bold text-slate-300">Bs {shift.totalCashOut.toFixed(2)}</span>
+              <span className="font-bold text-slate-300">Bs {turno.totalCashOut.toFixed(2)}</span>
             </div>
             <div className="flex justify-between">
               <span>QR:</span>
-              <span className="font-bold text-slate-300">Bs {shift.totalQrOut.toFixed(2)}</span>
+              <span className="font-bold text-slate-300">Bs {turno.totalQrOut.toFixed(2)}</span>
             </div>
           </div>
         </div>
@@ -162,11 +162,11 @@ export function ResumenTurno({
           <div className="mt-1.5 space-y-0.5 text-[9px] text-slate-400 sm:text-[10px]">
             <div className="flex justify-between">
               <span>Efectivo</span>
-              <span className="font-bold text-slate-300">Bs {totalCashBalance.toFixed(2)}</span>
+              <span className="font-bold text-slate-300">Bs {saldoTotalEfectivo.toFixed(2)}</span>
             </div>
             <div className="flex justify-between">
               <span>QR: </span>
-              <span className="font-bold text-slate-300">Bs {totalQrBalance.toFixed(2)}</span>
+              <span className="font-bold text-slate-300">Bs {saldoTotalQr.toFixed(2)}</span>
             </div>
           </div>
         </div>
@@ -180,7 +180,7 @@ export function ResumenTurno({
           Total de estadías activas
         </div>
         <span className="rounded-full border border-[#67e8f9]/25 bg-[#0387C0]/10 px-2.5 py-1 text-sm font-black text-[#a5f3fc]">
-          {activeStayCount}
+          {cantidadEstadiasActivas}
         </span>
       </div>
     </div>

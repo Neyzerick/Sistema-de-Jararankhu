@@ -1,7 +1,7 @@
-import type { CashMethod } from './importes-por-medio';
-import type { ShiftPaymentItem } from './tipos-cobro';
+import type { MedioPago } from './importes-por-medio';
+import type { PagoTurno } from './tipos-cobro';
 
-export interface CurrentShiftData {
+export interface DatosTurnoActual {
   id: string;
   shiftType: 'MANANA' | 'TARDE';
   status: 'ABIERTO' | 'CERRADO';
@@ -28,22 +28,22 @@ export interface CurrentShiftData {
   movements: Array<{
     id: string;
     type: 'INGRESO' | 'EGRESO';
-    method?: CashMethod;
+    method?: MedioPago;
     amountCash?: number | null;
     amountQr?: number | null;
     amount: number;
     reason: string;
     createdAt: string;
   }>;
-  payments: ShiftPaymentItem[];
+  payments: PagoTurno[];
 }
 
-export interface OpeningSuggestion {
+export interface SugerenciaApertura {
   cashCarryover: number;
   closedAt: string | null;
 }
 
-export interface ShiftHistoryItem {
+export interface TurnoHistorico {
   id: string;
   shiftType: 'MANANA' | 'TARDE';
   status: 'ABIERTO' | 'CERRADO';

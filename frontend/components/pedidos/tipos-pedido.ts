@@ -1,8 +1,8 @@
-import type { Destination, MenuProduct, MenuSection } from '@/lib/catalogo';
+import type { Destino, ProductoMenu, SeccionMenu } from '@/lib/catalogo';
 
-export type MenuItemData = MenuProduct;
+export type DatosProductoMenu = ProductoMenu;
 
-export interface OrderItemData {
+export interface DatosProductoPedido {
   id: string;
   orderId: string;
   menuItemId: number;
@@ -10,7 +10,7 @@ export interface OrderItemData {
   upsizeQuantity: number;
   upsizeUnitPrice: number;
   unitPrice: number | string;
-  destination: Destination;
+  destination: Destino;
   preparedRegularQuantity: number;
   preparedUpsizeQuantity: number;
   deliveredRegularQuantity: number;
@@ -20,14 +20,14 @@ export interface OrderItemData {
   yapaMemberId?: string | null;
   yapaAfterMinutes?: number | null;
   status: string;
-  menuItem: Omit<MenuItemData, 'menuCategory'>;
+  menuItem: Omit<DatosProductoMenu, 'menuCategory'>;
 }
 
-export function seccionDelItem(item: Pick<OrderItemData, 'yapaMemberId' | 'isComplimentary'>): MenuSection {
-  return item.yapaMemberId ? 'YAPA' : item.isComplimentary ? 'CORTESIA' : 'ADICIONAL';
+export function seccionDelItem(elemento: Pick<DatosProductoPedido, 'yapaMemberId' | 'isComplimentary'>): SeccionMenu {
+  return elemento.yapaMemberId ? 'YAPA' : elemento.isComplimentary ? 'CORTESIA' : 'ADICIONAL';
 }
 
-export interface OrderData {
+export interface DatosPedido {
   id: string;
   stayId: string;
   batchNumber: number;
@@ -35,10 +35,10 @@ export interface OrderData {
   status: string;
   notes?: string;
   user: { id: string; username: string };
-  items: OrderItemData[];
+  items: DatosProductoPedido[];
 }
 
-export interface ActiveGroupData {
+export interface GrupoActivo {
   id: string;             // stayId
   clientName: string;
   peopleCount: number;
@@ -47,8 +47,8 @@ export interface ActiveGroupData {
   status: string;
   notes?: string | null;
   attendedBy: { id: string; username: string };
-  order: OrderData | null;       // batch PENDIENTE actual (no enviado)
-  orders: OrderData[];           // todos los batches
+  order: DatosPedido | null;       // batch PENDIENTE actual (no enviado)
+  orders: DatosPedido[];           // todos los batches
   pendingComplimentary: boolean;
   yapaMembers?: { id: string; slots: { afterMinutes: number; availableAt: string }[] }[];
 }

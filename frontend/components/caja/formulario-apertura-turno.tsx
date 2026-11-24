@@ -1,29 +1,29 @@
 import { Lock, Moon, Sun, Unlock } from 'lucide-react';
-import type { OpeningSuggestion } from './tipos-turno';
+import type { SugerenciaApertura } from './tipos-turno';
 
-interface Props {
-  openShiftType: 'MANANA' | 'TARDE';
-  setOpenShiftType: (value: 'MANANA' | 'TARDE') => void;
-  initialCashInput: string;
-  setInitialCashInput: (value: string) => void;
-  openNotes: string;
-  setOpenNotes: (value: string) => void;
-  isOpening: boolean;
-  openingSuggestion: OpeningSuggestion | null;
-  handleOpenShift: (event: React.FormEvent) => void;
+interface PropiedadesFormularioAperturaTurno {
+  tipoTurnoApertura: 'MANANA' | 'TARDE';
+  establecerAbiertoTurnoTipo: (valor: 'MANANA' | 'TARDE') => void;
+  entradaEfectivoInicial: string;
+  establecerEntradaEfectivoInicial: (valor: string) => void;
+  notasApertura: string;
+  establecerAbiertoNotas: (valor: string) => void;
+  abriendoTurno: boolean;
+  sugerenciaApertura: SugerenciaApertura | null;
+  solicitarAperturaTurno: (evento: React.FormEvent) => void;
 }
 
 export function FormularioAperturaTurno({
-  openShiftType,
-  setOpenShiftType,
-  initialCashInput,
-  setInitialCashInput,
-  openNotes,
-  setOpenNotes,
-  isOpening,
-  openingSuggestion,
-  handleOpenShift,
-}: Props) {
+  tipoTurnoApertura,
+  establecerAbiertoTurnoTipo,
+  entradaEfectivoInicial,
+  establecerEntradaEfectivoInicial,
+  notasApertura,
+  establecerAbiertoNotas,
+  abriendoTurno,
+  sugerenciaApertura,
+  solicitarAperturaTurno,
+}: PropiedadesFormularioAperturaTurno) {
   return (
     <div className="mx-auto max-w-xl overflow-hidden rounded-[1.6rem] border border-white/8 bg-[#111a2e]/90 shadow-[0_20px_50px_rgba(0,0,0,.35)]">
       {/* header strip */}
@@ -43,7 +43,7 @@ export function FormularioAperturaTurno({
           </p>
         </div>
 
-        <form onSubmit={handleOpenShift} className="space-y-5">
+        <form onSubmit={solicitarAperturaTurno} className="space-y-5">
           {/* Turno */}
           <div>
             <label className="mb-2 block text-[11px] font-black uppercase tracking-wider text-slate-400">
@@ -51,21 +51,21 @@ export function FormularioAperturaTurno({
             </label>
             <div className="grid grid-cols-2 gap-3">
               {(['MANANA', 'TARDE'] as const).map((t) => {
-                const isActive = openShiftType === t;
+                const esActivo = tipoTurnoApertura === t;
                 return (
                   <button
                     key={t}
                     type="button"
-                    onClick={() => setOpenShiftType(t)}
-                    className={`flex flex-col items-center gap-2 rounded-xl border py-3.5 transition ${isActive
+                    onClick={() => establecerAbiertoTurnoTipo(t)}
+                    className={`flex flex-col items-center gap-2 rounded-xl border py-3.5 transition ${esActivo
                       ? 'border-[#7c5cff] bg-[#7c5cff]/15 text-[#a78bfa]'
                       : 'border-white/8 bg-[#0b1220]/60 text-slate-400 hover:border-white/15 hover:bg-white/5'
                       }`}
                   >
                     {t === 'MANANA' ? (
-                      <Sun className={`h-6 w-6 ${isActive ? 'text-[#fbbf24]' : ''}`} />
+                      <Sun className={`h-6 w-6 ${esActivo ? 'text-[#fbbf24]' : ''}`} />
                     ) : (
-                      <Moon className={`h-6 w-6 ${isActive ? 'text-[#818cf8]' : ''}`} />
+                      <Moon className={`h-6 w-6 ${esActivo ? 'text-[#818cf8]' : ''}`} />
                     )}
                     <span className="text-xs font-black">
                       {t === 'MANANA' ? 'Turno Mañana' : 'Turno Tarde'}
@@ -90,8 +90,8 @@ export function FormularioAperturaTurno({
                 step="0.10"
                 min="0"
                 required
-                value={initialCashInput}
-                onChange={(e) => setInitialCashInput(e.target.value)}
+                value={entradaEfectivoInicial}
+                onChange={(e) => establecerEntradaEfectivoInicial(e.target.value)}
                 placeholder="100.00"
                 className="w-full rounded-xl border border-white/10 bg-[#0b1220]/80 py-2.5 pl-10 pr-3 text-sm font-black text-white placeholder-slate-600 focus:border-[#7c5cff] focus:outline-none"
               />
@@ -99,9 +99,9 @@ export function FormularioAperturaTurno({
             <p className="mt-1 text-[11px] text-slate-500">
               Dinero físico para cambio con el que se inicia la caja.
             </p>
-            {openingSuggestion && openingSuggestion.cashCarryover > 0 && (
+            {sugerenciaApertura && sugerenciaApertura.cashCarryover > 0 && (
               <p className="mt-1 text-[11px] font-semibold text-[#fcd34d]">
-                Cargado desde el cierre anterior: Bs {openingSuggestion.cashCarryover.toFixed(2)} en sueltos.
+                Cargado desde el cierre anterior: Bs {sugerenciaApertura.cashCarryover.toFixed(2)} en sueltos.
               </p>
             )}
           </div>
@@ -113,8 +113,8 @@ export function FormularioAperturaTurno({
             </label>
             <input
               type="text"
-              value={openNotes}
-              onChange={(e) => setOpenNotes(e.target.value)}
+              value={notasApertura}
+              onChange={(e) => establecerAbiertoNotas(e.target.value)}
               placeholder="Ej. Apertura a cargo de cajero..."
               className="w-full rounded-xl border border-white/10 bg-[#0b1220]/80 py-2 px-3 text-xs text-white placeholder-slate-600 focus:border-[#7c5cff] focus:outline-none"
             />
@@ -122,10 +122,10 @@ export function FormularioAperturaTurno({
 
           <button
             type="submit"
-            disabled={isOpening}
+            disabled={abriendoTurno}
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#C659A2] via-[#7c5cff] to-[#0387C0] py-3 text-xs font-black text-white shadow-lg transition hover:opacity-90 disabled:opacity-50"
           >
-            {isOpening ? (
+            {abriendoTurno ? (
               <>
                 <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
                 Iniciando Turno...

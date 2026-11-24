@@ -1,18 +1,18 @@
-import type { OrderItemData } from './tipos-pedido';
+import type { DatosProductoPedido } from './tipos-pedido';
 
-export function getItemFulfillment(item: OrderItemData) {
-  const requestedRegular = item.quantity - item.upsizeQuantity;
-  const prepared = item.preparedRegularQuantity + item.preparedUpsizeQuantity;
-  const delivered = item.deliveredRegularQuantity + item.deliveredUpsizeQuantity;
-  const readyToDeliver = Math.max(0, prepared - delivered);
-  const total = item.quantity;
+export function obtenerAvanceProducto(elemento: DatosProductoPedido) {
+  const cantidadNormalSolicitada = elemento.quantity - elemento.upsizeQuantity;
+  const preparado = elemento.preparedRegularQuantity + elemento.preparedUpsizeQuantity;
+  const entregado = elemento.deliveredRegularQuantity + elemento.deliveredUpsizeQuantity;
+  const listoParaEntregar = Math.max(0, preparado - entregado);
+  const total = elemento.quantity;
   return {
-    requestedRegular,
-    prepared,
-    delivered,
-    readyToDeliver,
+    requestedRegular: cantidadNormalSolicitada,
+    prepared: preparado,
+    delivered: entregado,
+    readyToDeliver: listoParaEntregar,
     total,
-    isFullyPrepared: prepared === total,
-    isFullyDelivered: delivered === total,
+    isFullyPrepared: preparado === total,
+    isFullyDelivered: entregado === total,
   };
 }

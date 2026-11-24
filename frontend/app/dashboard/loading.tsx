@@ -1,4 +1,4 @@
-export default function DashboardLoading() {
+export default function CargandoPanel() {
   return (
     <div className="space-y-6 pb-6">
       <div className="flex items-center gap-3">

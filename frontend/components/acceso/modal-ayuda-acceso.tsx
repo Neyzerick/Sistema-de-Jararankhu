@@ -1,6 +1,6 @@
 import { KeyRound, X } from 'lucide-react';
 
-export function ForgotPasswordModal({ onClose }: { onClose: () => void }) {
+export function ModalAyudaAcceso({ alCerrar }: { alCerrar: () => void }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-5 backdrop-blur-sm">
       <div className="w-full max-w-sm rounded-3xl border border-white/10 bg-[#121a2e] p-6 text-slate-100 shadow-2xl space-y-4">
@@ -13,7 +13,7 @@ export function ForgotPasswordModal({ onClose }: { onClose: () => void }) {
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={alCerrar}
             className="text-slate-400 hover:text-white"
             aria-label="Cerrar"
           >
@@ -31,7 +31,7 @@ export function ForgotPasswordModal({ onClose }: { onClose: () => void }) {
         </div>
         <button
           type="button"
-          onClick={onClose}
+          onClick={alCerrar}
           className="w-full rounded-xl bg-gradient-to-r from-[#C659A2] to-[#7c5cff] py-2.5 text-xs font-bold text-white hover:brightness-110"
         >
           Entendido

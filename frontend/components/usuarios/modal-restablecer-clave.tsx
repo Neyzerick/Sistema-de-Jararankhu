@@ -2,7 +2,7 @@ import { KeyRound, X } from 'lucide-react';
 import type { Usuario } from './tipos-usuario';
 import { ModalUsuario } from './modal-usuario';
 
-interface Props {
+interface PropiedadesModalRestablecerClave {
   guardando: boolean;
   error: string | null;
   cerrar: () => void;
@@ -10,9 +10,9 @@ interface Props {
   restablecer: (usuario: Usuario) => Promise<void>;
 }
 
-export function ModalRestablecerClave({ usuario, guardando, error, cerrar, restablecer }: Props) {
+export function ModalRestablecerClave({ usuario, guardando, error, cerrar, restablecer }: PropiedadesModalRestablecerClave) {
   return (
-    <ModalUsuario tituloId="reset-pwd-title" variante="compacto">
+    <ModalUsuario idTitulo="reset-pwd-title" variante="compacto">
       <div className="flex items-center justify-between border-b border-white/10 pb-3">
         <div className="flex items-center gap-2">
           <KeyRound className="h-5 w-5 text-cyan-400" />

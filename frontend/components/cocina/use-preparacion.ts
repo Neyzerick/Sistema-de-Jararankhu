@@ -1,127 +1,128 @@
 import { useRef, useState } from 'react';
-import { apiFetch } from '@/lib/api';
-import { getErrorMessage } from '@/lib/errors';
+import { consultarApi } from '@/lib/cliente-api';
+import { obtenerMensajeError } from '@/lib/errores';
 import { porPreparar } from './preparacion';
 import type { ComandaCocina, ProductoCocina, Unidades } from './tipos-cocina';
 
-export type AvisoCocina = { type: 'success' | 'error'; message: string };
+export type AvisoCocina = { tipo: 'success' | 'error'; mensaje: string };
 
-function totalSolicitado(item: ProductoCocina): Unidades {
-  return { regular: item.quantity - item.upsizeQuantity, upsize: item.upsizeQuantity };
+function totalSolicitado(elemento: ProductoCocina): Unidades {
+  return { regular: elemento.quantity - elemento.upsizeQuantity, upsize: elemento.upsizeQuantity };
 }
 
 export function usePreparacion(
-  aplicarProducto: (comanda: ComandaCocina, itemId: string) => void,
+  aplicarProducto: (comanda: ComandaCocina, idElemento: string) => void,
   recargar: () => Promise<void>,
   avisar: (aviso: AvisoCocina) => void,
 ) {
   // Guardar el total que se quiere alcanzar permite reconciliar una confirmación
   // cuya respuesta se perdió con las cantidades que devuelve el siguiente refresco.
-  const [objetivos, setObjetivos] = useState<Record<string, Unidades>>({});
-  const [confirmando, setConfirmando] = useState<ReadonlySet<string>>(new Set());
+  const [objetivos, establecerObjetivos] = useState<Record<string, Unidades>>({});
+  const [confirmando, establecerConfirmando] = useState<ReadonlySet<string>>(new Set());
   const enCurso = useRef(new Set<string>());
 
-  function getPreparationSelection(item: ProductoCocina) {
-    const restantes = porPreparar(item);
-    const objetivo = objetivos[item.id];
+  function obtenerSeleccionPreparacion(elemento: ProductoCocina) {
+    const restantes = porPreparar(elemento);
+    const objetivo = objetivos[elemento.id];
     return {
-      regular: Math.max(0, Math.min((objetivo?.regular ?? 0) - item.preparedRegularQuantity, restantes.regular)),
-      upsize: Math.max(0, Math.min((objetivo?.upsize ?? 0) - item.preparedUpsizeQuantity, restantes.upsize)),
+      regular: Math.max(0, Math.min((objetivo?.regular ?? 0) - elemento.preparedRegularQuantity, restantes.regular)),
+      upsize: Math.max(0, Math.min((objetivo?.upsize ?? 0) - elemento.preparedUpsizeQuantity, restantes.upsize)),
     };
   }
 
-  const updatePreparationSelection = (item: ProductoCocina, field: 'regular' | 'upsize', value: number) => {
-    const remaining = porPreparar(item);
-    const preparadas = field === 'regular' ? item.preparedRegularQuantity : item.preparedUpsizeQuantity;
-    setObjetivos((previous) => ({
-      ...previous,
-      [item.id]: {
-        ...(previous[item.id] ?? { regular: 0, upsize: 0 }),
-        [field]: preparadas + Math.max(0, Math.min(remaining[field], value)),
+  const actualizarSeleccionPreparacion = (elemento: ProductoCocina, campo: 'regular' | 'upsize', valor: number) => {
+    const restante = porPreparar(elemento);
+    const preparadas = campo === 'regular' ? elemento.preparedRegularQuantity : elemento.preparedUpsizeQuantity;
+    establecerObjetivos((anterior) => ({
+      ...anterior,
+      [elemento.id]: {
+        ...(anterior[elemento.id] ?? { regular: 0, upsize: 0 }),
+        [campo]: preparadas + Math.max(0, Math.min(restante[campo], valor)),
       },
     }));
   };
 
-  const toggleItemSelection = (item: ProductoCocina) => {
-    const current = getPreparationSelection(item);
-    const shouldSelect = current.regular + current.upsize === 0;
-    setObjetivos((previous) => ({
-      ...previous,
-      [item.id]: shouldSelect ? totalSolicitado(item) : { regular: 0, upsize: 0 },
+  const alternarSeleccionProducto = (elemento: ProductoCocina) => {
+    const actual = obtenerSeleccionPreparacion(elemento);
+    const debeSeleccionar = actual.regular + actual.upsize === 0;
+    establecerObjetivos((anterior) => ({
+      ...anterior,
+      [elemento.id]: debeSeleccionar ? totalSolicitado(elemento) : { regular: 0, upsize: 0 },
     }));
   };
 
-  const isOrderFullySelected = (order: ComandaCocina) => {
-    const pendingUnits = order.items.reduce((sum, item) => {
-      const remaining = porPreparar(item);
-      return sum + remaining.regular + remaining.upsize;
+  const comandaSeleccionadaCompleta = (pedido: ComandaCocina) => {
+    const unidadesPendientes = pedido.items.reduce((suma, elemento) => {
+      const restante = porPreparar(elemento);
+      return suma + restante.regular + restante.upsize;
     }, 0);
-    return pendingUnits > 0 && order.items.every((item) => {
-      const selected = getPreparationSelection(item);
-      const remaining = porPreparar(item);
-      return selected.regular === remaining.regular && selected.upsize === remaining.upsize;
+    return unidadesPendientes > 0 && pedido.items.every((elemento) => {
+      const seleccionado = obtenerSeleccionPreparacion(elemento);
+      const restante = porPreparar(elemento);
+      return seleccionado.regular === restante.regular && seleccionado.upsize === restante.upsize;
     });
   };
 
-  const toggleSelectAll = (order: ComandaCocina) => {
-    const selectAll = !isOrderFullySelected(order);
-    setObjetivos((previous) => {
-      const next = { ...previous };
-      order.items.forEach((item) => {
-        if (selectAll) next[item.id] = totalSolicitado(item);
-        else delete next[item.id];
+  const alternarSeleccionCompleta = (pedido: ComandaCocina) => {
+    const seleccionarTodos = !comandaSeleccionadaCompleta(pedido);
+    establecerObjetivos((anterior) => {
+      const siguiente = { ...anterior };
+      pedido.items.forEach((elemento) => {
+        if (seleccionarTodos) siguiente[elemento.id] = totalSolicitado(elemento);
+        else delete siguiente[elemento.id];
       });
-      return next;
+      return siguiente;
     });
   };
 
-  const getSelectedUnitCount = (order: ComandaCocina) => order.items.reduce(
-    (sum, item) => {
-      const selected = getPreparationSelection(item);
-      return sum + selected.regular + selected.upsize;
+  const contarUnidadesSeleccionadas = (pedido: ComandaCocina) => pedido.items.reduce(
+    (suma, elemento) => {
+      const seleccionado = obtenerSeleccionPreparacion(elemento);
+      return suma + seleccionado.regular + seleccionado.upsize;
     },
     0,
   );
 
-  async function handleConfirmSelected(order: ComandaCocina) {
-    const seleccionados = order.items.map(item => ({ item, unidades: getPreparationSelection(item) }))
+  // Al confirmar, cada producto envía las cantidades normales y agrandadas que se prepararon.
+  async function confirmarSeleccion(pedido: ComandaCocina) {
+    const seleccionados = pedido.items.map(elemento => ({ item: elemento, unidades: obtenerSeleccionPreparacion(elemento) }))
       .filter(({ unidades }) => unidades.regular + unidades.upsize > 0);
-    if (!seleccionados.length || enCurso.current.has(order.id)) return;
-    enCurso.current.add(order.id);
-    setConfirmando(new Set(enCurso.current));
+    if (!seleccionados.length || enCurso.current.has(pedido.id)) return;
+    enCurso.current.add(pedido.id);
+    establecerConfirmando(new Set(enCurso.current));
     let confirmadas = 0;
     try {
-      for (const { item, unidades } of seleccionados) {
-        const comanda = await apiFetch<ComandaCocina>(`/orders/${order.id}/items/${item.id}/fulfillment`, {
+      for (const { item: elemento, unidades } of seleccionados) {
+        const comanda = await consultarApi<ComandaCocina>(`/orders/${pedido.id}/items/${elemento.id}/fulfillment`, {
           method: 'PATCH',
           body: JSON.stringify({
-            preparedRegularQuantity: item.preparedRegularQuantity + unidades.regular,
-            preparedUpsizeQuantity: item.preparedUpsizeQuantity + unidades.upsize,
-            deliveredRegularQuantity: item.deliveredRegularQuantity,
-            deliveredUpsizeQuantity: item.deliveredUpsizeQuantity,
+            preparedRegularQuantity: elemento.preparedRegularQuantity + unidades.regular,
+            preparedUpsizeQuantity: elemento.preparedUpsizeQuantity + unidades.upsize,
+            deliveredRegularQuantity: elemento.deliveredRegularQuantity,
+            deliveredUpsizeQuantity: elemento.deliveredUpsizeQuantity,
           }),
         });
-        aplicarProducto(comanda, item.id);
+        aplicarProducto(comanda, elemento.id);
         confirmadas += unidades.regular + unidades.upsize;
-        setObjetivos(previous => {
-          const next = { ...previous };
-          delete next[item.id];
-          return next;
+        establecerObjetivos(anterior => {
+          const siguiente = { ...anterior };
+          delete siguiente[elemento.id];
+          return siguiente;
         });
       }
-      avisar({ type: 'success', message: `${confirmadas} unidad${confirmadas !== 1 ? 'es' : ''} lista${confirmadas !== 1 ? 's' : ''} para que Mesero las recoja` });
-    } catch (err) {
-      const detalle = getErrorMessage(err, 'Error al confirmar la preparación');
-      avisar({ type: 'error', message: confirmadas ? `Unidades confirmadas: ${confirmadas}. ${detalle}` : detalle });
+      avisar({ tipo: 'success', mensaje: `${confirmadas} unidad${confirmadas !== 1 ? 'es' : ''} lista${confirmadas !== 1 ? 's' : ''} para que Mesero las recoja` });
+    } catch (errorCapturado) {
+      const detalle = obtenerMensajeError(errorCapturado, 'Error al confirmar la preparación');
+      avisar({ tipo: 'error', mensaje: confirmadas ? `Unidades confirmadas: ${confirmadas}. ${detalle}` : detalle });
     } finally {
       await recargar();
-      enCurso.current.delete(order.id);
-      setConfirmando(new Set(enCurso.current));
+      enCurso.current.delete(pedido.id);
+      establecerConfirmando(new Set(enCurso.current));
     }
   }
 
-  return { confirmando, getPreparationSelection, updatePreparationSelection, toggleItemSelection,
-    isOrderFullySelected, toggleSelectAll, getSelectedUnitCount, handleConfirmSelected };
+  return { confirmando, obtenerSeleccionPreparacion, actualizarSeleccionPreparacion, alternarSeleccionProducto,
+    comandaSeleccionadaCompleta, alternarSeleccionCompleta, contarUnidadesSeleccionadas, confirmarSeleccion };
 }
 
 export type PreparacionCocina = ReturnType<typeof usePreparacion>;

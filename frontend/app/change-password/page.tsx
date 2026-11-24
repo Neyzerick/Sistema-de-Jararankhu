@@ -5,14 +5,14 @@ import Link from 'next/link';
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, ArrowRight, ShieldCheck, LogOut } from 'lucide-react';
-import { useAuth } from '@/components/auth-provider';
-import { getDefaultRouteForUser } from '@/lib/auth';
-import { PasswordStrengthMeter } from '@/components/password-strength-meter';
-import { evaluatePasswordStrength } from '@/lib/password-validator';
-import { apiFetch } from '@/lib/api';
+import { useSesion } from '@/components/proveedor-sesion';
+import { obtenerRutaInicial } from '@/lib/permisos-sesion';
+import { MedidorFortalezaClave } from '@/components/medidor-fortaleza-clave';
+import { evaluarFortalezaClave } from '@/lib/validador-clave';
+import { consultarApi } from '@/lib/cliente-api';
 import logo1 from '../../public/img/logo-jararankhu-transparente.png';
 
-function LockIcon() {
+function IconoCandado() {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="h-5 w-5">
       <rect x="4.75" y="10" width="14.5" height="10" rx="2" stroke="currentColor" strokeWidth="1.8" />
@@ -21,7 +21,7 @@ function LockIcon() {
   );
 }
 
-function AlertIcon() {
+function IconoAlerta() {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0">
       <path d="M12 3.5L21 20H3L12 3.5z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
@@ -30,53 +30,53 @@ function AlertIcon() {
   );
 }
 
-export default function ChangePasswordPage() {
-  const router = useRouter();
-  const { user, logout, updateUser } = useAuth();
+export default function PaginaCambioClave() {
+  const navegador = useRouter();
+  const { usuario, cerrarSesion, actualizarUsuario } = useSesion();
 
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
+  const [nuevaClave, establecerNuevoClave] = useState('');
+  const [confirmarClave, establecerConfirmarClave] = useState('');
 
-  const [showNew, setShowNew] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
+  const [mostrarNuevo, establecerMostrarNuevo] = useState(false);
+  const [mostrarConfirmacion, establecerMostrarConfirmacion] = useState(false);
 
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
+  const [enviandoFormulario, establecerEnviandoFormulario] = useState(false);
+  const [error, establecerError] = useState<string | null>(null);
+  const [exito, establecerExito] = useState(false);
 
-  const pwdResult = evaluatePasswordStrength(newPassword);
+  const resultadoClave = evaluarFortalezaClave(nuevaClave);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const confirmarFormulario = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
+    establecerError(null);
 
-    if (newPassword !== confirmPassword) {
-      setError('Las contraseñas no coinciden. Verifica e intenta nuevamente.');
+    if (nuevaClave !== confirmarClave) {
+      establecerError('Las contraseñas no coinciden. Verifica e intenta nuevamente.');
       return;
     }
 
-    if (!pwdResult.isValid) {
-      setError('La nueva contraseña es demasiado débil. Debe ser al menos nivel Intermedio (mínimo 8 caracteres combinando al menos 2 tipos).');
+    if (!resultadoClave.esValida) {
+      establecerError('La nueva contraseña es demasiado débil. Debe ser al menos nivel Intermedio (mínimo 8 caracteres combinando al menos 2 tipos).');
       return;
     }
 
-    setIsSubmitting(true);
+    establecerEnviandoFormulario(true);
     try {
-      await apiFetch('/auth/change-password', {
+      await consultarApi('/auth/change-password', {
         method: 'POST',
-        body: JSON.stringify({ newPassword }),
+        body: JSON.stringify({ newPassword: nuevaClave }),
       });
 
-      setSuccess(true);
-      updateUser({ mustChangePassword: false });
+      establecerExito(true);
+      actualizarUsuario({ mustChangePassword: false });
 
       setTimeout(() => {
-        router.push(getDefaultRouteForUser(user));
+        navegador.push(obtenerRutaInicial(usuario));
       }, 1600);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Error al actualizar la contraseña');
+    } catch (errorCapturado: unknown) {
+      establecerError(errorCapturado instanceof Error ? errorCapturado.message : 'Error al actualizar la contraseña');
     } finally {
-      setIsSubmitting(false);
+      establecerEnviandoFormulario(false);
     }
   };
 
@@ -121,12 +121,12 @@ export default function ChangePasswordPage() {
 
             {error && (
               <div role="alert" className="mb-5 flex items-start gap-3 rounded-xl border border-[#fb7185]/35 bg-[#F86A7B]/10 p-3.5 text-xs leading-5 text-[#fda4af]">
-                <AlertIcon />
+                <IconoAlerta />
                 <span>{error}</span>
               </div>
             )}
 
-            {success ? (
+            {exito ? (
               <div className="space-y-5 text-center py-4">
                 <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#058148]/20 text-[#6ee7b7]">
                   <ShieldCheck className="h-8 w-8" />
@@ -139,7 +139,7 @@ export default function ChangePasswordPage() {
                   <div className="h-full w-full animate-pulse bg-gradient-to-r from-[#7c5cff] to-[#C659A2]" />
                 </div>
               </div>
-            ) : !user ? (
+            ) : !usuario ? (
               <div className="space-y-4 text-center py-3">
                 <p className="text-xs text-slate-300 leading-relaxed">
                   Para establecer tu contraseña personal, primero debes iniciar sesión con tu usuario y la clave temporal proporcionada por el administrador.
@@ -153,7 +153,7 @@ export default function ChangePasswordPage() {
                 </Link>
               </div>
             ) : (
-              <form onSubmit={handleSubmit} className="space-y-4">
+              <form onSubmit={confirmarFormulario} className="space-y-4">
                 {/* Nueva contraseña */}
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-300">
@@ -161,30 +161,30 @@ export default function ChangePasswordPage() {
                   </label>
                   <div className="flex items-center rounded-xl border border-white/10 bg-[#0b1220] text-slate-400 transition focus-within:border-[#7c5cff] focus-within:ring-2 focus-within:ring-[#7c5cff]/25">
                     <span className="px-3.5">
-                      <LockIcon />
+                      <IconoCandado />
                     </span>
                     <input
-                      type={showNew ? 'text' : 'password'}
+                      type={mostrarNuevo ? 'text' : 'password'}
                       required
                       minLength={8}
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
+                      value={nuevaClave}
+                      onChange={(e) => establecerNuevoClave(e.target.value)}
                       placeholder="Mínimo 8 caracteres"
                       className="min-w-0 flex-1 bg-transparent py-2.5 text-sm text-white outline-none placeholder:text-slate-500"
                     />
                     <button
                       type="button"
-                      onClick={() => setShowNew(!showNew)}
+                      onClick={() => establecerMostrarNuevo(!mostrarNuevo)}
                       className="px-3 py-2.5 text-slate-400 transition hover:text-[#7dd3fc]"
-                      aria-label={showNew ? 'Ocultar' : 'Mostrar'}
+                      aria-label={mostrarNuevo ? 'Ocultar' : 'Mostrar'}
                     >
-                      {showNew ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      {mostrarNuevo ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
                   </div>
 
-                  {newPassword && (
+                  {nuevaClave && (
                     <div className="mt-2.5">
-                      <PasswordStrengthMeter result={pwdResult} password={newPassword} />
+                      <MedidorFortalezaClave resultado={resultadoClave} clave={nuevaClave} />
                     </div>
                   )}
                 </div>
@@ -194,32 +194,32 @@ export default function ChangePasswordPage() {
                   <label className="mb-1.5 block text-xs font-semibold text-slate-300">
                     Confirmar Nueva Contraseña
                   </label>
-                  <div className={`flex items-center rounded-xl border bg-[#0b1220] text-slate-400 transition focus-within:ring-2 ${confirmPassword && confirmPassword !== newPassword
+                  <div className={`flex items-center rounded-xl border bg-[#0b1220] text-slate-400 transition focus-within:ring-2 ${confirmarClave && confirmarClave !== nuevaClave
                       ? 'border-[#fb7185]/50 focus-within:border-[#fb7185] focus-within:ring-[#fb7185]/20'
                       : 'border-white/10 focus-within:border-[#7c5cff] focus-within:ring-[#7c5cff]/25'
                     }`}>
                     <span className="px-3.5">
-                      <LockIcon />
+                      <IconoCandado />
                     </span>
                     <input
-                      type={showConfirm ? 'text' : 'password'}
+                      type={mostrarConfirmacion ? 'text' : 'password'}
                       required
                       minLength={8}
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      value={confirmarClave}
+                      onChange={(e) => establecerConfirmarClave(e.target.value)}
                       placeholder="Repite tu nueva contraseña"
                       className="min-w-0 flex-1 bg-transparent py-2.5 text-sm text-white outline-none placeholder:text-slate-500"
                     />
                     <button
                       type="button"
-                      onClick={() => setShowConfirm(!showConfirm)}
+                      onClick={() => establecerMostrarConfirmacion(!mostrarConfirmacion)}
                       className="px-3 py-2.5 text-slate-400 transition hover:text-[#7dd3fc]"
-                      aria-label={showConfirm ? 'Ocultar' : 'Mostrar'}
+                      aria-label={mostrarConfirmacion ? 'Ocultar' : 'Mostrar'}
                     >
-                      {showConfirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      {mostrarConfirmacion ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
                   </div>
-                  {confirmPassword && confirmPassword !== newPassword && (
+                  {confirmarClave && confirmarClave !== nuevaClave && (
                     <p className="mt-1 text-[11px] text-[#fda4af]">Las contraseñas no coinciden.</p>
                   )}
                 </div>
@@ -227,10 +227,10 @@ export default function ChangePasswordPage() {
                 <div className="pt-2 space-y-3">
                   <button
                     type="submit"
-                    disabled={isSubmitting}
+                    disabled={enviandoFormulario}
                     className="group flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#C659A2] via-[#F86A7B] to-[#7c5cff] px-4 py-3 text-sm font-bold text-white shadow-lg shadow-[#C659A2]/25 transition hover:brightness-110 focus:outline-none focus:ring-4 focus:ring-[#7c5cff]/40 disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    {isSubmitting ? (
+                    {enviandoFormulario ? (
                       <>
                         <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/45 border-t-white" />
                         Guardando contraseña...
@@ -245,7 +245,7 @@ export default function ChangePasswordPage() {
                   <div className="flex items-center justify-center gap-2 pt-1 text-center">
                     <button
                       type="button"
-                      onClick={logout}
+                      onClick={cerrarSesion}
                       className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-white transition"
                     >
                       <LogOut className="h-3.5 w-3.5" />

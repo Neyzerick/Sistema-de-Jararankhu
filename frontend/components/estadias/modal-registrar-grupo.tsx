@@ -13,30 +13,31 @@ import {
   X,
 } from 'lucide-react';
 
-export type CheckInForm = {
-  peopleCount: number;
-  usesTv: boolean;
-  notes: string;
+export type FormularioRegistroGrupo = {
+  cantidadPersonas: number;
+  usaTv: boolean;
+  notas: string;
 };
 
-export function RegisterGroupModal({
-  open,
-  form,
-  username,
-  submitting,
-  onChange,
-  onClose,
-  onSubmit,
+// El modal edita los datos del registro. La pantalla de Caja envía el formulario y el grupo queda pendiente.
+export function ModalRegistrarGrupo({
+  abierto,
+  formulario,
+  nombreUsuario,
+  enviando,
+  alCambiar,
+  alCerrar,
+  alConfirmar,
 }: {
-  open: boolean;
-  form: CheckInForm;
-  username?: string;
-  submitting?: boolean;
-  onChange: (next: CheckInForm) => void;
-  onClose: () => void;
-  onSubmit: (e: React.FormEvent) => void;
+  abierto: boolean;
+  formulario: FormularioRegistroGrupo;
+  nombreUsuario?: string;
+  enviando?: boolean;
+  alCambiar: (siguiente: FormularioRegistroGrupo) => void;
+  alCerrar: () => void;
+  alConfirmar: (e: React.FormEvent) => void;
 }) {
-  if (!open) return null;
+  if (!abierto) return null;
 
   return (
     <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-[#0b1220]/75 p-4 pt-10 pb-10 backdrop-blur-md sm:p-6 sm:pt-10 sm:pb-10">
@@ -63,7 +64,7 @@ export function RegisterGroupModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={alCerrar}
             className="rounded-xl p-2 text-slate-400 transition hover:bg-white/8 hover:text-white"
             aria-label="Cerrar"
           >
@@ -71,25 +72,25 @@ export function RegisterGroupModal({
           </button>
         </div>
 
-        <form onSubmit={onSubmit} className="relative space-y-5">
+        <form onSubmit={alConfirmar} className="relative space-y-5">
           <div className="grid grid-cols-1 gap-4">
             {/* Cantidad de Personas */}
             <div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => onChange({ ...form, peopleCount: Math.max(1, form.peopleCount - 1) })}
+                  onClick={() => alCambiar({ ...formulario, cantidadPersonas: Math.max(1, formulario.cantidadPersonas - 1) })}
                   className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-[#0b1220] text-slate-300 transition hover:bg-white/5 active:scale-95"
                 >
                   <Minus className="h-4 w-4" />
                 </button>
                 <div className="flex flex-1 items-center justify-center rounded-2xl border border-white/10 bg-[#0b1220] py-3 text-center font-black text-white">
-                  <span className="text-xl">{form.peopleCount}</span>
+                  <span className="text-xl">{formulario.cantidadPersonas}</span>
                   <span className="ml-1 text-xs text-slate-400">personas</span>
                 </div>
                 <button
                   type="button"
-                  onClick={() => onChange({ ...form, peopleCount: form.peopleCount + 1 })}
+                  onClick={() => alCambiar({ ...formulario, cantidadPersonas: formulario.cantidadPersonas + 1 })}
                   className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-[#0b1220] text-slate-300 transition hover:bg-white/5 active:scale-95"
                 >
                   <Plus className="h-4 w-4" />
@@ -101,9 +102,9 @@ export function RegisterGroupModal({
 
           <button
             type="button"
-            aria-pressed={form.usesTv}
-            onClick={() => onChange({ ...form, usesTv: !form.usesTv })}
-            className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left text-sm font-bold transition ${form.usesTv
+            aria-pressed={formulario.usaTv}
+            onClick={() => alCambiar({ ...formulario, usaTv: !formulario.usaTv })}
+            className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left text-sm font-bold transition ${formulario.usaTv
               ? 'border-emerald-400/60 bg-emerald-400/10 text-emerald-200'
               : 'border-white/10 bg-[#0b1220] text-slate-200 hover:bg-white/5'
             }`}
@@ -112,7 +113,7 @@ export function RegisterGroupModal({
               <Tv className="h-5 w-5 shrink-0" />
               Añadir TV
             </span>
-            <span className="text-right text-xs">{form.usesTv ? 'Añadida · ' : ''}Bs 15, cargo único</span>
+            <span className="text-right text-xs">{formulario.usaTv ? 'Añadida · ' : ''}Bs 15, cargo único</span>
           </button>
 
           <div>
@@ -123,21 +124,21 @@ export function RegisterGroupModal({
             <textarea
               rows={2}
               placeholder="Ej: Cumpleaños, juegos de mesa, requerimiento especial..."
-              value={form.notes}
-              onChange={(e) => onChange({ ...form, notes: e.target.value })}
+              value={formulario.notas}
+              onChange={(e) => alCambiar({ ...formulario, notas: e.target.value })}
               className="w-full resize-y rounded-2xl border border-white/10 bg-[#0b1220] px-4 py-3 text-sm text-slate-200 outline-none placeholder:text-slate-500 focus:border-[#7c5cff] focus:ring-2 focus:ring-[#7c5cff]/25"
             />
           </div>
 
           <p className="flex items-center gap-2 text-xs text-slate-500">
             <UserRound className="h-3.5 w-3.5" />
-            Atendido por: <span className="font-bold text-slate-200">@{username}</span>
+            Atendido por: <span className="font-bold text-slate-200">@{nombreUsuario}</span>
           </p>
 
           <div className="flex flex-col gap-3 pt-1 sm:flex-row">
             <button
               type="button"
-              onClick={onClose}
+              onClick={alCerrar}
               className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl border border-white/12 bg-transparent py-3 text-sm font-bold text-slate-300 transition hover:bg-white/5"
             >
               <X className="h-4 w-4" />
@@ -145,11 +146,11 @@ export function RegisterGroupModal({
             </button>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={enviando}
               className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#C659A2] via-[#7c5cff] to-[#0387C0] py-3 text-sm font-extrabold text-white shadow-[0_12px_28px_rgba(124,92,255,.35)] transition hover:brightness-110 disabled:opacity-50"
             >
               <Users className="h-4 w-4" />
-              {submitting ? 'Registrando...' : 'Siguiente'}
+              {enviando ? 'Registrando...' : 'Siguiente'}
               <ArrowRight className="h-4 w-4" />
             </button>
           </div>

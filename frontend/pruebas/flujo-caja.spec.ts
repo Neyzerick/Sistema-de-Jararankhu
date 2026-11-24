@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { CurrentShiftData } from '../components/cash/tipos-turno';
-import type { ShiftPaymentItem } from '../components/cash/tipos-cobro';
+import type { DatosTurnoActual } from '../components/caja/tipos-turno';
+import type { PagoTurno } from '../components/caja/tipos-cobro';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
 
@@ -25,7 +25,7 @@ const adicionalConAgrandado = {
   id: 'bebida', menuItemId: 5, name: 'Café especial', quantity: 1, unitPrice: 8,
   isComplimentary: false, upsizeQuantity: 1, upsizeUnitPrice: 4,
 };
-const turno: CurrentShiftData = {
+const turno: DatosTurnoActual = {
   id: 'turno-1', shiftType: 'MANANA', status: 'ABIERTO', openedAt: fecha, initialCash: 20,
   expectedCash: 20, qrBalance: 0, canEditInitialCash: false, actualCash: null, difference: null,
   totalSales: 0, totalCashSales: 0, totalQrSales: 0, totalCashIn: 0, totalCashOut: 0,
@@ -51,7 +51,7 @@ async function prepararCaja(page: Page, rol: 'CAJERO' | 'ADMINISTRADOR', cobroIn
     caja.expectedCash = caja.initialCash + caja.totalCashSales + caja.totalCashIn - caja.totalCashOut;
     caja.qrBalance = caja.totalQrSales + caja.totalQrIn - caja.totalQrOut;
   };
-  const antiguo: ShiftPaymentItem = {
+  const antiguo: PagoTurno = {
     id: 'antiguo', paymentNumber: 7, createdAt: fecha, method: 'QR', amount: 18,
     notes: 'Comprobante anterior sin desglose',
     stay: grupo, startTime: '2026-11-18T13:12:00.000Z', endTime: '2026-11-18T14:00:00.000Z',

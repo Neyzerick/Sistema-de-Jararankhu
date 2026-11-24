@@ -1,39 +1,39 @@
 import { AlertTriangle, CalendarDays, Clock3, Pencil, Receipt, Search, User, Users, X } from 'lucide-react';
-import { formatBoliviaTime } from '@/lib/hora-estadia';
-import { getPaymentGroupLabel, isExternalSalePayment } from './formato-hora';
-import type { ShiftPaymentItem } from './tipos-cobro';
+import { formatearHoraBolivia } from '@/lib/hora-estadia';
+import { obtenerEtiquetaGrupoPago, esPagoVentaExterna } from './formato-hora';
+import type { PagoTurno } from './tipos-cobro';
 
-interface Props {
-  isAdministrator: boolean;
-  paymentSearchQuery: string;
-  setPaymentSearchQuery: (value: string) => void;
-  adminPaymentDate: string;
-  setAdminPaymentDate: (value: string) => void;
-  adminPaymentShift: 'TODOS' | 'MANANA' | 'TARDE';
-  setAdminPaymentShift: (value: 'TODOS' | 'MANANA' | 'TARDE') => void;
-  isLoadingAdminPayments: boolean;
-  filteredPayments: ShiftPaymentItem[];
-  displayedPayments: ShiftPaymentItem[];
-  canCorrectPaymentMethod: (payment: ShiftPaymentItem) => boolean;
-  onReceipt: (payment: ShiftPaymentItem) => void;
-  onCorrect: (payment: ShiftPaymentItem) => void;
+interface PropiedadesPestanaCobros {
+  esAdministrador: boolean;
+  busquedaDePagos: string;
+  establecerBusquedaDePagos: (valor: string) => void;
+  fechaConsultaPagos: string;
+  establecerFechaConsultaPagos: (valor: string) => void;
+  turnoConsultaPagos: 'TODOS' | 'MANANA' | 'TARDE';
+  establecerTurnoConsultaPagos: (valor: 'TODOS' | 'MANANA' | 'TARDE') => void;
+  cargandoHistorialPagos: boolean;
+  cobrosFiltrados: PagoTurno[];
+  cobrosVisibles: PagoTurno[];
+  correccionMedioPermitida: (pago: PagoTurno) => boolean;
+  alVerComprobante: (pago: PagoTurno) => void;
+  alCorregir: (pago: PagoTurno) => void;
 }
 
 export function PestanaCobros({
-  isAdministrator,
-  paymentSearchQuery,
-  setPaymentSearchQuery,
-  adminPaymentDate,
-  setAdminPaymentDate,
-  adminPaymentShift,
-  setAdminPaymentShift,
-  isLoadingAdminPayments,
-  filteredPayments,
-  displayedPayments,
-  canCorrectPaymentMethod,
-  onReceipt,
-  onCorrect,
-}: Props) {
+  esAdministrador,
+  busquedaDePagos,
+  establecerBusquedaDePagos,
+  fechaConsultaPagos,
+  establecerFechaConsultaPagos,
+  turnoConsultaPagos,
+  establecerTurnoConsultaPagos,
+  cargandoHistorialPagos,
+  cobrosFiltrados,
+  cobrosVisibles,
+  correccionMedioPermitida,
+  alVerComprobante,
+  alCorregir,
+}: PropiedadesPestanaCobros) {
   return (
     <div className="overflow-hidden rounded-[1.6rem] border border-white/8 bg-[#111a2e]/90 shadow-[0_20px_50px_rgba(0,0,0,.35)]">
       {/* Header de la pestaña */}
@@ -41,43 +41,43 @@ export function PestanaCobros({
         <div>
           <h3 className="text-xs font-black uppercase tracking-wider text-white flex items-center gap-2">
             <Receipt className="h-4 w-4 text-[#34d399]" />
-            {isAdministrator ? 'Historial y Desglose de Cobros' : 'Historial y Desglose de Cobros del Turno'}
+            {esAdministrador ? 'Historial y Desglose de Cobros' : 'Historial y Desglose de Cobros del Turno'}
           </h3>
           <p className="text-[11px] text-slate-400 mt-0.5">
-            {isAdministrator
+            {esAdministrador
               ? 'Consulta cobros por fecha y turno. El historial solo está disponible para Administración.'
               : 'Registro detallado de los cobros realizados durante tu turno actual.'}
           </p>
         </div>
 
-        {displayedPayments.length > 0 && (
+        {cobrosVisibles.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-xl border border-white/10 bg-[#0b1220] px-3 py-1.5 text-xs font-bold text-slate-300">
-              Total Cobrado: <strong className="text-[#34d399] font-mono">Bs {displayedPayments.reduce((sum, payment) => sum + Number(payment.amount), 0).toFixed(2)}</strong>
+              Total Cobrado: <strong className="text-[#34d399] font-mono">Bs {cobrosVisibles.reduce((suma, pago) => suma + Number(pago.amount), 0).toFixed(2)}</strong>
             </span>
             <span className="rounded-xl border border-[#7c5cff]/30 bg-[#7c5cff]/15 px-2.5 py-1.5 text-xs font-bold text-[#c4b5fd]">
-              {displayedPayments.length} {displayedPayments.length === 1 ? 'cobro registrado' : 'cobros registrados'}
+              {cobrosVisibles.length} {cobrosVisibles.length === 1 ? 'cobro registrado' : 'cobros registrados'}
             </span>
           </div>
         )}
       </div>
 
-      {isAdministrator ? (
+      {esAdministrador ? (
         <div className="flex flex-col gap-2 border-b border-white/8 bg-[#0b1220]/35 p-3 sm:flex-row sm:items-center sm:px-5">
           <label className="flex items-center gap-2 text-[11px] font-bold text-slate-400">
             Fecha
             <input
               type="date"
-              value={adminPaymentDate}
-              onChange={(e) => setAdminPaymentDate(e.target.value)}
+              value={fechaConsultaPagos}
+              onChange={(e) => establecerFechaConsultaPagos(e.target.value)}
               className="rounded-lg border border-white/10 bg-[#09101c] px-2 py-1.5 text-xs text-white outline-none focus:border-[#7c5cff]"
             />
           </label>
           <label className="flex items-center gap-2 text-[11px] font-bold text-slate-400">
             Turno
             <select
-              value={adminPaymentShift}
-              onChange={(e) => setAdminPaymentShift(e.target.value as 'TODOS' | 'MANANA' | 'TARDE')}
+              value={turnoConsultaPagos}
+              onChange={(e) => establecerTurnoConsultaPagos(e.target.value as 'TODOS' | 'MANANA' | 'TARDE')}
               className="rounded-lg border border-white/10 bg-[#09101c] px-2 py-1.5 text-xs text-white outline-none focus:border-[#7c5cff]"
             >
               <option value="TODOS">Todos</option>
@@ -85,10 +85,10 @@ export function PestanaCobros({
               <option value="TARDE">Tarde</option>
             </select>
           </label>
-          {(adminPaymentDate || adminPaymentShift !== 'TODOS') && (
+          {(fechaConsultaPagos || turnoConsultaPagos !== 'TODOS') && (
             <button
               type="button"
-              onClick={() => { setAdminPaymentDate(''); setAdminPaymentShift('TODOS'); }}
+              onClick={() => { establecerFechaConsultaPagos(''); establecerTurnoConsultaPagos('TODOS'); }}
               className="self-start rounded-lg px-2 py-1.5 text-[11px] font-bold text-slate-400 transition hover:bg-white/5 hover:text-white sm:self-auto"
             >
               Limpiar filtros
@@ -103,11 +103,11 @@ export function PestanaCobros({
         </div>
       )}
 
-      {isLoadingAdminPayments ? (
+      {cargandoHistorialPagos ? (
         <div className="py-12 text-center text-xs text-slate-400">Cargando cobros…</div>
-      ) : displayedPayments.length === 0 ? (
+      ) : cobrosVisibles.length === 0 ? (
         <div className="py-12 text-center text-xs text-slate-500">
-          {isAdministrator ? 'No hay cobros para los filtros seleccionados.' : 'Aún no se han registrado cobros en este turno.'}
+          {esAdministrador ? 'No hay cobros para los filtros seleccionados.' : 'Aún no se han registrado cobros en este turno.'}
         </div>
       ) : (
         <>
@@ -117,15 +117,15 @@ export function PestanaCobros({
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
-                value={paymentSearchQuery}
-                onChange={(e) => setPaymentSearchQuery(e.target.value)}
+                value={busquedaDePagos}
+                onChange={(e) => establecerBusquedaDePagos(e.target.value)}
                 placeholder="Filtrar cobro por hora (ej. 14:30), recibo o notas..."
                 className="w-full rounded-xl border border-white/10 bg-[#09101c] py-2 pl-9 pr-8 text-xs text-white placeholder-slate-500 font-medium focus:border-[#7c5cff] focus:outline-none focus:ring-1 focus:ring-[#7c5cff] transition"
               />
-              {paymentSearchQuery && (
+              {busquedaDePagos && (
                 <button
                   type="button"
-                  onClick={() => setPaymentSearchQuery('')}
+                  onClick={() => establecerBusquedaDePagos('')}
                   aria-label="Limpiar búsqueda"
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition p-0.5"
                 >
@@ -134,16 +134,16 @@ export function PestanaCobros({
               )}
             </div>
             <span className="text-[11px] font-mono text-slate-400">
-              Mostrando {filteredPayments.length} de {displayedPayments.length} cobros
+              Mostrando {cobrosFiltrados.length} de {cobrosVisibles.length} cobros
             </span>
           </div>
 
-          {filteredPayments.length === 0 ? (
+          {cobrosFiltrados.length === 0 ? (
             <div className="py-12 text-center text-xs text-slate-400 space-y-2">
-              <p>No se encontraron cobros que coincidan con &ldquo;{paymentSearchQuery}&rdquo;.</p>
+              <p>No se encontraron cobros que coincidan con &ldquo;{busquedaDePagos}&rdquo;.</p>
               <button
                 type="button"
-                onClick={() => setPaymentSearchQuery('')}
+                onClick={() => establecerBusquedaDePagos('')}
                 className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-white/10 hover:text-white transition"
               >
                 Limpiar filtro
@@ -153,18 +153,18 @@ export function PestanaCobros({
             <>
               {/* Vista Móvil: Tarjetas */}
               <div className="divide-y divide-white/6 md:hidden">
-                {filteredPayments.map((p) => {
-                  const cashierName = p.user?.firstName || p.user?.username || 'Cajero';
-                  const isExternal = isExternalSalePayment(p);
-                  const groupIdent = getPaymentGroupLabel(p);
-                  const pCount = isExternal ? 1 : (p.peopleCount || (p.details ? p.details.filter((d) => d.type === 'ESTADIA').length : null) || 1);
-                  const endHour = formatBoliviaTime(p.endTime || p.createdAt);
-                  let totalMins = p.totalMinutes || (p.details ? Math.max(0, ...p.details.map((d) => d.totalMinutes || 0)) : 0) || 0;
-                  if (isExternal && totalMins === 0 && p.startTime) {
+                {cobrosFiltrados.map((p) => {
+                  const nombreCajero = p.user?.firstName || p.user?.username || 'Cajero';
+                  const esExterna = esPagoVentaExterna(p);
+                  const identificadorGrupo = obtenerEtiquetaGrupoPago(p);
+                  const cantidadPersonas = esExterna ? 1 : (p.peopleCount || (p.details ? p.details.filter((d) => d.type === 'ESTADIA').length : null) || 1);
+                  const horaFinal = formatearHoraBolivia(p.endTime || p.createdAt);
+                  let totalMinutos = p.totalMinutes || (p.details ? Math.max(0, ...p.details.map((d) => d.totalMinutes || 0)) : 0) || 0;
+                  if (esExterna && totalMinutos === 0 && p.startTime) {
                     try {
-                      const startMs = new Date(p.startTime).getTime();
-                      const endMs = new Date(p.endTime || p.createdAt).getTime();
-                      totalMins = Math.max(1, Math.round((endMs - startMs) / 60000));
+                      const inicioMs = new Date(p.startTime).getTime();
+                      const finMs = new Date(p.endTime || p.createdAt).getTime();
+                      totalMinutos = Math.max(1, Math.round((finMs - inicioMs) / 60000));
                     } catch { }
                   }
 
@@ -176,15 +176,15 @@ export function PestanaCobros({
 
                           <h4 className="mt-0.5 text-sm font-black text-white flex items-center gap-1.5">
                             <Clock3 className="h-3.5 w-3.5 text-[#38bdf8]" />
-                            {groupIdent}
-                            {isExternal && (
+                            {identificadorGrupo}
+                            {esExterna && (
                               <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 text-[9px] font-bold text-emerald-400">
                                 Venta Externa
                               </span>
                             )}
                           </h4>
                           <p className="text-[11px] text-slate-400">
-                            Cajero: <strong className="text-slate-300">{cashierName}</strong>
+                            Cajero: <strong className="text-slate-300">{nombreCajero}</strong>
                           </p>
                         </div>
 
@@ -215,32 +215,32 @@ export function PestanaCobros({
                       <div className="grid grid-cols-3 gap-2 rounded-xl border border-white/6 bg-[#0b1220]/60 p-2.5 text-center text-[11px]">
                         <div>
                           <span className="block text-[10px] text-slate-500 uppercase">Personas</span>
-                          <strong className="text-white font-bold">{pCount} pers.</strong>
+                          <strong className="text-white font-bold">{cantidadPersonas} pers.</strong>
                         </div>
                         <div>
                           <span className="block text-[10px] text-slate-500 uppercase">Hora Salida</span>
-                          <strong className="text-[#38bdf8] font-mono">{endHour}</strong>
+                          <strong className="text-[#38bdf8] font-mono">{horaFinal}</strong>
                         </div>
                         <div>
                           <span className="block text-[10px] text-slate-500 uppercase">Permanencia</span>
-                          <strong className="text-[#a78bfa] font-mono">{totalMins > 0 ? `${totalMins} min` : '--'}</strong>
+                          <strong className="text-[#a78bfa] font-mono">{totalMinutos > 0 ? `${totalMinutos} min` : '--'}</strong>
                         </div>
                       </div>
 
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         <button
                           type="button"
-                          onClick={() => onReceipt(p)}
+                          onClick={() => alVerComprobante(p)}
                           className="flex items-center justify-center gap-2 rounded-xl border border-[#34d399]/30 bg-[#34d399]/10 py-2.5 text-xs font-black text-[#6ee7b7] transition hover:bg-[#34d399]/20"
                           title="Ver Comprobante / Ticket"
                         >
                           <Receipt className="h-4 w-4" />
                           Ver Ticket / Comprobante
                         </button>
-                        {canCorrectPaymentMethod(p) && (
+                        {correccionMedioPermitida(p) && (
                           <button
                             type="button"
-                            onClick={() => onCorrect(p)}
+                            onClick={() => alCorregir(p)}
                             className="flex items-center justify-center gap-2 rounded-xl border border-[#38bdf8]/30 bg-[#38bdf8]/10 py-2.5 text-xs font-black text-[#7dd3fc] transition hover:bg-[#38bdf8]/20"
                           >
                             <Pencil className="h-3.5 w-3.5" /> Corregir cobro
@@ -268,22 +268,22 @@ export function PestanaCobros({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/6">
-                    {filteredPayments.map((p) => {
-                      const cashierName = p.user?.username || p.user?.firstName || 'Cajero';
-                      const isExternal = isExternalSalePayment(p);
-                      const groupIdent = getPaymentGroupLabel(p);
-                      const pCount = isExternal ? 1 : (p.peopleCount || (p.details ? p.details.filter((d) => d.type === 'ESTADIA').length : null) || 1);
-                      const endHour = formatBoliviaTime(p.endTime || p.createdAt);
-                      let totalMins = p.totalMinutes || (p.details ? Math.max(0, ...p.details.map((d) => d.totalMinutes || 0)) : 0) || 0;
-                      if (isExternal && totalMins === 0 && p.startTime) {
+                    {cobrosFiltrados.map((p) => {
+                      const nombreCajero = p.user?.username || p.user?.firstName || 'Cajero';
+                      const esExterna = esPagoVentaExterna(p);
+                      const identificadorGrupo = obtenerEtiquetaGrupoPago(p);
+                      const cantidadPersonas = esExterna ? 1 : (p.peopleCount || (p.details ? p.details.filter((d) => d.type === 'ESTADIA').length : null) || 1);
+                      const horaFinal = formatearHoraBolivia(p.endTime || p.createdAt);
+                      let totalMinutos = p.totalMinutes || (p.details ? Math.max(0, ...p.details.map((d) => d.totalMinutes || 0)) : 0) || 0;
+                      if (esExterna && totalMinutos === 0 && p.startTime) {
                         try {
-                          const startMs = new Date(p.startTime).getTime();
-                          const endMs = new Date(p.endTime || p.createdAt).getTime();
-                          totalMins = Math.max(1, Math.round((endMs - startMs) / 60000));
+                          const inicioMs = new Date(p.startTime).getTime();
+                          const finMs = new Date(p.endTime || p.createdAt).getTime();
+                          totalMinutos = Math.max(1, Math.round((finMs - inicioMs) / 60000));
                         } catch { }
                       }
-                      const cashPortion = p.amountCash !== null && p.amountCash !== undefined ? Number(p.amountCash) : (p.method === 'EFECTIVO' ? Number(p.amount) : 0);
-                      const qrPortion = p.amountQr !== null && p.amountQr !== undefined ? Number(p.amountQr) : (p.method === 'QR' ? Number(p.amount) : 0);
+                      const parteEnEfectivo = p.amountCash !== null && p.amountCash !== undefined ? Number(p.amountCash) : (p.method === 'EFECTIVO' ? Number(p.amount) : 0);
+                      const parteEnQr = p.amountQr !== null && p.amountQr !== undefined ? Number(p.amountQr) : (p.method === 'QR' ? Number(p.amount) : 0);
 
                       return (
                         <tr key={p.id} className="transition hover:bg-white/4">
@@ -291,8 +291,8 @@ export function PestanaCobros({
                           <td className="px-4 py-3.5">
                             <span className="block font-black text-white text-xs truncate max-w-[150px] flex items-center gap-1.5">
                               <Clock3 className="h-3.5 w-3.5 text-[#38bdf8] shrink-0" />
-                              {groupIdent}
-                              {isExternal && (
+                              {identificadorGrupo}
+                              {esExterna && (
                                 <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 text-[9px] font-bold text-emerald-400">
                                   Externa
                                 </span>
@@ -305,7 +305,7 @@ export function PestanaCobros({
                           <td className="px-4 py-3.5">
                             <span className="font-bold text-slate-200 flex items-center gap-1.5">
                               <User className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                              {cashierName}
+                              {nombreCajero}
                             </span>
                           </td>
 
@@ -313,19 +313,19 @@ export function PestanaCobros({
                           <td className="px-4 py-3.5 text-center">
                             <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-[#0b1220] px-2.5 py-0.5 text-[11px] font-bold text-slate-200">
                               <Users className="h-3 w-3 text-[#38bdf8]" />
-                              {pCount} {pCount === 1 ? 'persona' : 'personas'}
+                              {cantidadPersonas} {cantidadPersonas === 1 ? 'persona' : 'personas'}
                             </span>
                           </td>
 
                           {/* Hora Final */}
                           <td className="px-4 py-3.5 text-center font-mono font-bold text-[#38bdf8]">
-                            {endHour}
+                            {horaFinal}
                           </td>
 
                           {/* Permanencia */}
                           <td className="px-4 py-3.5 text-center">
                             <span className="font-mono text-slate-300 font-bold">
-                              {totalMins > 0 ? `${totalMins} min` : '--'}
+                              {totalMinutos > 0 ? `${totalMinutos} min` : '--'}
                             </span>
                           </td>
 
@@ -344,7 +344,7 @@ export function PestanaCobros({
                               </span>
                               {p.method === 'MIXTO' && (
                                 <span className="text-[9.5px] font-mono text-slate-400 mt-0.5">
-                                  EF: {cashPortion.toFixed(0)} · QR: {qrPortion.toFixed(0)}
+                                  EF: {parteEnEfectivo.toFixed(0)} · QR: {parteEnQr.toFixed(0)}
                                 </span>
                               )}
                             </div>
@@ -368,16 +368,16 @@ export function PestanaCobros({
                             <div className="flex justify-center gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => onReceipt(p)}
+                                onClick={() => alVerComprobante(p)}
                                 className="flex items-center justify-center gap-1.5 rounded-xl border border-[#34d399]/30 bg-[#34d399]/10 px-3 py-1.5 text-[11px] font-black text-[#6ee7b7] transition hover:bg-[#34d399]/20"
                                 title="Ver Comprobante / Ticket"
                               >
                                 <Receipt className="h-3.5 w-3.5" /> Ticket
                               </button>
-                              {canCorrectPaymentMethod(p) && (
+                              {correccionMedioPermitida(p) && (
                                 <button
                                   type="button"
-                                  onClick={() => onCorrect(p)}
+                                  onClick={() => alCorregir(p)}
                                   className="rounded-xl border border-[#38bdf8]/30 bg-[#38bdf8]/10 p-1.5 text-[#7dd3fc] transition hover:bg-[#38bdf8]/20"
                                   title="Corregir cobro"
                                   aria-label="Corregir cobro"

@@ -1,137 +1,138 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { apiFetch } from '@/lib/api';
-import { getErrorMessage } from '@/lib/errors';
+import { consultarApi } from '@/lib/cliente-api';
+import { obtenerMensajeError } from '@/lib/errores';
 import type { ComandaCocina } from './tipos-cocina';
 import { usePreparacion, type AvisoCocina } from './use-preparacion';
 
 export function useCocina() {
-  const [orders, setOrders] = useState<ComandaCocina[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [soundEnabled, setSoundEnabled] = useState(true);
-  const [feedback, setFeedback] = useState<AvisoCocina | null>(null);
-  const [currentTime, setCurrentTime] = useState<number>(0);
+  const [comandas, establecerComandas] = useState<ComandaCocina[]>([]);
+  const [cargando, establecerCargando] = useState(true);
+  const [actualizando, establecerActualizando] = useState(false);
+  const [sonidoActivo, establecerSonidoActivo] = useState(true);
+  const [aviso, establecerAviso] = useState<AvisoCocina | null>(null);
+  const [horaActual, establecerHoraActual] = useState<number>(0);
   // Filtro por estado
-  const [filterTab, setFilterTab] = useState<'ALL' | 'EN_PREPARACION' | 'LISTO'>('ALL');
+  const [pestanaFiltro, establecerPestanaFiltro] = useState<'ALL' | 'EN_PREPARACION' | 'LISTO'>('ALL');
 
   // Grupos colapsados (por defecto todos expandidos para ver los pedidos que llegan)
-  const [collapsedGroupIds, setCollapsedGroupIds] = useState<Set<string>>(new Set());
+  const [idsGruposPlegados, establecerGruposPlegados] = useState<Set<string>>(new Set());
 
-  const toggleGroupCollapse = (stayId: string) => {
-    setCollapsedGroupIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(stayId)) next.delete(stayId);
-      else next.add(stayId);
-      return next;
+  const alternarGrupoPlegado = (idEstadia: string) => {
+    establecerGruposPlegados((anterior) => {
+      const siguiente = new Set(anterior);
+      if (siguiente.has(idEstadia)) siguiente.delete(idEstadia);
+      else siguiente.add(idEstadia);
+      return siguiente;
     });
   };
 
-  const expandAllGroups = () => setCollapsedGroupIds(new Set());
-  const collapseAllGroups = () => {
-    const allIds = new Set(filteredOrders.map((o) => o.stayId));
-    setCollapsedGroupIds(allIds);
+  const expandirGrupos = () => establecerGruposPlegados(new Set());
+  const plegarGrupos = () => {
+    const idsVisibles = new Set(comandasFiltradas.map((o) => o.stayId));
+    establecerGruposPlegados(idsVisibles);
   };
 
   const pedidosAnteriores = useRef<Set<string>>(new Set());
 
   // Temporizador en vivo (cada segundo)
   useEffect(() => {
-    const t = setInterval(() => setCurrentTime(Date.now()), 1000);
+    const t = setInterval(() => establecerHoraActual(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
 
+  // Solo la consulta más reciente puede actualizar las comandas del tablero.
   const ultimaCarga = useRef(0);
-  const loadOrders = useCallback(async (silent = false) => {
+  const cargarComandas = useCallback(async (enSegundoPlano = false) => {
     const carga = ultimaCarga.current + 1;
     ultimaCarga.current = carga;
     try {
-      if (!silent) setIsRefreshing(true);
-      const data = await apiFetch<ComandaCocina[]>('/orders/kitchen');
+      if (!enSegundoPlano) establecerActualizando(true);
+      const datos = await consultarApi<ComandaCocina[]>('/orders/kitchen');
       // Defensa adicional de interfaz: Cocina solo puede mostrar pedidos que
       // tengan una fecha real de envío, aunque una respuesta vieja llegue aquí.
       if (carga !== ultimaCarga.current) return;
-      const sentOrders = data.filter((order) => Boolean(order.sentAt));
-      setOrders(sentOrders);
+      const comandasEnviadas = datos.filter((pedidoLocal) => Boolean(pedidoLocal.sentAt));
+      establecerComandas(comandasEnviadas);
 
       // Notificación de sonido si llegaron nuevos pedidos
-      if (silent && soundEnabled && sentOrders.some(order => !pedidosAnteriores.current.has(order.id))) {
+      if (enSegundoPlano && sonidoActivo && comandasEnviadas.some(pedidoLocal => !pedidosAnteriores.current.has(pedidoLocal.id))) {
         try {
           const audio = new Audio('/sounds/aviso-cocina.wav');
           audio.volume = 0.6;
           audio.play().catch(() => { });
         } catch { }
       }
-      pedidosAnteriores.current = new Set(sentOrders.map(order => order.id));
-    } catch (err) {
-      if (!silent && carga === ultimaCarga.current) setFeedback({ type: 'error', message: getErrorMessage(err, 'Error al cargar pedidos') });
+      pedidosAnteriores.current = new Set(comandasEnviadas.map(pedidoLocal => pedidoLocal.id));
+    } catch (errorCapturado) {
+      if (!enSegundoPlano && carga === ultimaCarga.current) establecerAviso({ tipo: 'error', mensaje: obtenerMensajeError(errorCapturado, 'Error al cargar pedidos') });
     } finally {
       if (carga === ultimaCarga.current) {
-        setIsLoading(false);
-        setIsRefreshing(false);
+        establecerCargando(false);
+        establecerActualizando(false);
       }
     }
-  }, [soundEnabled]);
+  }, [sonidoActivo]);
 
   useEffect(() => {
-    void loadOrders();
-    const interval = setInterval(() => void loadOrders(true), 10000);
+    void cargarComandas();
+    const intervalo = setInterval(() => void cargarComandas(true), 10000);
     return () => {
-      clearInterval(interval);
+      clearInterval(intervalo);
       ultimaCarga.current++;
     };
-  }, [loadOrders]);
+  }, [cargarComandas]);
 
-  // Limpiar feedback
+  // Retirar el aviso de confirmación o error cuando vence su temporizador.
   useEffect(() => {
-    if (feedback) {
-      const t = setTimeout(() => setFeedback(null), 3500);
+    if (aviso) {
+      const t = setTimeout(() => establecerAviso(null), 3500);
       return () => clearTimeout(t);
     }
-  }, [feedback]);
+  }, [aviso]);
 
   function aplicarProducto(comanda: ComandaCocina, id: string) {
     ultimaCarga.current++;
-    const confirmado = comanda.items.find(item => item.id === id);
+    const confirmado = comanda.items.find(elemento => elemento.id === id);
     if (!confirmado) return;
-    setOrders(prev => prev.map(pedido => pedido.id === comanda.id ? {
+    establecerComandas(anterior => anterior.map(pedido => pedido.id === comanda.id ? {
       ...pedido, status: comanda.status,
-      items: pedido.items.map(item => item.id === id ? confirmado : item),
+      items: pedido.items.map(elemento => elemento.id === id ? confirmado : elemento),
     } : pedido));
   }
 
-  const preparacion = usePreparacion(aplicarProducto, () => loadOrders(true), setFeedback);
+  const preparacion = usePreparacion(aplicarProducto, () => cargarComandas(true), establecerAviso);
 
   // Al chef solo le aparecen los ítems que NO han sido entregados; los ya entregados desaparecen de su comanda
-  const activeKitchenOrders = useMemo(() => {
-    return orders
+  const comandasActivas = useMemo(() => {
+    return comandas
       .map((o) => ({
         ...o,
         items: o.items.filter((i) => i.status !== 'ENTREGADO' && i.status !== 'CANCELADO'),
       }))
       .filter((o) => o.items.length > 0);
-  }, [orders]);
+  }, [comandas]);
 
-  const filteredOrders = activeKitchenOrders.filter((o) => {
-    const hasPendingItems = o.items.some((i) => i.status === 'EN_PREPARACION' || i.status === 'PENDIENTE');
-    const isBatchReady = o.status === 'LISTO' || !hasPendingItems;
-    if (filterTab === 'EN_PREPARACION') return hasPendingItems;
-    if (filterTab === 'LISTO') return isBatchReady;
+  const comandasFiltradas = comandasActivas.filter((o) => {
+    const tieneElementosPendientes = o.items.some((i) => i.status === 'EN_PREPARACION' || i.status === 'PENDIENTE');
+    const comandaLista = o.status === 'LISTO' || !tieneElementosPendientes;
+    if (pestanaFiltro === 'EN_PREPARACION') return tieneElementosPendientes;
+    if (pestanaFiltro === 'LISTO') return comandaLista;
     return true;
   });
-  const stats = useMemo(() => {
-    const inPrep = activeKitchenOrders.filter((o) => o.items.some((i) => i.status === 'EN_PREPARACION' || i.status === 'PENDIENTE')).length;
-    const ready = activeKitchenOrders.filter((o) => o.status === 'LISTO' || !o.items.some((i) => i.status === 'EN_PREPARACION' || i.status === 'PENDIENTE')).length;
-    return { inPrep, ready, total: activeKitchenOrders.length };
-  }, [activeKitchenOrders]);
+  const resumen = useMemo(() => {
+    const enPreparacion = comandasActivas.filter((o) => o.items.some((i) => i.status === 'EN_PREPARACION' || i.status === 'PENDIENTE')).length;
+    const listo = comandasActivas.filter((o) => o.status === 'LISTO' || !o.items.some((i) => i.status === 'EN_PREPARACION' || i.status === 'PENDIENTE')).length;
+    return { inPrep: enPreparacion, ready: listo, total: comandasActivas.length };
+  }, [comandasActivas]);
 
-  const groupedByStay = filteredOrders.reduce<Record<string, ComandaCocina[]>>((grupos, pedido) => {
+  const comandasPorEstadia = comandasFiltradas.reduce<Record<string, ComandaCocina[]>>((grupos, pedido) => {
     (grupos[pedido.stayId] ??= []).push(pedido);
     return grupos;
   }, {});
 
-  return { isLoading, isRefreshing, soundEnabled, setSoundEnabled, loadOrders, feedback, currentTime,
-    filterTab, setFilterTab, stats, groupedByStay, collapsedGroupIds, toggleGroupCollapse,
-    expandAllGroups, collapseAllGroups, preparacion };
+  return { cargando, actualizando, sonidoActivo, establecerSonidoActivo, cargarComandas, aviso, horaActual,
+    pestanaFiltro, establecerPestanaFiltro, resumen, comandasPorEstadia, idsGruposPlegados, alternarGrupoPlegado,
+    expandirGrupos, plegarGrupos, preparacion };
 }
 
 export type EstadoCocina = ReturnType<typeof useCocina>;

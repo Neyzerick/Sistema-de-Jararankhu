@@ -1,4 +1,4 @@
-export interface PaymentDetailItem {
+export interface DetallePago {
   id: string;
   paymentId: string;
   type: 'ESTADIA' | 'PRODUCTO' | 'OTRO';
@@ -13,7 +13,7 @@ export interface PaymentDetailItem {
   orderItemId?: string | null;
 }
 
-export interface ShiftPaymentItem {
+export interface PagoTurno {
   id: string;
   paymentNumber?: number | null;
   amount: number;
@@ -48,5 +48,5 @@ export interface ShiftPaymentItem {
     notes?: string | null;
     requestedHours?: number | null;
   } | null;
-  details?: PaymentDetailItem[];
+  details?: DetallePago[];
 }

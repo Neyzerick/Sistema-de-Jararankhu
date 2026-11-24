@@ -1,28 +1,28 @@
-import type { ActiveGroupData, OrderItemData } from './tipos-pedido';
+import type { GrupoActivo, DatosProductoPedido } from './tipos-pedido';
 
-export function estadoYapa(group: ActiveGroupData | null, now: number) {
-  const itemsBySlot = new Map<string, { item: OrderItemData; sent: boolean }>();
-  for (const order of group?.orders ?? []) {
-    for (const item of order.items) {
-      if (item.yapaMemberId) itemsBySlot.set(`${item.yapaMemberId}:${item.yapaAfterMinutes}`, { item, sent: !!order.sentAt });
+export function estadoYapa(grupo: GrupoActivo | null, ahora: number) {
+  const elementosPorPosicion = new Map<string, { item: DatosProductoPedido; sent: boolean }>();
+  for (const pedido of grupo?.orders ?? []) {
+    for (const elemento of pedido.items) {
+      if (elemento.yapaMemberId) elementosPorPosicion.set(`${elemento.yapaMemberId}:${elemento.yapaAfterMinutes}`, { item: elemento, sent: !!pedido.sentAt });
     }
   }
 
-  let toOrder = 0;
-  let toDeliver = 0;
-  let nextAt = Infinity;
-  for (const member of group?.yapaMembers ?? []) {
-    for (const slot of member.slots) {
-      const reserved = itemsBySlot.get(`${member.id}:${slot.afterMinutes}`);
-      if (reserved) {
-        if (reserved.sent && reserved.item.status !== 'ENTREGADO' && reserved.item.status !== 'CANCELADO' &&
-          reserved.item.deliveredRegularQuantity < reserved.item.quantity) toDeliver += 1;
+  let porPedir = 0;
+  let porEntregar = 0;
+  let siguienteInstante = Infinity;
+  for (const integrante of grupo?.yapaMembers ?? []) {
+    for (const posicion of integrante.slots) {
+      const reservado = elementosPorPosicion.get(`${integrante.id}:${posicion.afterMinutes}`);
+      if (reservado) {
+        if (reservado.sent && reservado.item.status !== 'ENTREGADO' && reservado.item.status !== 'CANCELADO' &&
+          reservado.item.deliveredRegularQuantity < reservado.item.quantity) porEntregar += 1;
       } else {
-        const availableAt = Date.parse(slot.availableAt);
-        if (availableAt <= now) toOrder += 1;
-        else nextAt = Math.min(nextAt, availableAt);
+        const instanteDisponible = Date.parse(posicion.availableAt);
+        if (instanteDisponible <= ahora) porPedir += 1;
+        else siguienteInstante = Math.min(siguienteInstante, instanteDisponible);
       }
     }
   }
-  return { toOrder, toDeliver, nextAt };
+  return { porPedir, porEntregar, siguienteInstante };
 }

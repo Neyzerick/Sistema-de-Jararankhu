@@ -1,108 +1,110 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiFetch } from '@/lib/api';
-import { getErrorMessage } from '@/lib/errors';
+import { consultarApi } from '@/lib/cliente-api';
+import { obtenerMensajeError } from '@/lib/errores';
 import type { AltaUsuario, DialogoUsuario, Usuario } from './tipos-usuario';
 
 export function useUsuarios() {
-  const [users, setUsers] = useState<Usuario[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [dialogo, setDialogo] = useState<DialogoUsuario | null>(null);
-  const [errorDialogo, setErrorDialogo] = useState<string | null>(null);
-  const [guardando, setGuardando] = useState(false);
+  const [usuarios, establecerUsuarios] = useState<Usuario[]>([]);
+  const [cargando, establecerCargando] = useState(true);
+  const [error, establecerError] = useState<string | null>(null);
+  const [mensajeExito, establecerMensajeExito] = useState<string | null>(null);
+  const [dialogo, establecerDialogo] = useState<DialogoUsuario | null>(null);
+  const [errorDialogo, establecerErrorDialogo] = useState<string | null>(null);
+  const [guardando, establecerGuardando] = useState(false);
   const ocupado = useRef(false);
   const ultimaCarga = useRef(0);
 
-  const fetchUsers = useCallback(async () => {
+  const consultarUsuarios = useCallback(async () => {
     const carga = ultimaCarga.current + 1;
     ultimaCarga.current = carga;
-    setIsLoading(true);
-    setError(null);
+    establecerCargando(true);
+    establecerError(null);
     try {
-      const lista = await apiFetch<Usuario[]>('/users');
-      if (carga === ultimaCarga.current) setUsers(lista);
-    } catch (err) {
-      if (carga === ultimaCarga.current) setError(getErrorMessage(err, 'Error al cargar usuarios'));
+      const lista = await consultarApi<Usuario[]>('/users');
+      if (carga === ultimaCarga.current) establecerUsuarios(lista);
+    } catch (errorCapturado) {
+      if (carga === ultimaCarga.current) establecerError(obtenerMensajeError(errorCapturado, 'Error al cargar usuarios'));
     } finally {
-      if (carga === ultimaCarga.current) setIsLoading(false);
+      if (carga === ultimaCarga.current) establecerCargando(false);
     }
   }, []);
 
   useEffect(() => {
-    void fetchUsers();
+    void consultarUsuarios();
     return () => { ultimaCarga.current += 1; };
-  }, [fetchUsers]);
+  }, [consultarUsuarios]);
 
   useEffect(() => {
-    if (!successMessage) return;
-    const timer = setTimeout(() => setSuccessMessage(null), 4500);
-    return () => clearTimeout(timer);
-  }, [successMessage]);
+    if (!mensajeExito) return;
+    const temporizador = setTimeout(() => establecerMensajeExito(null), 4500);
+    return () => clearTimeout(temporizador);
+  }, [mensajeExito]);
 
   function abrirDialogo(siguiente: DialogoUsuario | null) {
     if (ocupado.current) return;
-    setErrorDialogo(null);
-    setDialogo(siguiente);
+    establecerErrorDialogo(null);
+    establecerDialogo(siguiente);
   }
 
+  // Una sola acción administrativa puede quedar en curso. Al completarla, se vuelve a consultar el directorio.
   async function guardar(accion: () => Promise<void>, mensajeError: string) {
     if (ocupado.current) return;
     ocupado.current = true;
-    setGuardando(true);
-    setErrorDialogo(null);
-    setError(null);
+    establecerGuardando(true);
+    establecerErrorDialogo(null);
+    establecerError(null);
     try {
       await accion();
-      void fetchUsers();
-    } catch (err) {
-      const mensaje = getErrorMessage(err, mensajeError);
-      if (dialogo) setErrorDialogo(mensaje);
-      else setError(mensaje);
+      void consultarUsuarios();
+    } catch (errorCapturado) {
+      const mensaje = obtenerMensajeError(errorCapturado, mensajeError);
+      if (dialogo) establecerErrorDialogo(mensaje);
+      else establecerError(mensaje);
     } finally {
       ocupado.current = false;
-      setGuardando(false);
+      establecerGuardando(false);
     }
   }
 
   const crear = (datos: AltaUsuario) => guardar(async () => {
-    const cuenta = await apiFetch<Usuario & { temporaryPassword: string }>('/users', {
+    const cuenta = await consultarApi<Usuario & { temporaryPassword: string }>('/users', {
       method: 'POST', body: JSON.stringify(datos),
     });
-    setDialogo({ tipo: 'credencial', datos: {
-      title: '¡Usuario creado exitosamente!',
-      description: `El usuario @${cuenta.username} fue registrado con contraseña temporal. El empleado deberá cambiarla obligatoriamente en su primer inicio de sesión.`,
-      fullName: `${cuenta.firstName} ${cuenta.lastName}`.trim(), username: cuenta.username, tempPassword: cuenta.temporaryPassword,
+    establecerDialogo({ tipo: 'credencial', datos: {
+      titulo: '¡Usuario creado exitosamente!',
+      descripcion: `El usuario @${cuenta.username} fue registrado con contraseña temporal. El empleado deberá cambiarla obligatoriamente en su primer inicio de sesión.`,
+      nombreCompleto: `${cuenta.firstName} ${cuenta.lastName}`.trim(), nombreUsuario: cuenta.username, claveTemporal: cuenta.temporaryPassword,
     } });
   }, 'Error al crear usuario');
 
   const asignarRoles = (usuario: Usuario, roles: string[]) => guardar(async () => {
-    await apiFetch(`/users/${usuario.id}/roles`, { method: 'PATCH', body: JSON.stringify({ roles }) });
-    setDialogo(null);
-    setSuccessMessage('Roles actualizados exitosamente.');
+    await consultarApi(`/users/${usuario.id}/roles`, { method: 'PATCH', body: JSON.stringify({ roles }) });
+    establecerDialogo(null);
+    establecerMensajeExito('Roles actualizados exitosamente.');
   }, 'Error al actualizar roles');
 
+  // El servidor emite una clave temporal que el administrador entrega al empleado.
   const restablecer = (usuario: Usuario) => guardar(async () => {
-    const respuesta = await apiFetch<{ temporaryPassword: string }>(`/users/${usuario.id}/reset-password`, { method: 'POST' });
-    setDialogo({ tipo: 'credencial', datos: {
-      title: '¡Contraseña temporal generada con éxito!',
-      description: `Se restableció el acceso para @${usuario.username}. Entrega esta contraseña temporal al empleado. Deberá cambiarla obligatoriamente en su próximo inicio de sesión.`,
-      fullName: `${usuario.firstName || ''} ${usuario.lastName || ''}`.trim() || usuario.username,
-      username: usuario.username, tempPassword: respuesta.temporaryPassword,
+    const respuesta = await consultarApi<{ temporaryPassword: string }>(`/users/${usuario.id}/reset-password`, { method: 'POST' });
+    establecerDialogo({ tipo: 'credencial', datos: {
+      titulo: '¡Contraseña temporal generada con éxito!',
+      descripcion: `Se restableció el acceso para @${usuario.username}. Entrega esta contraseña temporal al empleado. Deberá cambiarla obligatoriamente en su próximo inicio de sesión.`,
+      nombreCompleto: `${usuario.firstName || ''} ${usuario.lastName || ''}`.trim() || usuario.username,
+      nombreUsuario: usuario.username, claveTemporal: respuesta.temporaryPassword,
     } });
   }, 'Error al restablecer contraseña');
 
   const cambiarAcceso = (usuario: Usuario) => guardar(async () => {
-    await apiFetch(`/users/${usuario.id}/toggle-active`, { method: 'PATCH' });
-    setSuccessMessage(`Usuario @${usuario.username} ${usuario.accessStatus === 'ACTIVE' ? 'desactivado' : 'activado'} correctamente.`);
+    await consultarApi(`/users/${usuario.id}/toggle-active`, { method: 'PATCH' });
+    establecerMensajeExito(`Usuario @${usuario.username} ${usuario.accessStatus === 'ACTIVE' ? 'desactivado' : 'activado'} correctamente.`);
   }, 'Error al cambiar estado de acceso');
 
   const eliminar = (usuario: Usuario) => guardar(async () => {
-    const respuesta = await apiFetch<{ message: string }>(`/users/${usuario.id}`, { method: 'DELETE' });
-    setDialogo(null);
-    setSuccessMessage(respuesta.message || 'Usuario eliminado exitosamente.');
+    const respuesta = await consultarApi<{ message: string }>(`/users/${usuario.id}`, { method: 'DELETE' });
+    establecerDialogo(null);
+    establecerMensajeExito(respuesta.message || 'Usuario eliminado exitosamente.');
   }, 'Error al eliminar usuario');
 
-  return { users, isLoading, error, setError, successMessage, setSuccessMessage, fetchUsers, dialogo,
+  return { usuarios, cargando, error, establecerError, mensajeExito, establecerMensajeExito, consultarUsuarios, dialogo,
     abrirDialogo, errorDialogo, guardando, crear, asignarRoles, restablecer, cambiarAcceso, eliminar };
 }

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:3001';
+const URL_SERVIDOR = process.env.BACKEND_URL || 'http://127.0.0.1:3001';
 
 /**
  * En la LAN el navegador llega por HTTP, por lo que una cookie `Secure` no se
@@ -8,59 +8,59 @@ const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:3001';
  * original mediante `x-forwarded-proto`. La decisión se toma por solicitud,
  * así ambos accesos pueden coexistir en el mismo servidor.
  */
-function isSecureRequest(request: NextRequest): boolean {
-  if (request.nextUrl.protocol === 'https:') return true;
+function esSolicitudSegura(solicitud: NextRequest): boolean {
+  if (solicitud.nextUrl.protocol === 'https:') return true;
 
-  return request.headers.get('x-forwarded-proto')?.toLowerCase() === 'https';
+  return solicitud.headers.get('x-forwarded-proto')?.toLowerCase() === 'https';
 }
 
 /**
  * La cookie no define su propio reloj: toma la duración directamente del `exp`
  * firmado por el backend. Así no puede quedar desalineada del JWT.
  */
-function getTokenMaxAge(accessToken: string): number | null {
+function obtenerVigenciaToken(tokenAcceso: string): number | null {
   try {
-    const payload = accessToken.split('.')[1];
-    if (!payload) return null;
+    const cuerpoSolicitud = tokenAcceso.split('.')[1];
+    if (!cuerpoSolicitud) return null;
 
     const { exp } = JSON.parse(
-      Buffer.from(payload, 'base64url').toString('utf8'),
+      Buffer.from(cuerpoSolicitud, 'base64url').toString('utf8'),
     ) as { exp?: unknown };
 
     if (typeof exp !== 'number') return null;
-    const remainingSeconds = Math.floor(exp - Date.now() / 1000);
-    return remainingSeconds > 0 ? remainingSeconds : null;
+    const segundosRestantes = Math.floor(exp - Date.now() / 1000);
+    return segundosRestantes > 0 ? segundosRestantes : null;
   } catch {
     return null;
   }
 }
 
-function setSessionCookie(
-  response: NextResponse,
-  accessToken: string,
-  secure: boolean,
+function guardarCookieSesion(
+  respuesta: NextResponse,
+  tokenAcceso: string,
+  segura: boolean,
 ) {
-  const maxAge = getTokenMaxAge(accessToken);
-  if (!maxAge) {
+  const vigenciaMaxima = obtenerVigenciaToken(tokenAcceso);
+  if (!vigenciaMaxima) {
     throw new Error('El backend devolvió un token de sesión sin vencimiento válido');
   }
 
-  response.cookies.set('session_token', accessToken, {
+  respuesta.cookies.set('session_token', tokenAcceso, {
     httpOnly: true,
     sameSite: 'lax',
     path: '/',
-    maxAge,
-    secure,
+    maxAge: vigenciaMaxima,
+    secure: segura,
   });
 }
 
-function clearSessionCookie(response: NextResponse, secure: boolean) {
-  response.cookies.set('session_token', '', {
+function borrarCookieSesion(respuesta: NextResponse, segura: boolean) {
+  respuesta.cookies.set('session_token', '', {
     httpOnly: true,
     sameSite: 'lax',
     path: '/',
     maxAge: 0,
-    secure,
+    secure: segura,
   });
 }
 
@@ -69,29 +69,29 @@ function clearSessionCookie(response: NextResponse, secure: boolean) {
  * lee la cookie HttpOnly `session_token` y reenvía al backend NestJS
  * con Authorization: Bearer. El token JWT nunca llega al JavaScript del navegador.
  */
-async function proxyRequest(request: NextRequest, params: { path: string[] }) {
-  const pathSegments = params.path;
-  const pathString = pathSegments.join('/');
-  const backendPath = `/api/${pathString}`;
-  const search = request.nextUrl.search || '';
-  const backendUrl = `${BACKEND_URL}${backendPath}${search}`;
-  const secureCookie = isSecureRequest(request);
+async function reenviarSolicitud(solicitud: NextRequest, parametros: { path: string[] }) {
+  const segmentosRuta = parametros.path;
+  const rutaTexto = segmentosRuta.join('/');
+  const rutaServidor = `/api/${rutaTexto}`;
+  const busqueda = solicitud.nextUrl.search || '';
+  const urlServidor = `${URL_SERVIDOR}${rutaServidor}${busqueda}`;
+  const cookieSegura = esSolicitudSegura(solicitud);
 
   // Este endpoint solo es de uso interno del BFF. Exponer su respuesta al
   // navegador entregaría el JWT a JavaScript y anularía el uso de HttpOnly.
-  if (pathString === 'auth/refresh') {
+  if (rutaTexto === 'auth/refresh') {
     return NextResponse.json({ message: 'No encontrado' }, { status: 404 });
   }
 
   // Leer token desde cookie HttpOnly
-  const sessionToken = request.cookies.get('session_token')?.value;
-  const uploadType = request.headers.get('content-type') ?? '';
-  const isCatalogUpload = uploadType.startsWith('multipart/form-data;') && (
-    (pathString === 'settings/catalog' && request.method === 'POST') ||
-    (/^settings\/catalog\/\d+$/.test(pathString) && request.method === 'PATCH')
+  const tokenSesion = solicitud.cookies.get('session_token')?.value;
+  const tipoCarga = solicitud.headers.get('content-type') ?? '';
+  const esCargaDeCatalogo = tipoCarga.startsWith('multipart/form-data;') && (
+    (rutaTexto === 'settings/catalog' && solicitud.method === 'POST') ||
+    (/^settings\/catalog\/\d+$/.test(rutaTexto) && solicitud.method === 'PATCH')
   );
 
-  if (isCatalogUpload && !sessionToken) {
+  if (esCargaDeCatalogo && !tokenSesion) {
     return NextResponse.json({ message: 'No autenticado' }, { status: 401 });
   }
 
@@ -99,28 +99,28 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
   // (clic, teclado, toque o desplazamiento). No se reenvía el JWT al navegador.
   // Así, los sondeos automáticos de pantallas operativas no alargan una sesión
   // abandonada.
-  if (pathString === 'auth/session-activity' && request.method === 'POST') {
-    if (!sessionToken) {
+  if (rutaTexto === 'auth/session-activity' && solicitud.method === 'POST') {
+    if (!tokenSesion) {
       return NextResponse.json({ message: 'No autenticado' }, { status: 401 });
     }
 
     try {
-      const refreshResponse = await fetch(`${BACKEND_URL}/api/auth/refresh`, {
+      const respuestaRenovacion = await fetch(`${URL_SERVIDOR}/api/auth/refresh`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${sessionToken}`,
+          Authorization: `Bearer ${tokenSesion}`,
         },
       });
-      const refreshData = await refreshResponse.json().catch(() => null);
+      const datosRenovacion = await respuestaRenovacion.json().catch(() => null);
 
-      if (!refreshResponse.ok || !refreshData?.access_token) {
-        return NextResponse.json(refreshData, { status: refreshResponse.status });
+      if (!respuestaRenovacion.ok || !datosRenovacion?.access_token) {
+        return NextResponse.json(datosRenovacion, { status: respuestaRenovacion.status });
       }
 
-      const response = NextResponse.json({ message: 'Sesión renovada' });
-      setSessionCookie(response, refreshData.access_token, secureCookie);
-      return response;
+      const respuesta = NextResponse.json({ message: 'Sesión renovada' });
+      guardarCookieSesion(respuesta, datosRenovacion.access_token, cookieSegura);
+      return respuesta;
     } catch {
       return NextResponse.json(
         { message: 'No se pudo renovar la sesión' },
@@ -131,7 +131,7 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
 
   // Optimización: Si se solicita el perfil sin cookie de sesión, sabemos que no hay usuario activo.
   // Retornamos 401 directo para evitar peticiones de red innecesarias y ruidos de consola.
-  if (pathString === 'auth/profile' && !sessionToken) {
+  if (rutaTexto === 'auth/profile' && !tokenSesion) {
     return NextResponse.json(
       { message: 'No autenticado' },
       { status: 401 },
@@ -139,32 +139,32 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
   }
 
   // Preparar headers para reenviar al backend
-  const headers: Record<string, string> = {
-    'Content-Type': isCatalogUpload ? uploadType : 'application/json',
+  const cabeceras: Record<string, string> = {
+    'Content-Type': esCargaDeCatalogo ? tipoCarga : 'application/json',
   };
 
-  if (sessionToken) {
-    headers['Authorization'] = `Bearer ${sessionToken}`;
+  if (tokenSesion) {
+    cabeceras['Authorization'] = `Bearer ${tokenSesion}`;
   }
 
   // Construir opciones de fetch hacia el backend
-  const fetchOptions: RequestInit & { duplex?: 'half' } = {
-    method: request.method,
-    headers,
+  const opcionesSolicitud: RequestInit & { duplex?: 'half' } = {
+    method: solicitud.method,
+    headers: cabeceras,
     // Los estados de pedidos/cocina son operativos y no deben reutilizar una
     // respuesta anterior: un borrador nunca puede verse como enviado.
     cache: 'no-store',
   };
 
   // Incluir body para métodos que lo soportan
-  if (isCatalogUpload) {
-    fetchOptions.body = request.body;
-    fetchOptions.duplex = 'half';
-  } else if (['POST', 'PUT', 'PATCH'].includes(request.method)) {
+  if (esCargaDeCatalogo) {
+    opcionesSolicitud.body = solicitud.body;
+    opcionesSolicitud.duplex = 'half';
+  } else if (['POST', 'PUT', 'PATCH'].includes(solicitud.method)) {
     try {
-      const body = await request.text();
-      if (body) {
-        fetchOptions.body = body;
+      const cuerpo = await solicitud.text();
+      if (cuerpo) {
+        opcionesSolicitud.body = cuerpo;
       }
     } catch {
       // Sin body
@@ -172,21 +172,21 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
   }
 
   // Reenviar al backend con captura robusta de errores de red (ej. backend apagado)
-  let backendResponse: Response;
+  let respuestaServidor: Response;
   try {
-    backendResponse = await fetch(backendUrl, fetchOptions);
+    respuestaServidor = await fetch(urlServidor, opcionesSolicitud);
   } catch (error: unknown) {
-    if (pathString === 'auth/logout' && request.method === 'POST') {
-      const response = NextResponse.json({ message: 'Sesión cerrada exitosamente' });
-      clearSessionCookie(response, secureCookie);
-      return response;
+    if (rutaTexto === 'auth/logout' && solicitud.method === 'POST') {
+      const respuesta = NextResponse.json({ message: 'Sesión cerrada exitosamente' });
+      borrarCookieSesion(respuesta, cookieSegura);
+      return respuesta;
     }
-    const errorObj = error as { cause?: { code?: string }; message?: string };
-    const isConnRefused =
-      errorObj?.cause?.code === 'ECONNREFUSED' ||
-      errorObj?.message?.includes('fetch failed');
+    const detalleError = error as { cause?: { code?: string }; message?: string };
+    const esConexionRechazada =
+      detalleError?.cause?.code === 'ECONNREFUSED' ||
+      detalleError?.message?.includes('fetch failed');
 
-    if (isConnRefused) {
+    if (esConexionRechazada) {
       return NextResponse.json(
         {
           message:
@@ -197,53 +197,53 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
     }
 
     return NextResponse.json(
-      { message: errorObj?.message || 'Error de comunicación con el backend' },
+      { message: detalleError?.message || 'Error de comunicación con el backend' },
       { status: 502 },
     );
   }
 
-  const contentType = backendResponse.headers.get('content-type') || '';
-  if (pathString.startsWith('public/menu/images/') && contentType === 'image/webp') {
-    return new NextResponse(backendResponse.body, {
-      status: backendResponse.status,
+  const tipoContenido = respuestaServidor.headers.get('content-type') || '';
+  if (rutaTexto.startsWith('public/menu/images/') && tipoContenido === 'image/webp') {
+    return new NextResponse(respuestaServidor.body, {
+      status: respuestaServidor.status,
       headers: {
-        'Content-Type': contentType,
-        'Cache-Control': backendResponse.headers.get('cache-control') ?? 'no-store',
+        'Content-Type': tipoContenido,
+        'Cache-Control': respuestaServidor.headers.get('cache-control') ?? 'no-store',
         'X-Content-Type-Options': 'nosniff',
       },
     });
   }
-  const isBinary = contentType.includes('application/pdf') ||
-    contentType.includes('application/vnd.openxmlformats-officedocument');
+  const esBinario = tipoContenido.includes('application/pdf') ||
+    tipoContenido.includes('application/vnd.openxmlformats-officedocument');
 
-  if (isBinary) {
-    const response = new NextResponse(await backendResponse.arrayBuffer(), {
-      status: backendResponse.status,
+  if (esBinario) {
+    const respuesta = new NextResponse(await respuestaServidor.arrayBuffer(), {
+      status: respuestaServidor.status,
       headers: {
-        'Content-Type': contentType,
-        'Content-Disposition': backendResponse.headers.get('content-disposition') || 'attachment',
+        'Content-Type': tipoContenido,
+        'Content-Disposition': respuestaServidor.headers.get('content-disposition') || 'attachment',
       },
     });
-    return response;
+    return respuesta;
   }
 
-  const data = await backendResponse.json().catch(() => null);
+  const datos = await respuestaServidor.json().catch(() => null);
 
   // ─── Caso especial: Login exitoso ───
   if (
-    pathString === 'auth/login' &&
-    request.method === 'POST' &&
-    backendResponse.ok &&
-    data?.access_token
+    rutaTexto === 'auth/login' &&
+    solicitud.method === 'POST' &&
+    respuestaServidor.ok &&
+    datos?.access_token
   ) {
     // Extraer el token del body, NO enviarlo al navegador
-    const { access_token, ...safeData } = data;
+    const { access_token, ...datosPublicos } = datos;
 
-    const response = NextResponse.json(safeData, { status: backendResponse.status });
+    const respuesta = NextResponse.json(datosPublicos, { status: respuestaServidor.status });
 
     // Establecer cookie HttpOnly con la misma vigencia que el JWT firmado.
     try {
-      setSessionCookie(response, access_token, secureCookie);
+      guardarCookieSesion(respuesta, access_token, cookieSegura);
     } catch {
       return NextResponse.json(
         { message: 'No se pudo establecer una sesión válida' },
@@ -251,57 +251,57 @@ async function proxyRequest(request: NextRequest, params: { path: string[] }) {
       );
     }
 
-    return response;
+    return respuesta;
   }
 
   // ─── Caso especial: Logout ───
   if (
-    pathString === 'auth/logout' &&
-    request.method === 'POST'
+    rutaTexto === 'auth/logout' &&
+    solicitud.method === 'POST'
   ) {
-    const response = NextResponse.json(data ?? { message: 'Sesión cerrada exitosamente' });
-    clearSessionCookie(response, secureCookie);
-    return response;
+    const respuesta = NextResponse.json(datos ?? { message: 'Sesión cerrada exitosamente' });
+    borrarCookieSesion(respuesta, cookieSegura);
+    return respuesta;
   }
 
   // ─── Caso general: Reenviar respuesta tal cual ───
-  const response = NextResponse.json(data, { status: backendResponse.status });
+  const respuesta = NextResponse.json(datos, { status: respuestaServidor.status });
 
-  return response;
+  return respuesta;
 }
 
 
 export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ path: string[] }> },
+  solicitud: NextRequest,
+  { params: parametros }: { params: Promise<{ path: string[] }> },
 ) {
-  return proxyRequest(request, await params);
+  return reenviarSolicitud(solicitud, await parametros);
 }
 
 export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ path: string[] }> },
+  solicitud: NextRequest,
+  { params: parametros }: { params: Promise<{ path: string[] }> },
 ) {
-  return proxyRequest(request, await params);
+  return reenviarSolicitud(solicitud, await parametros);
 }
 
 export async function PUT(
-  request: NextRequest,
-  { params }: { params: Promise<{ path: string[] }> },
+  solicitud: NextRequest,
+  { params: parametros }: { params: Promise<{ path: string[] }> },
 ) {
-  return proxyRequest(request, await params);
+  return reenviarSolicitud(solicitud, await parametros);
 }
 
 export async function PATCH(
-  request: NextRequest,
-  { params }: { params: Promise<{ path: string[] }> },
+  solicitud: NextRequest,
+  { params: parametros }: { params: Promise<{ path: string[] }> },
 ) {
-  return proxyRequest(request, await params);
+  return reenviarSolicitud(solicitud, await parametros);
 }
 
 export async function DELETE(
-  request: NextRequest,
-  { params }: { params: Promise<{ path: string[] }> },
+  solicitud: NextRequest,
+  { params: parametros }: { params: Promise<{ path: string[] }> },
 ) {
-  return proxyRequest(request, await params);
+  return reenviarSolicitud(solicitud, await parametros);
 }

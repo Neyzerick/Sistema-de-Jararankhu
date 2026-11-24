@@ -1,10 +1,10 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import type { CatalogProduct } from '../components/configuracion/editor-producto';
-import type { CategoriaMenu, MenuSection } from '../lib/catalogo';
+import type { ProductoCatalogo } from '../components/configuracion/editor-producto';
+import type { CategoriaMenu, SeccionMenu } from '../lib/catalogo';
 
 test.use({ hasTouch: true });
 
-function product(id: number, name = `Producto ${id}`): CatalogProduct {
+function product(id: number, name = `Producto ${id}`): ProductoCatalogo {
   return {
     id, name, category: 'BEBIDA_FRIA', menuCategory: { name: 'Bebidas Frías' }, price: 10,
     isComplimentary: true, isAdditional: true, isYapa: false,
@@ -13,48 +13,48 @@ function product(id: number, name = `Producto ${id}`): CatalogProduct {
   };
 }
 
-async function openCatalog(page: Page, products: CatalogProduct[]) {
+async function openCatalog(page: Page, products: ProductoCatalogo[]) {
   const edits: unknown[] = [];
-  const orders: { section: MenuSection; ids: number[]; previousIds: number[] }[] = [];
-  const categories: CategoriaMenu[] = [
+  const ordenesGuardados: { section: SeccionMenu; ids: number[]; previousIds: number[] }[] = [];
+  const categorias: CategoriaMenu[] = [
     { id: 'BEBIDA_FRIA', name: 'Bebidas Frías', isArchived: false, canDelete: false },
     { id: 'BEBIDA_CALIENTE', name: 'Bebidas Calientes', isArchived: false, canDelete: false },
   ];
-  const labelProduct = (item: CatalogProduct) => ({
-    ...item, menuCategory: { name: categories.find(({ id }) => id === item.category)!.name },
+  const labelProduct = (item: ProductoCatalogo) => ({
+    ...item, menuCategory: { name: categorias.find(({ id }) => id === item.category)!.name },
   });
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     const method = route.request().method();
     if (path.startsWith('/api/settings/categories')) {
-      if (method === 'GET') return route.fulfill({ json: categories });
+      if (method === 'GET') return route.fulfill({ json: categorias });
       if (method === 'POST') {
         const { name } = route.request().postDataJSON();
-        const category = { id: 'temporada', name, isArchived: false, canDelete: true };
-        categories.push(category);
-        return route.fulfill({ status: 201, json: category });
+        const categoria = { id: 'temporada', name, isArchived: false, canDelete: true };
+        categorias.push(categoria);
+        return route.fulfill({ status: 201, json: categoria });
       }
       const [, , , , id, action] = path.split('/');
-      const category = categories.find((item) => item.id === id)!;
+      const categoria = categorias.find((item) => item.id === id)!;
       if (method === 'DELETE') {
-        categories.splice(categories.indexOf(category), 1);
+        categorias.splice(categorias.indexOf(categoria), 1);
         return route.fulfill({ json: { id } });
       }
       if (action === 'archive') {
         const { destinationId, expectedProductCount } = route.request().postDataJSON();
         const moved = products.filter((item) => item.category === id);
         expect(expectedProductCount).toBe(moved.length);
-        const destination = categories.find((item) => item.id === destinationId) ?? null;
+        const destination = categorias.find((item) => item.id === destinationId) ?? null;
         if (destination) {
           for (const item of moved) item.category = destination.id;
           destination.canDelete = false;
         }
-        category.isArchived = true;
-        return route.fulfill({ json: { category, destination, movedProductIds: moved.map((item) => item.id) } });
+        categoria.isArchived = true;
+        return route.fulfill({ json: { category: categoria, destination, movedProductIds: moved.map((item) => item.id) } });
       }
-      if (action === 'restore') category.isArchived = false;
-      else category.name = route.request().postDataJSON().name;
-      return route.fulfill({ json: category });
+      if (action === 'restore') categoria.isArchived = false;
+      else categoria.name = route.request().postDataJSON().name;
+      return route.fulfill({ json: categoria });
     }
     switch (path) {
       case '/api/auth/profile':
@@ -70,10 +70,10 @@ async function openCatalog(page: Page, products: CatalogProduct[]) {
         return route.fulfill({ json: products.filter((item) => item.isAvailable && !item.isArchived).map(labelProduct) });
       case '/api/settings/catalog/order': {
         const payload = route.request().postDataJSON();
-        orders.push(payload);
+        ordenesGuardados.push(payload);
         const field = { CORTESIA: 'complimentaryOrder', ADICIONAL: 'additionalOrder', YAPA: 'yapaOrder' } as const;
         payload.ids.forEach((id: number, index: number) => {
-          products.find((item) => item.id === id)![field[payload.section as MenuSection]] = index + 1;
+          products.find((item) => item.id === id)![field[payload.section as SeccionMenu]] = index + 1;
         });
         return route.fulfill({ json: { ids: payload.ids } });
       }
@@ -88,7 +88,7 @@ async function openCatalog(page: Page, products: CatalogProduct[]) {
     }
   });
   await page.goto('/dashboard/settings', { waitUntil: 'domcontentloaded' });
-  return { edits, orders };
+  return { edits, orders: ordenesGuardados };
 }
 
 test('gestiona categorías y combina filtros en el catálogo responsive', async ({ page }, testInfo) => {
@@ -98,16 +98,16 @@ test('gestiona categorías y combina filtros en el catálogo responsive', async 
     { ...product(2, 'Batido'), price: 15, additionalOrder: 1 },
     { ...product(3, 'Té'), category: 'BEBIDA_CALIENTE', isArchived: true, isAvailable: false },
   ]);
-  const categories = page.getByRole('button', { name: 'Categorías', exact: true });
+  const categorias = page.getByRole('button', { name: 'Categorías', exact: true });
   const products = page.getByRole('button', { name: 'Productos', exact: true });
   const name = page.getByRole('textbox', { name: 'Nombre de la categoría' });
   const save = page.getByRole('button', { name: 'Guardar', exact: true });
 
-  await categories.click();
+  await categorias.click();
   await page.getByRole('button', { name: 'Nueva categoría' }).click();
   await name.fill('Borrador');
   await products.click();
-  await categories.click();
+  await categorias.click();
   await expect(page.getByText('Borrador')).toHaveCount(0);
   await page.getByRole('button', { name: 'Nueva categoría' }).click();
   await name.fill('Temporada');
@@ -148,8 +148,8 @@ test('gestiona categorías y combina filtros en el catálogo responsive', async 
     await filterGrid.evaluate((grid) => grid.clientWidth),
   );
   for (const name of ['Filtrar por tipo', 'Filtrar por destino', 'Filtrar por estado']) {
-    const group = catalog.getByRole('group', { name });
-    const rowEndGaps = await group.evaluate((element) => {
+    const grupo = catalog.getByRole('group', { name });
+    const rowEndGaps = await grupo.evaluate((element) => {
       const style = getComputedStyle(element);
       const rightEdge = element.getBoundingClientRect().right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth);
       const rowEnds = new Map<number, number>();

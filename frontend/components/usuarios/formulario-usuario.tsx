@@ -4,52 +4,52 @@ import type { AltaUsuario } from './tipos-usuario';
 import { ModalUsuario } from './modal-usuario';
 import { SelectorRoles } from './selector-roles';
 
-interface Props {
+interface PropiedadesFormularioUsuario {
   guardando: boolean;
   error: string | null;
   cerrar: () => void;
   crear: (datos: AltaUsuario) => Promise<void>;
 }
 
-export function FormularioUsuario({ guardando, error, cerrar, crear }: Props) {
-  const [formData, setFormData] = useState<AltaUsuario>({ firstName: '', lastName: '', username: '', roles: [] });
-  const [usernameError, setUsernameError] = useState<string | null>(null);
-  const [validacion, setValidacion] = useState<string | null>(null);
-  const handleUsernameChange = (value: string) => {
-    const clean = value.replace(/\s+/g, '');
-    if (value.includes(' ')) {
-      setUsernameError('El nombre de usuario no puede contener espacios. Se han eliminado.');
-    } else if (clean && !/^[a-zA-Z0-9._-]+$/.test(clean)) {
-      setUsernameError('Solo se permiten letras, números, puntos (.), guiones (-) o guiones bajos (_).');
+export function FormularioUsuario({ guardando, error, cerrar, crear }: PropiedadesFormularioUsuario) {
+  const [datosFormulario, establecerFormularioDatos] = useState<AltaUsuario>({ firstName: '', lastName: '', username: '', roles: [] });
+  const [errorNombreUsuario, establecerErrorNombreUsuario] = useState<string | null>(null);
+  const [validacion, establecerValidacion] = useState<string | null>(null);
+  const cambiarNombreUsuario = (valor: string) => {
+    const limpio = valor.replace(/\s+/g, '');
+    if (valor.includes(' ')) {
+      establecerErrorNombreUsuario('El nombre de usuario no puede contener espacios. Se han eliminado.');
+    } else if (limpio && !/^[a-zA-Z0-9._-]+$/.test(limpio)) {
+      establecerErrorNombreUsuario('Solo se permiten letras, números, puntos (.), guiones (-) o guiones bajos (_).');
     } else {
-      setUsernameError(null);
+      establecerErrorNombreUsuario(null);
     }
-    setFormData((prev) => ({ ...prev, username: clean.toLowerCase() }));
+    establecerFormularioDatos((anterior) => ({ ...anterior, username: limpio.toLowerCase() }));
   };
 
   // Sugerir username basado en primer nombre y apellido
-  const suggestUsername = () => {
-    const f = formData.firstName.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    const l = formData.lastName.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const sugerirNombreUsuario = () => {
+    const f = datosFormulario.firstName.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const l = datosFormulario.lastName.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     if (!f && !l) return;
-    const suggested = `${f ? f.replace(/[^a-z0-9]/g, '') : ''}${l ? `.${l.replace(/[^a-z0-9]/g, '')}` : ''}`;
-    setFormData((prev) => ({ ...prev, username: suggested }));
-    setUsernameError(null);
+    const sugerido = `${f ? f.replace(/[^a-z0-9]/g, '') : ''}${l ? `.${l.replace(/[^a-z0-9]/g, '')}` : ''}`;
+    establecerFormularioDatos((anterior) => ({ ...anterior, username: sugerido }));
+    establecerErrorNombreUsuario(null);
   };
 
-  function handleCreateUser(e: FormEvent) {
+  function crearUsuario(e: FormEvent) {
     e.preventDefault();
-    const firstName = formData.firstName.trim();
-    const lastName = formData.lastName.trim();
-    if (!firstName || !lastName) return setValidacion('El nombre y apellido son obligatorios.');
-    if (!/^[a-z0-9._-]{3,30}$/.test(formData.username)) return setValidacion('Revisa el nombre de usuario.');
-    if (!formData.roles.length) return setValidacion('Debes asignar al menos un rol al usuario.');
-    setValidacion(null);
-    void crear({ ...formData, firstName, lastName });
+    const nombre = datosFormulario.firstName.trim();
+    const apellido = datosFormulario.lastName.trim();
+    if (!nombre || !apellido) return establecerValidacion('El nombre y apellido son obligatorios.');
+    if (!/^[a-z0-9._-]{3,30}$/.test(datosFormulario.username)) return establecerValidacion('Revisa el nombre de usuario.');
+    if (!datosFormulario.roles.length) return establecerValidacion('Debes asignar al menos un rol al usuario.');
+    establecerValidacion(null);
+    void crear({ ...datosFormulario, firstName: nombre, lastName: apellido });
   }
 
   return (
-    <ModalUsuario tituloId="create-user-title">
+    <ModalUsuario idTitulo="create-user-title">
       <div className="flex items-center justify-between border-b border-white/10 pb-3">
         <div>
           <h3 id="create-user-title" className="text-lg font-extrabold text-white">Registrar nuevo usuario</h3>
@@ -62,7 +62,7 @@ export function FormularioUsuario({ guardando, error, cerrar, crear }: Props) {
         </button>
       </div>
 
-      <form onSubmit={handleCreateUser} className="space-y-4">
+      <form onSubmit={crearUsuario} className="space-y-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-300">
@@ -71,8 +71,8 @@ export function FormularioUsuario({ guardando, error, cerrar, crear }: Props) {
             <input
               type="text"
               required
-              value={formData.firstName}
-              onChange={(e) => setFormData({ ...formData, firstName: e.target.value })}
+              value={datosFormulario.firstName}
+              onChange={(e) => establecerFormularioDatos({ ...datosFormulario, firstName: e.target.value })}
               placeholder="ej. Carlos"
               className="w-full rounded-xl border border-white/10 bg-[#0b1220] px-3.5 py-2.5 text-sm text-white outline-none placeholder:text-slate-500 focus:border-[#7c5cff] focus:ring-2 focus:ring-[#7c5cff]/25"
             />
@@ -84,8 +84,8 @@ export function FormularioUsuario({ guardando, error, cerrar, crear }: Props) {
             <input
               type="text"
               required
-              value={formData.lastName}
-              onChange={(e) => setFormData({ ...formData, lastName: e.target.value })}
+              value={datosFormulario.lastName}
+              onChange={(e) => establecerFormularioDatos({ ...datosFormulario, lastName: e.target.value })}
               placeholder="ej. Pérez"
               className="w-full rounded-xl border border-white/10 bg-[#0b1220] px-3.5 py-2.5 text-sm text-white outline-none placeholder:text-slate-500 focus:border-[#7c5cff] focus:ring-2 focus:ring-[#7c5cff]/25"
             />
@@ -97,10 +97,10 @@ export function FormularioUsuario({ guardando, error, cerrar, crear }: Props) {
             <label className="block text-xs font-semibold text-slate-300">
               Nombre de Usuario (Login) <span className="text-[#F86A7B]">*</span>
             </label>
-            {(formData.firstName || formData.lastName) && (
+            {(datosFormulario.firstName || datosFormulario.lastName) && (
               <button
                 type="button"
-                onClick={suggestUsername}
+                onClick={sugerirNombreUsuario}
                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#c4b5fd] hover:text-white transition"
               >
                 <Sparkles className="h-3 w-3" />
@@ -113,19 +113,19 @@ export function FormularioUsuario({ guardando, error, cerrar, crear }: Props) {
             required
             minLength={3}
             maxLength={30}
-            value={formData.username}
-            onChange={(e) => handleUsernameChange(e.target.value)}
+            value={datosFormulario.username}
+            onChange={(e) => cambiarNombreUsuario(e.target.value)}
             placeholder="ej. carlos.perez (sin espacios)"
             className={`w-full rounded-xl border bg-[#0b1220] px-3.5 py-2.5 font-mono text-sm text-white outline-none placeholder:text-slate-500 focus:ring-2 ${
-              usernameError
+              errorNombreUsuario
                 ? 'border-[#fb7185]/60 focus:border-[#fb7185] focus:ring-[#fb7185]/20'
                 : 'border-white/10 focus:border-[#7c5cff] focus:ring-[#7c5cff]/25'
             }`}
           />
-          {usernameError ? (
+          {errorNombreUsuario ? (
             <p className="mt-1 flex items-center gap-1 text-[11px] text-[#fda4af]">
               <AlertCircle className="h-3 w-3 shrink-0" />
-              {usernameError}
+              {errorNombreUsuario}
             </p>
           ) : (
             <p className="mt-1 text-[11px] text-slate-500">
@@ -138,7 +138,7 @@ export function FormularioUsuario({ guardando, error, cerrar, crear }: Props) {
           <label className="mb-2 block text-xs font-semibold text-slate-300">
             Roles asignados <span className="text-[#F86A7B]">*</span>
           </label>
-          <SelectorRoles compacto seleccion={formData.roles} onChange={roles => setFormData(prev => ({ ...prev, roles }))} />
+          <SelectorRoles compacto seleccion={datosFormulario.roles} alCambiar={roles => establecerFormularioDatos(anterior => ({ ...anterior, roles }))} />
         </div>
 
         <div className="rounded-xl border border-white/5 bg-[#0b1220]/60 p-3 text-[11px] text-slate-400">

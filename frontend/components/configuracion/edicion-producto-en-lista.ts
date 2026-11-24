@@ -1,61 +1,61 @@
 import { useId, useState } from 'react';
-import { getErrorMessage } from '@/lib/errors';
+import { obtenerMensajeError } from '@/lib/errores';
 import type { CategoriaMenu } from '@/lib/catalogo';
-import { useEditorProducto, type CatalogProduct, type GuardarProducto } from './editor-producto';
+import { useEditorProducto, type ProductoCatalogo, type GuardarProducto } from './editor-producto';
 import { accionArchivoProducto } from './presentacion-producto';
 
-export interface ProductoEnListaProps {
-  product: CatalogProduct;
-  categories: CategoriaMenu[];
-  hidden: boolean;
-  onSave: GuardarProducto;
-  onArchive: () => Promise<void>;
-  onRemove: () => Promise<void>;
+export interface PropiedadesProductoEnLista {
+  producto: ProductoCatalogo;
+  categorias: CategoriaMenu[];
+  oculto: boolean;
+  alGuardar: GuardarProducto;
+  alArchivar: () => Promise<void>;
+  alEliminar: () => Promise<void>;
 }
 
-export function useEdicionProductoEnLista({ product, onSave, onArchive, onRemove }: ProductoEnListaProps) {
-  const formId = useId();
-  const [editing, setEditing] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const editor = useEditorProducto(product, async (changes, image) => {
-    await onSave(changes, image);
-    setEditing(false);
+export function useEdicionProductoEnLista({ producto, alGuardar, alArchivar, alEliminar }: PropiedadesProductoEnLista) {
+  const idFormulario = useId();
+  const [editando, establecerEditando] = useState(false);
+  const [ocupado, establecerOcupado] = useState(false);
+  const [error, establecerError] = useState('');
+  const editor = useEditorProducto(producto, async (cambios, imagen) => {
+    await alGuardar(cambios, imagen);
+    establecerEditando(false);
   });
-  const action = accionArchivoProducto(product, onArchive, onRemove);
+  const accion = accionArchivoProducto(producto, alArchivar, alEliminar);
 
-  function openEditor() {
-    setError('');
-    setEditing(true);
+  function abrirEditor() {
+    establecerError('');
+    establecerEditando(true);
   }
 
-  function closeEditor() {
-    editor.reset();
-    setEditing(false);
+  function cerrarEditor() {
+    editor.restablecer();
+    establecerEditando(false);
   }
 
-  async function runAction(run: () => Promise<void>, fallback: string) {
-    setError('');
-    setBusy(true);
+  async function ejecutarAccion(ejecutar: () => Promise<void>, valorAlternativo: string) {
+    establecerError('');
+    establecerOcupado(true);
     try {
-      await run();
+      await ejecutar();
     } catch (error) {
-      setError(getErrorMessage(error, fallback));
+      establecerError(obtenerMensajeError(error, valorAlternativo));
     } finally {
-      setBusy(false);
+      establecerOcupado(false);
     }
   }
 
   return {
-    editor, editing, error, formId, closeEditor,
-    actions: {
-      product, editing, formId, busy, action,
-      onEdit: openEditor,
-      onToggle: () => void runAction(
-        () => onSave({ isAvailable: !product.isAvailable }),
+    editor, editando, error, idFormulario, cerrarEditor,
+    acciones: {
+      producto, editando, idFormulario, ocupado, accion,
+      alEditar: abrirEditor,
+      alAlternar: () => void ejecutarAccion(
+        () => alGuardar({ isAvailable: !producto.isAvailable }),
         'No se pudo cambiar la disponibilidad del producto',
       ),
-      onAction: () => void runAction(action.run, 'No se pudo actualizar el producto'),
+      alEjecutar: () => void ejecutarAccion(accion.run, 'No se pudo actualizar el producto'),
     },
   };
 }

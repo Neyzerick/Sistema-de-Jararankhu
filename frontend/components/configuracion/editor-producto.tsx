@@ -1,20 +1,20 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
-  MENU_SECTIONS, menuSections,
-  type CategoriaMenu, type Destination, type MenuProduct,
+  SECCIONES_MENU, seccionesMenu,
+  type CategoriaMenu, type Destino, type ProductoMenu,
 } from '@/lib/catalogo';
-import { getErrorMessage } from '@/lib/errors';
+import { obtenerMensajeError } from '@/lib/errores';
 import { DestinoProducto, TiposProducto } from './opciones-producto';
 import { ImagenProducto } from './imagen-producto';
 
-export interface CatalogProduct extends MenuProduct {
+export interface ProductoCatalogo extends ProductoMenu {
   price: number | null;
   isArchived: boolean;
   canDelete: boolean;
   usedCount: number;
 }
 
-const emptyProduct = {
+const productoVacio = {
   name: '',
   description: '',
   imageUrl: '',
@@ -24,202 +24,202 @@ const emptyProduct = {
   isAdditional: false,
   isYapa: false,
   isAvailable: true,
-  destination: 'COCINA' as Destination,
+  destination: 'COCINA' as Destino,
 };
 
-function draftFor(product?: CatalogProduct) {
-  return product ? {
-    name: product.name,
-    description: product.description ?? '',
-    imageUrl: product.imageUrl ?? '',
-    category: product.category,
-    price: product.price?.toString() ?? '',
-    isComplimentary: product.isComplimentary,
-    isAdditional: product.isAdditional,
-    isYapa: product.isYapa,
-    isAvailable: product.isAvailable,
-    destination: product.destination,
-  } : emptyProduct;
+function crearBorrador(producto?: ProductoCatalogo) {
+  return producto ? {
+    name: producto.name,
+    description: producto.description ?? '',
+    imageUrl: producto.imageUrl ?? '',
+    category: producto.category,
+    price: producto.price?.toString() ?? '',
+    isComplimentary: producto.isComplimentary,
+    isAdditional: producto.isAdditional,
+    isYapa: producto.isYapa,
+    isAvailable: producto.isAvailable,
+    destination: producto.destination,
+  } : productoVacio;
 }
 
-type Draft = ReturnType<typeof draftFor>;
-type ProductChange = Partial<Omit<Draft, 'price'> & { price: number | null }>;
+type Borrador = ReturnType<typeof crearBorrador>;
+type CambioProducto = Partial<Omit<Borrador, 'price'> & { price: number | null }>;
 
-const inputClass = 'w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white';
+const estiloCampo = 'w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white';
 
-export type GuardarProducto = (changes: ProductChange, image?: File) => Promise<void>;
+export type GuardarProducto = (cambios: CambioProducto, imagen?: File) => Promise<void>;
 
-export function useEditorProducto(product: CatalogProduct | undefined, onSave: GuardarProducto) {
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [photo, setPhoto] = useState<{ file: File; preview: string } | null>(null);
-  const base = draftFor(product);
-  const fields = draft ?? base;
-  const keys = Object.keys(base) as (keyof Draft)[];
-  const changed = keys.filter((key) => !product || fields[key] !== base[key]);
+export function useEditorProducto(producto: ProductoCatalogo | undefined, alGuardar: GuardarProducto) {
+  const [borrador, establecerBorrador] = useState<Borrador | null>(null);
+  const [ocupado, establecerOcupado] = useState(false);
+  const [error, establecerError] = useState('');
+  const [foto, establecerFoto] = useState<{ file: File; preview: string } | null>(null);
+  const base = crearBorrador(producto);
+  const campos = borrador ?? base;
+  const claves = Object.keys(base) as (keyof Borrador)[];
+  const modificado = claves.filter((clave) => !producto || campos[clave] !== base[clave]);
 
   useEffect(() => {
-    if (photo) return () => URL.revokeObjectURL(photo.preview);
-  }, [photo]);
+    if (foto) return () => URL.revokeObjectURL(foto.preview);
+  }, [foto]);
 
-  function selectImage(file: File) {
-    setPhoto({ file, preview: URL.createObjectURL(file) });
-    setError('');
+  function seleccionarImagen(archivo: File) {
+    establecerFoto({ file: archivo, preview: URL.createObjectURL(archivo) });
+    establecerError('');
   }
 
-  function removeImage() {
-    setPhoto(null);
-    update('imageUrl', '');
+  function eliminarImagen() {
+    establecerFoto(null);
+    actualizar('imageUrl', '');
   }
 
-  function update<Key extends keyof Draft>(key: Key, value: Draft[Key]) {
-    setDraft((previous) => ({ ...previous ?? base, [key]: value }));
-    setError('');
+  function actualizar<Key extends keyof Borrador>(clave: Key, valor: Borrador[Key]) {
+    establecerBorrador((anterior) => ({ ...anterior ?? base, [clave]: valor }));
+    establecerError('');
   }
 
-  function reset() {
-    setDraft(null);
-    setPhoto(null);
-    setError('');
+  function restablecer() {
+    establecerBorrador(null);
+    establecerFoto(null);
+    establecerError('');
   }
 
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    if (busy || (!changed.length && !photo)) return;
-    if (!fields.category) {
-      setError('Selecciona una categoría.');
+  async function guardar(evento: FormEvent) {
+    evento.preventDefault();
+    if (ocupado || (!modificado.length && !foto)) return;
+    if (!campos.category) {
+      establecerError('Selecciona una categoría.');
       return;
     }
-    if (!menuSections.some((section) => fields[MENU_SECTIONS[section].flag])) {
-      setError('Selecciona al menos una sección del menú.');
+    if (!seccionesMenu.some((seccion) => campos[SECCIONES_MENU[seccion].indicador])) {
+      establecerError('Selecciona al menos una sección del menú.');
       return;
     }
-    if (fields.isAdditional && !fields.price.trim()) {
-      setError('Ingresa el precio del adicional.');
+    if (campos.isAdditional && !campos.price.trim()) {
+      establecerError('Ingresa el precio del adicional.');
       return;
     }
-    const payload = {
-      ...fields,
-      price: fields.price.trim() ? Number(fields.price) : null,
+    const cuerpoSolicitud = {
+      ...campos,
+      price: campos.price.trim() ? Number(campos.price) : null,
     };
-    setBusy(true);
-    setError('');
+    establecerOcupado(true);
+    establecerError('');
     try {
-      await onSave(Object.fromEntries(changed.map((key) => [key, payload[key]])), photo?.file);
-      setDraft(null);
-      setPhoto(null);
+      await alGuardar(Object.fromEntries(modificado.map((clave) => [clave, cuerpoSolicitud[clave]])), foto?.file);
+      establecerBorrador(null);
+      establecerFoto(null);
     } catch (error) {
-      setError(getErrorMessage(error, 'No se pudo guardar el producto'));
+      establecerError(obtenerMensajeError(error, 'No se pudo guardar el producto'));
     } finally {
-      setBusy(false);
+      establecerOcupado(false);
     }
   }
 
-  return { fields, busy, changed: changed.length > 0 || !!photo, error, update, reset, save, photo, selectImage, removeImage };
+  return { campos, ocupado, modificado: modificado.length > 0 || !!foto, error, actualizar, restablecer, guardar, foto, seleccionarImagen, eliminarImagen };
 }
 
-export function NuevoProducto({ categories, onSave, onClose }: {
-  categories: CategoriaMenu[];
-  onSave: GuardarProducto;
-  onClose: () => void;
+export function NuevoProducto({ categorias, alGuardar, alCerrar }: {
+  categorias: CategoriaMenu[];
+  alGuardar: GuardarProducto;
+  alCerrar: () => void;
 }) {
-  const editor = useEditorProducto(undefined, onSave);
+  const editor = useEditorProducto(undefined, alGuardar);
   return (
     <div className="rounded-2xl border border-white/10 bg-[#111a2e] p-4">
-      <EditorProducto categories={categories} editor={editor} onClose={onClose} />
+      <EditorProducto categorias={categorias} editor={editor} alCerrar={alCerrar} />
     </div>
   );
 }
 
-export function CampoPrecioProducto({ editor, formId }: {
+export function CampoPrecioProducto({ editor, idFormulario }: {
   editor: ReturnType<typeof useEditorProducto>;
-  formId?: string;
+  idFormulario?: string;
 }) {
   return (
-    <input aria-label="Precio adicional (Bs)" form={formId} type="number" min="0" max="99999999.99" step="0.01"
-      className={formId ? 'h-8 w-20 max-w-full rounded-lg border border-violet-400/45 bg-[#09101c] px-1.5 text-center text-[11px] tabular-nums text-white focus-visible:outline-violet-300' : inputClass}
-      disabled={editor.busy} value={editor.fields.price} onChange={(event) => editor.update('price', event.target.value)} />
+    <input aria-label="Precio adicional (Bs)" form={idFormulario} type="number" min="0" max="99999999.99" step="0.01"
+      className={idFormulario ? 'h-8 w-20 max-w-full rounded-lg border border-violet-400/45 bg-[#09101c] px-1.5 text-center text-[11px] tabular-nums text-white focus-visible:outline-violet-300' : estiloCampo}
+      disabled={editor.ocupado} value={editor.campos.price} onChange={(evento) => editor.actualizar('price', evento.target.value)} />
   );
 }
 
-export function EditorProducto({ product, categories, editor, onClose, id, showUsage }: {
-  product?: CatalogProduct;
-  categories: CategoriaMenu[];
+export function EditorProducto({ producto, categorias, editor, alCerrar, id, mostrarUso }: {
+  producto?: ProductoCatalogo;
+  categorias: CategoriaMenu[];
   editor: ReturnType<typeof useEditorProducto>;
-  onClose: () => void;
+  alCerrar: () => void;
   id?: string;
-  showUsage?: boolean;
+  mostrarUso?: boolean;
 }) {
-  const { fields, update, save, busy, changed, error, photo, selectImage, removeImage } = editor;
-  const priceAndAvailability = (
-    <fieldset disabled={busy} className="flex min-w-0 flex-wrap items-end gap-x-4 gap-y-2">
+  const { campos, actualizar, guardar, ocupado, modificado, error, foto, seleccionarImagen, eliminarImagen } = editor;
+  const precioYDisponibilidad = (
+    <fieldset disabled={ocupado} className="flex min-w-0 flex-wrap items-end gap-x-4 gap-y-2">
       <label className="min-w-0 space-y-1 text-xs font-semibold text-slate-400">
         <span>Precio adicional (Bs)</span>
         <CampoPrecioProducto editor={editor} />
       </label>
       <label className="flex min-h-9 items-center gap-2">
         <input type="checkbox" role="switch" className="accent-violet-500"
-          checked={fields.isAvailable} onChange={(event) => update('isAvailable', event.target.checked)} />
+          checked={campos.isAvailable} onChange={(evento) => actualizar('isAvailable', evento.target.checked)} />
         Activo
       </label>
     </fieldset>
   );
   return (
-    <form id={id} aria-label={product ? `Editar ${product.name}` : 'Nuevo producto'} onSubmit={save} className="text-sm text-slate-200">
+    <form id={id} aria-label={producto ? `Editar ${producto.name}` : 'Nuevo producto'} onSubmit={guardar} className="text-sm text-slate-200">
       <div>
-        {!product && <h3 className="mb-3 font-bold text-white">Nuevo producto</h3>}
-        {!product && (
+        {!producto && <h3 className="mb-3 font-bold text-white">Nuevo producto</h3>}
+        {!producto && (
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
               <div>
                 <p className="mb-1 text-xs font-semibold text-slate-400">Tipo</p>
-                <TiposProducto sections={fields} onToggle={update} disabled={busy} />
+                <TiposProducto secciones={campos} alAlternar={actualizar} deshabilitado={ocupado} />
               </div>
               <div>
                 <p className="mb-1 text-xs font-semibold text-slate-400">Destino</p>
-                <DestinoProducto destination={fields.destination} disabled={busy}
-                  onChange={(value) => update('destination', value)} />
+                <DestinoProducto destino={campos.destination} deshabilitado={ocupado}
+                  alCambiar={(valor) => actualizar('destination', valor)} />
               </div>
             </div>
-            {priceAndAvailability}
+            {precioYDisponibilidad}
           </div>
         )}
-        <details open={product ? undefined : true} className="mt-3">
+        <details open={producto ? undefined : true} className="mt-3">
           <summary className="cursor-pointer text-xs font-semibold text-violet-200">Detalles del producto</summary>
-          {showUsage && product && (
+          {mostrarUso && producto && (
             <p className="mt-2 text-xs text-slate-400">
-              {product.usedCount === 1 ? '1 pedido histórico' : `${product.usedCount} pedidos históricos`}
+              {producto.usedCount === 1 ? '1 pedido histórico' : `${producto.usedCount} pedidos históricos`}
             </p>
           )}
-          <fieldset disabled={busy} className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2">
+          <fieldset disabled={ocupado} className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2">
             <label>Nombre
-              <input className={inputClass} value={fields.name} onChange={(event) => update('name', event.target.value)} />
+              <input className={estiloCampo} value={campos.name} onChange={(evento) => actualizar('name', evento.target.value)} />
             </label>
             <label>Categoría
-              <select required className={inputClass} value={fields.category} onChange={(event) => update('category', event.target.value)}>
+              <select required className={estiloCampo} value={campos.category} onChange={(evento) => actualizar('category', evento.target.value)}>
                 <option value="" disabled>Selecciona una categoría</option>
-                {categories.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                {categorias.map(({ id, name: nombre }) => <option key={id} value={id}>{nombre}</option>)}
               </select>
             </label>
             <label className="sm:col-span-2">Descripción
-              <textarea className={inputClass} rows={2} value={fields.description}
-                onChange={(event) => update('description', event.target.value)} />
+              <textarea className={estiloCampo} rows={2} value={campos.description}
+                onChange={(evento) => actualizar('description', evento.target.value)} />
             </label>
-            <ImagenProducto image={photo?.preview ?? fields.imageUrl} pendingFile={photo?.file.name}
-              disabled={busy} onSelect={selectImage} onRemove={removeImage} />
+            <ImagenProducto imagen={foto?.preview ?? campos.imageUrl} archivoPendiente={foto?.file.name}
+              deshabilitado={ocupado} alSeleccionar={seleccionarImagen} alEliminar={eliminarImagen} />
           </fieldset>
         </details>
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
         {error && <p role="alert" className="mr-auto text-xs text-rose-300">{error}</p>}
-        <button type="button" disabled={busy}
-          onClick={onClose} className="rounded-lg px-3 py-2 text-xs text-slate-300 hover:bg-white/10 disabled:opacity-40">
-          {changed ? 'Cancelar' : 'Cerrar'}
+        <button type="button" disabled={ocupado}
+          onClick={alCerrar} className="rounded-lg px-3 py-2 text-xs text-slate-300 hover:bg-white/10 disabled:opacity-40">
+          {modificado ? 'Cancelar' : 'Cerrar'}
         </button>
-        <button type="submit" disabled={busy || !changed}
+        <button type="submit" disabled={ocupado || !modificado}
           className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-bold text-white hover:bg-violet-500 disabled:opacity-40">
-          {busy ? 'Guardando…' : 'Guardar'}
+          {ocupado ? 'Guardando…' : 'Guardar'}
         </button>
       </div>
     </form>

@@ -2,91 +2,91 @@
 
 import React, { useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, X } from 'lucide-react';
-import { getErrorMessage } from '@/lib/errors';
-import { ImportesPorMedio, getBalanceError, getCashDistribution, getDistributionError, useCashDistribution } from './importes-por-medio';
-import type { CashMethod } from './importes-por-medio';
+import { obtenerMensajeError } from '@/lib/errores';
+import { ImportesPorMedio, obtenerErrorSaldo, obtenerDistribucionImportes, validarDistribucionImportes, useDistribucionImportes } from './importes-por-medio';
+import type { MedioPago } from './importes-por-medio';
 
-export interface EditableCashMovement {
+export interface MovimientoEditable {
   id: string;
   type: 'INGRESO' | 'EGRESO';
-  method?: CashMethod;
+  method?: MedioPago;
   amountCash?: number | null;
   amountQr?: number | null;
   amount: number;
   reason: string;
 }
 
-interface MovementModalProps {
-  shiftId: string;
-  availableCash: number;
-  availableQr: number;
-  onClose: () => void;
-  onSuccess: () => void;
-  apiFetch: <T = unknown>(endpoint: string, options?: RequestInit) => Promise<T>;
-  movementToEdit?: EditableCashMovement | null;
+interface PropiedadesModalMovimiento {
+  idTurno: string;
+  efectivoDisponible: number;
+  qrDisponible: number;
+  alCerrar: () => void;
+  alCompletar: () => void;
+  consultarApi: <T = unknown>(rutaApi: string, opciones?: RequestInit) => Promise<T>;
+  movimientoParaEditar?: MovimientoEditable | null;
 }
 
-export function MovementModal({
-  shiftId,
-  availableCash,
-  availableQr,
-  onClose,
-  onSuccess,
-  apiFetch,
-  movementToEdit = null,
-}: MovementModalProps) {
-  const original = getCashDistribution(movementToEdit ?? { amount: 0 });
-  const [type, setType] = useState<'EGRESO' | 'INGRESO'>(movementToEdit?.type ?? 'EGRESO');
-  const { method, cash, qr, distribution, changeMethod, changeAmount } =
-    useCashDistribution(movementToEdit ? original : undefined);
-  const [reason, setReason] = useState(movementToEdit?.reason ?? '');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+export function ModalMovimiento({
+  idTurno,
+  efectivoDisponible,
+  qrDisponible,
+  alCerrar,
+  alCompletar,
+  consultarApi,
+  movimientoParaEditar = null,
+}: PropiedadesModalMovimiento) {
+  const original = obtenerDistribucionImportes(movimientoParaEditar ?? { amount: 0 });
+  const [tipo, establecerTipo] = useState<'EGRESO' | 'INGRESO'>(movimientoParaEditar?.type ?? 'EGRESO');
+  const { metodo, efectivo, qr, distribucion, cambiarMetodo, cambiarImporte } =
+    useDistribucionImportes(movimientoParaEditar ? original : undefined);
+  const [motivo, establecerMotivo] = useState(movimientoParaEditar?.reason ?? '');
+  const [enviandoFormulario, establecerEnviandoFormulario] = useState(false);
+  const [error, establecerError] = useState<string | null>(null);
 
-  const isEditing = Boolean(movementToEdit);
-  const direction = type === 'EGRESO' ? -1 : 1;
+  const enEdicion = Boolean(movimientoParaEditar);
+  const direccion = tipo === 'EGRESO' ? -1 : 1;
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const confirmarFormulario = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
+    establecerError(null);
 
-    if (!Number.isFinite(distribution.amount) || distribution.amount <= 0) {
-      setError('Por favor ingresa un monto válido mayor a 0');
+    if (!Number.isFinite(distribucion.amount) || distribucion.amount <= 0) {
+      establecerError('Por favor ingresa un monto válido mayor a 0');
       return;
     }
 
-    if (!isEditing && !reason.trim()) {
-      setError('El concepto o motivo del movimiento es obligatorio');
+    if (!enEdicion && !motivo.trim()) {
+      establecerError('El concepto o motivo del movimiento es obligatorio');
       return;
     }
 
-    const validationError = getDistributionError(distribution, isEditing ? original.amount : undefined) || getBalanceError(availableCash, availableQr,
-      direction * (distribution.amountCash - original.amountCash), direction * (distribution.amountQr - original.amountQr));
-    if (validationError) {
-      setError(validationError);
+    const errorValidacion = validarDistribucionImportes(distribucion, enEdicion ? original.amount : undefined) || obtenerErrorSaldo(efectivoDisponible, qrDisponible,
+      direccion * (distribucion.amountCash - original.amountCash), direccion * (distribucion.amountQr - original.amountQr));
+    if (errorValidacion) {
+      establecerError(errorValidacion);
       return;
     }
 
     try {
-      setIsSubmitting(true);
-      await apiFetch(
-        isEditing
-          ? `/cash/${shiftId}/movements/${movementToEdit!.id}`
-          : `/cash/${shiftId}/movements`,
+      establecerEnviandoFormulario(true);
+      await consultarApi(
+        enEdicion
+          ? `/cash/${idTurno}/movements/${movimientoParaEditar!.id}`
+          : `/cash/${idTurno}/movements`,
         {
-          method: isEditing ? 'PATCH' : 'POST',
+          method: enEdicion ? 'PATCH' : 'POST',
           body: JSON.stringify({
-            ...distribution,
-            ...(!isEditing ? { type, reason: reason.trim() } : {}),
+            ...distribucion,
+            ...(!enEdicion ? { type: tipo, reason: motivo.trim() } : {}),
           }),
         },
       );
-      onSuccess();
-      onClose();
-    } catch (err) {
-      setError(getErrorMessage(err, isEditing ? 'Error al corregir el movimiento' : 'Error al registrar el movimiento'));
+      alCompletar();
+      alCerrar();
+    } catch (errorCapturado) {
+      establecerError(obtenerMensajeError(errorCapturado, enEdicion ? 'Error al corregir el movimiento' : 'Error al registrar el movimiento'));
     } finally {
-      setIsSubmitting(false);
+      establecerEnviandoFormulario(false);
     }
   };
 
@@ -96,26 +96,26 @@ export function MovementModal({
         <div className="flex items-center justify-between border-b border-white/10 pb-4">
           <div>
             <h3 className="flex items-center gap-2 text-lg font-black text-white">
-              {type === 'EGRESO' ? (
+              {tipo === 'EGRESO' ? (
                 <>
                   <ArrowUpRight className="h-5 w-5 text-[#fda4af]" />
-                  {isEditing ? 'Corregir Gasto / Egreso' : 'Registrar Gasto / Egreso'}
+                  {enEdicion ? 'Corregir Gasto / Egreso' : 'Registrar Gasto / Egreso'}
                 </>
               ) : (
                 <>
                   <ArrowDownRight className="h-5 w-5 text-[#6ee7b7]" />
-                  {isEditing ? 'Corregir Ingreso Extra' : 'Registrar Ingreso Extra'}
+                  {enEdicion ? 'Corregir Ingreso Extra' : 'Registrar Ingreso Extra'}
                 </>
               )}
             </h3>
             <p className="text-xs text-slate-400">
-              {isEditing
+              {enEdicion
                 ? 'Corrige monto o medio mientras el turno siga abierto.'
                 : 'Registro de ingresos y egresos durante el turno'}
             </p>
           </div>
           <button
-            onClick={onClose}
+            onClick={alCerrar}
             className="rounded-lg p-1 text-lg text-slate-400 transition hover:bg-white/8 hover:text-white"
             aria-label="Cerrar"
           >
@@ -129,18 +129,18 @@ export function MovementModal({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+        <form onSubmit={confirmarFormulario} className="mt-4 space-y-4">
           {/* Selector de Tipo */}
-          {!isEditing ? <div>
+          {!enEdicion ? <div>
             <label className="mb-1.5 block text-xs font-bold text-slate-300">
               Tipo de Movimiento
             </label>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setType('EGRESO')}
+                onClick={() => establecerTipo('EGRESO')}
                 className={`py-2 text-xs font-black rounded-xl border transition ${
-                  type === 'EGRESO'
+                  tipo === 'EGRESO'
                     ? 'bg-[#F86A7B]/15 border-[#fb7185]/50 text-[#fda4af] shadow-sm'
                     : 'bg-[#0b1220] border-white/10 text-slate-400 hover:bg-white/5'
                 }`}
@@ -149,9 +149,9 @@ export function MovementModal({
               </button>
               <button
                 type="button"
-                onClick={() => setType('INGRESO')}
+                onClick={() => establecerTipo('INGRESO')}
                 className={`py-2 text-xs font-black rounded-xl border transition ${
-                  type === 'INGRESO'
+                  tipo === 'INGRESO'
                     ? 'bg-[#058148]/20 border-[#34d399]/50 text-[#6ee7b7] shadow-sm'
                     : 'bg-[#0b1220] border-white/10 text-slate-400 hover:bg-white/5'
                 }`}
@@ -161,53 +161,53 @@ export function MovementModal({
             </div>
           </div> : (
             <div className="rounded-xl border border-white/10 bg-[#0b1220] px-3 py-2.5 text-xs text-slate-300">
-              Tipo: <strong className={type === 'EGRESO' ? 'text-[#fda4af]' : 'text-[#6ee7b7]'}>{type}</strong>
+              Tipo: <strong className={tipo === 'EGRESO' ? 'text-[#fda4af]' : 'text-[#6ee7b7]'}>{tipo}</strong>
               <span className="ml-2 text-slate-500">El tipo no se modifica en una corrección.</span>
             </div>
           )}
 
           <ImportesPorMedio
-            method={method} cash={cash} qr={qr} availableCash={availableCash} availableQr={availableQr} minimum={0.01}
-            total={distribution.amount} expectedTotal={isEditing ? original.amount : undefined}
-            onMethodChange={(value) => { setError(null); changeMethod(value); }}
-            onAmountChange={(medium, value) => { setError(null); changeAmount(medium, value); }}
+            metodo={metodo} efectivo={efectivo} qr={qr} efectivoDisponible={efectivoDisponible} qrDisponible={qrDisponible} minimo={0.01}
+            total={distribucion.amount} totalEsperado={enEdicion ? original.amount : undefined}
+            alCambiarMedio={(valor) => { establecerError(null); cambiarMetodo(valor); }}
+            alCambiarImporte={(medio, valor) => { establecerError(null); cambiarImporte(medio, valor); }}
           />
-          {isEditing && <p className="text-[11px] text-slate-400">La validación de saldo toma en cuenta el movimiento original.</p>}
+          {enEdicion && <p className="text-[11px] text-slate-400">La validación de saldo toma en cuenta el movimiento original.</p>}
 
           {/* Motivo / Concepto */}
-          {!isEditing ? <div>
+          {!enEdicion ? <div>
             <label className="mb-1 block text-xs font-bold text-slate-300">
               Concepto / Motivo *
             </label>
             <input
               type="text"
               required
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
+              value={motivo}
+              onChange={(e) => establecerMotivo(e.target.value)}
               placeholder="Ej. Compra de azúcar, insumos de limpieza, cambio..."
               className="w-full rounded-xl border border-white/10 bg-[#0b1220] px-3 py-2 text-xs text-white outline-none placeholder:text-slate-500 focus:border-[#7c5cff] focus:ring-2 focus:ring-[#7c5cff]/25"
             />
           </div> : (
             <div className="rounded-xl border border-white/10 bg-[#0b1220] px-3 py-2.5 text-xs text-slate-300">
               <span className="block text-[10px] font-black uppercase tracking-wider text-slate-500">Concepto sin modificar</span>
-              <span className="mt-1 block font-bold text-white">{reason}</span>
+              <span className="mt-1 block font-bold text-white">{motivo}</span>
             </div>
           )}
 
           <div className="flex gap-2 pt-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={alCerrar}
               className="w-1/2 rounded-xl border border-white/10 py-2.5 text-xs font-bold text-slate-300 transition hover:bg-white/5"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={enviandoFormulario}
               className="w-1/2 rounded-xl bg-gradient-to-r from-[#C659A2] to-[#7c5cff] py-2.5 text-xs font-black text-white transition hover:brightness-110 disabled:opacity-50"
             >
-              {isSubmitting ? 'Guardando...' : isEditing ? 'Guardar corrección' : 'Registrar'}
+              {enviandoFormulario ? 'Guardando...' : enEdicion ? 'Guardar corrección' : 'Registrar'}
             </button>
           </div>
         </form>

@@ -2,7 +2,7 @@ import { Trash2 } from 'lucide-react';
 import type { Usuario } from './tipos-usuario';
 import { ModalUsuario } from './modal-usuario';
 
-interface Props {
+interface PropiedadesModalEliminarUsuario {
   guardando: boolean;
   error: string | null;
   cerrar: () => void;
@@ -10,9 +10,9 @@ interface Props {
   eliminar: (usuario: Usuario) => Promise<void>;
 }
 
-export function ModalEliminarUsuario({ usuario, guardando, error, cerrar, eliminar }: Props) {
+export function ModalEliminarUsuario({ usuario, guardando, error, cerrar, eliminar }: PropiedadesModalEliminarUsuario) {
   return (
-    <ModalUsuario tituloId="delete-user-title">
+    <ModalUsuario idTitulo="delete-user-title">
       <div className="flex items-center gap-3">
         <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#F86A7B]/20 text-[#fda4af]">
           <Trash2 className="h-5 w-5" />

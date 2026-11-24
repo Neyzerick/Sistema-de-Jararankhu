@@ -1,18 +1,18 @@
 import { History, X } from 'lucide-react';
-import { formatStrict24h } from './formato-hora';
-import type { ShiftHistoryItem } from './tipos-turno';
+import { formatearHora24h } from './formato-hora';
+import type { TurnoHistorico } from './tipos-turno';
 
-interface Props {
-  shiftHistory: ShiftHistoryItem[];
-  isLoadingHistory: boolean;
-  onClose: () => void;
+interface PropiedadesModalHistorialCierres {
+  historialTurnos: TurnoHistorico[];
+  cargandoHistorial: boolean;
+  alCerrar: () => void;
 }
 
 export function ModalHistorialCierres({
-  shiftHistory,
-  isLoadingHistory,
-  onClose,
-}: Props) {
+  historialTurnos,
+  cargandoHistorial,
+  alCerrar,
+}: PropiedadesModalHistorialCierres) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b1220]/80 p-4 backdrop-blur-sm">
       <div className="flex max-h-[85vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#121a2e] shadow-2xl">
@@ -23,15 +23,15 @@ export function ModalHistorialCierres({
             </h2>
             <p className="mt-0.5 text-[11px] text-slate-400">Solo visible para Administración.</p>
           </div>
-          <button type="button" onClick={onClose} className="rounded-lg p-2 text-slate-400 transition hover:bg-white/10 hover:text-white" aria-label="Cerrar histórico">
+          <button type="button" onClick={alCerrar} className="rounded-lg p-2 text-slate-400 transition hover:bg-white/10 hover:text-white" aria-label="Cerrar histórico">
             <X className="h-5 w-5" />
           </button>
         </div>
 
         <div className="overflow-auto">
-          {isLoadingHistory ? (
+          {cargandoHistorial ? (
             <p className="p-10 text-center text-sm text-slate-400">Cargando cierres…</p>
-          ) : shiftHistory.length === 0 ? (
+          ) : historialTurnos.length === 0 ? (
             <p className="p-10 text-center text-sm text-slate-400">Aún no hay turnos cerrados registrados.</p>
           ) : (
             <table className="min-w-[1040px] w-full text-left text-xs">
@@ -49,26 +49,26 @@ export function ModalHistorialCierres({
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/6">
-                {shiftHistory.filter((item) => item.status === 'CERRADO').map((item) => {
-                  const physicalClosing = item.actualCash ?? 0;
-                  const qrClosing = item.totalQr ?? 0;
-                  const totalClosing = physicalClosing + qrClosing;
+                {historialTurnos.filter((elemento) => elemento.status === 'CERRADO').map((elemento) => {
+                  const cierreFisico = elemento.actualCash ?? 0;
+                  const cierreQr = elemento.totalQr ?? 0;
+                  const totalCierre = cierreFisico + cierreQr;
 
                   return (
-                    <tr key={item.id} className="hover:bg-white/4">
+                    <tr key={elemento.id} className="hover:bg-white/4">
                       <td className="px-4 py-3 font-bold text-white">
-                        {new Date(item.openedAt).toLocaleDateString('es-BO')} · {item.shiftType === 'MANANA' ? 'Mañana' : 'Tarde'}
+                        {new Date(elemento.openedAt).toLocaleDateString('es-BO')} · {elemento.shiftType === 'MANANA' ? 'Mañana' : 'Tarde'}
                       </td>
                       <td className="px-4 py-3 text-slate-400">
-                        {formatStrict24h(item.openedAt)} — {item.closedAt ? formatStrict24h(item.closedAt) : '—'}
+                        {formatearHora24h(elemento.openedAt)} — {elemento.closedAt ? formatearHora24h(elemento.closedAt) : '—'}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono font-bold text-violet-200">{item.attendedPeople}</td>
-                      <td className="px-4 py-3 text-right font-mono text-slate-200">Bs {item.initialCash.toFixed(2)}</td>
-                      <td className="px-4 py-3 text-right font-mono font-bold text-white">Bs {physicalClosing.toFixed(2)}</td>
-                      <td className="px-4 py-3 text-right font-mono text-[#67e8f9]">Bs {qrClosing.toFixed(2)}</td>
-                      <td className="px-4 py-3 text-right font-mono font-black text-emerald-300">Bs {totalClosing.toFixed(2)}</td>
-                      <td className="px-4 py-3 text-right font-mono text-[#fcd34d]">Bs {item.cashCarryover.toFixed(2)}</td>
-                      <td className="px-4 py-3 text-slate-400">@{item.openedBy?.username || '—'} → @{item.closedBy?.username || '—'}</td>
+                      <td className="px-4 py-3 text-right font-mono font-bold text-violet-200">{elemento.attendedPeople}</td>
+                      <td className="px-4 py-3 text-right font-mono text-slate-200">Bs {elemento.initialCash.toFixed(2)}</td>
+                      <td className="px-4 py-3 text-right font-mono font-bold text-white">Bs {cierreFisico.toFixed(2)}</td>
+                      <td className="px-4 py-3 text-right font-mono text-[#67e8f9]">Bs {cierreQr.toFixed(2)}</td>
+                      <td className="px-4 py-3 text-right font-mono font-black text-emerald-300">Bs {totalCierre.toFixed(2)}</td>
+                      <td className="px-4 py-3 text-right font-mono text-[#fcd34d]">Bs {elemento.cashCarryover.toFixed(2)}</td>
+                      <td className="px-4 py-3 text-slate-400">@{elemento.openedBy?.username || '—'} → @{elemento.closedBy?.username || '—'}</td>
                     </tr>
                   );
                 })}

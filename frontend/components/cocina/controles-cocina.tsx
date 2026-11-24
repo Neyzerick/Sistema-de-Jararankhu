@@ -2,8 +2,8 @@ import { CheckCircle2, ChefHat, ChevronDown, ChevronUp, RefreshCw, Volume2, Volu
 import type { EstadoCocina } from './use-cocina';
 
 export function ControlesCocina({ cocina }: { cocina: EstadoCocina }) {
-  const { stats, soundEnabled, setSoundEnabled, loadOrders, isRefreshing, filterTab,
-    setFilterTab, groupedByStay, expandAllGroups, collapseAllGroups } = cocina;
+  const { resumen, sonidoActivo: sonidoHabilitado, establecerSonidoActivo: establecerSonidoHabilitado, cargarComandas, actualizando, pestanaFiltro: filtroPestana,
+    establecerPestanaFiltro: establecerFiltroPestana, comandasPorEstadia, expandirGrupos: expandirTodosLosGrupos, plegarGrupos: plegarTodosLosGrupos } = cocina;
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -14,9 +14,9 @@ export function ControlesCocina({ cocina }: { cocina: EstadoCocina }) {
           <div>
             <h1 className="text-lg font-black text-white">Cocina</h1>
             <p className="text-xs text-slate-400">
-              {stats.total === 0
+              {resumen.total === 0
                 ? 'Sin pedidos pendientes'
-                : `${stats.total} pedido(s) activo(s)`}
+                : `${resumen.total} pedido(s) activo(s)`}
             </p>
           </div>
         </div>
@@ -25,21 +25,21 @@ export function ControlesCocina({ cocina }: { cocina: EstadoCocina }) {
           {/* Toggle sonido */}
           <button
             type="button"
-            onClick={() => setSoundEnabled((v) => !v)}
+            onClick={() => establecerSonidoHabilitado((v) => !v)}
             className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-400 transition hover:bg-white/10 hover:text-white"
-            title={soundEnabled ? 'Silenciar notificaciones' : 'Activar notificaciones'}
+            title={sonidoHabilitado ? 'Silenciar notificaciones' : 'Activar notificaciones'}
           >
-            {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+            {sonidoHabilitado ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
           </button>
 
           {/* Refrescar */}
           <button
             type="button"
-            onClick={() => loadOrders(false)}
-            disabled={isRefreshing}
+            onClick={() => cargarComandas(false)}
+            disabled={actualizando}
             className="flex h-9 items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 text-xs font-semibold text-slate-300 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${actualizando ? 'animate-spin' : ''}`} />
             Actualizar
           </button>
         </div>
@@ -49,22 +49,22 @@ export function ControlesCocina({ cocina }: { cocina: EstadoCocina }) {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setFilterTab('ALL')}
-            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${filterTab === 'ALL'
+            onClick={() => establecerFiltroPestana('ALL')}
+            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${filtroPestana === 'ALL'
               ? 'bg-gradient-to-r from-[#C659A2] to-[#7c5cff] text-white shadow'
               : 'bg-white/5 text-slate-400 hover:bg-white/10 hover:text-slate-200'
               }`}
           >
             <span>Todos en Cocina</span>
             <span className="rounded-full bg-black/25 px-1.5 py-0.2 text-[10px] font-black">
-              {stats.total}
+              {resumen.total}
             </span>
           </button>
 
           <button
             type="button"
-            onClick={() => setFilterTab('EN_PREPARACION')}
-            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${filterTab === 'EN_PREPARACION'
+            onClick={() => establecerFiltroPestana('EN_PREPARACION')}
+            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${filtroPestana === 'EN_PREPARACION'
               ? 'bg-sky-600 text-white shadow'
               : 'bg-white/5 text-slate-400 hover:bg-white/10 hover:text-slate-200'
               }`}
@@ -72,14 +72,14 @@ export function ControlesCocina({ cocina }: { cocina: EstadoCocina }) {
             <Utensils className="h-3 w-3" />
             <span>Por Preparar</span>
             <span className="rounded-full bg-black/25 px-1.5 py-0.2 text-[10px] font-black">
-              {stats.inPrep}
+              {resumen.inPrep}
             </span>
           </button>
 
           <button
             type="button"
-            onClick={() => setFilterTab('LISTO')}
-            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${filterTab === 'LISTO'
+            onClick={() => establecerFiltroPestana('LISTO')}
+            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${filtroPestana === 'LISTO'
               ? 'bg-emerald-600 text-white shadow'
               : 'bg-white/5 text-slate-400 hover:bg-white/10 hover:text-slate-200'
               }`}
@@ -87,17 +87,17 @@ export function ControlesCocina({ cocina }: { cocina: EstadoCocina }) {
             <CheckCircle2 className="h-3 w-3" />
             <span>Listos / Por Recoger</span>
             <span className="rounded-full bg-black/25 px-1.5 py-0.2 text-[10px] font-black">
-              {stats.ready}
+              {resumen.ready}
             </span>
           </button>
         </div>
 
         {/* Controles de expansión de grupos */}
-        {Object.keys(groupedByStay).length > 0 && (
+        {Object.keys(comandasPorEstadia).length > 0 && (
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={expandAllGroups}
+              onClick={expandirTodosLosGrupos}
               className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-slate-400 hover:bg-white/8 hover:text-white transition"
             >
               <ChevronDown className="h-3.5 w-3.5" />
@@ -106,7 +106,7 @@ export function ControlesCocina({ cocina }: { cocina: EstadoCocina }) {
             <span className="text-slate-700">|</span>
             <button
               type="button"
-              onClick={collapseAllGroups}
+              onClick={plegarTodosLosGrupos}
               className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-slate-400 hover:bg-white/8 hover:text-white transition"
             >
               <ChevronUp className="h-3.5 w-3.5" />

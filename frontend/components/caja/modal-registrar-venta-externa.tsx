@@ -10,29 +10,29 @@ import {
   X,
 } from 'lucide-react';
 
-export type ExternalSaleForm = {
-  clientName?: string;
-  notes: string;
+export type FormularioVentaExterna = {
+  nombreCliente?: string;
+  notas: string;
 };
 
-export function RegisterExternalSaleModal({
-  open,
-  form,
-  username,
-  submitting,
-  onChange,
-  onClose,
-  onSubmit,
+export function ModalRegistrarVentaExterna({
+  abierto,
+  formulario,
+  nombreUsuario,
+  enviando,
+  alCambiar,
+  alCerrar,
+  alConfirmar,
 }: {
-  open: boolean;
-  form: ExternalSaleForm;
-  username?: string;
-  submitting?: boolean;
-  onChange: (next: ExternalSaleForm) => void;
-  onClose: () => void;
-  onSubmit: (e: React.FormEvent) => void;
+  abierto: boolean;
+  formulario: FormularioVentaExterna;
+  nombreUsuario?: string;
+  enviando?: boolean;
+  alCambiar: (siguiente: FormularioVentaExterna) => void;
+  alCerrar: () => void;
+  alConfirmar: (e: React.FormEvent) => void;
 }) {
-  if (!open) return null;
+  if (!abierto) return null;
 
   return (
     <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-[#0b1220]/75 p-4 pt-10 pb-10 backdrop-blur-md sm:p-6 sm:pt-10 sm:pb-10">
@@ -61,7 +61,7 @@ export function RegisterExternalSaleModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={alCerrar}
             className="rounded-xl p-2 text-slate-400 transition hover:bg-white/8 hover:text-white cursor-pointer"
             aria-label="Cerrar"
           >
@@ -69,7 +69,7 @@ export function RegisterExternalSaleModal({
           </button>
         </div>
 
-        <form onSubmit={onSubmit} className="relative space-y-5">
+        <form onSubmit={alConfirmar} className="relative space-y-5">
           <div>
               <label htmlFor="external-sale-reference" className="mb-2 flex items-center gap-1.5 text-xs font-bold text-slate-300">
                 <User className="h-3.5 w-3.5 text-slate-400" />
@@ -79,8 +79,8 @@ export function RegisterExternalSaleModal({
                 id="external-sale-reference"
                 type="text"
                 placeholder="Ej. Mostrador, Para llevar, Juan..."
-                value={form.clientName || ''}
-                onChange={(e) => onChange({ ...form, clientName: e.target.value })}
+                value={formulario.nombreCliente || ''}
+                onChange={(e) => alCambiar({ ...formulario, nombreCliente: e.target.value })}
                 className="w-full rounded-2xl border border-white/10 bg-[#0b1220] px-4 py-3 text-sm text-slate-200 outline-none placeholder:text-slate-500 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/25"
               />
           </div>
@@ -94,8 +94,8 @@ export function RegisterExternalSaleModal({
             <textarea
               rows={2}
               placeholder="Ej: Con poco hielo, sin azúcar, empaque para llevar..."
-              value={form.notes}
-              onChange={(e) => onChange({ ...form, notes: e.target.value })}
+              value={formulario.notas}
+              onChange={(e) => alCambiar({ ...formulario, notas: e.target.value })}
               className="w-full resize-y rounded-2xl border border-white/10 bg-[#0b1220] px-4 py-3 text-sm text-slate-200 outline-none placeholder:text-slate-500 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/25"
             />
           </div>
@@ -110,13 +110,13 @@ export function RegisterExternalSaleModal({
 
           <p className="flex items-center gap-2 text-xs text-slate-500">
             <UserRound className="h-3.5 w-3.5" />
-            Atendido por: <span className="font-bold text-slate-200">@{username}</span>
+            Atendido por: <span className="font-bold text-slate-200">@{nombreUsuario}</span>
           </p>
 
           <div className="flex flex-col gap-3 pt-1 sm:flex-row">
             <button
               type="button"
-              onClick={onClose}
+              onClick={alCerrar}
               className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl border border-white/12 bg-transparent py-3 text-sm font-bold text-slate-300 transition hover:bg-white/5 cursor-pointer"
             >
               <X className="h-4 w-4" />
@@ -124,10 +124,10 @@ export function RegisterExternalSaleModal({
             </button>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={enviando}
               className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#10b981] via-[#059669] to-[#047857] py-3 text-sm font-extrabold text-white shadow-[0_10px_24px_rgba(16,185,129,.35)] transition hover:brightness-110 active:scale-[0.98] disabled:opacity-40 cursor-pointer"
             >
-              {submitting ? (
+              {enviando ? (
                 <>
                   <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
                   <span>Creando pedido...</span>

@@ -3,86 +3,87 @@
 import Image from 'next/image';
 import { RefreshCw, UtensilsCrossed } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { apiFetch } from '@/lib/api';
+import { consultarApi } from '@/lib/cliente-api';
 import logo from '@/public/img/logo-jararankhu-transparente.png';
 
-type PublicProduct = {
+type ProductoPublico = {
   name: string;
   description: string | null;
   imageUrl: string | null;
   price: number | null;
 };
 
-type PublicMenu = {
-  categories: { name: string; products: PublicProduct[] }[];
+type DatosMenuPublico = {
+  categories: { name: string; products: ProductoPublico[] }[];
 };
 
-function formatPrice(price: number | null) {
-  if (price === null) return 'Incluido con tu estadía';
+function formatearPrecio(precio: number | null) {
+  if (precio === null) return 'Incluido con tu estadía';
   return new Intl.NumberFormat('es-BO', {
     style: 'currency',
     currency: 'BOB',
-    minimumFractionDigits: price % 1 === 0 ? 0 : 2,
+    minimumFractionDigits: precio % 1 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
-  }).format(price);
+  }).format(precio);
 }
 
-function ProductImage({ product }: { product: PublicProduct }) {
-  const [failed, setFailed] = useState(false);
+function ImagenProductoPublico({ producto: productoLocal }: { producto: ProductoPublico }) {
+  const [fallo, establecerFallo] = useState(false);
 
   return (
-    <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-800/60" aria-hidden={!product.imageUrl}>
-      {product.imageUrl && !failed && (
+    <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-800/60" aria-hidden={!productoLocal.imageUrl}>
+      {productoLocal.imageUrl && !fallo && (
         // Las imágenes se administran desde el catálogo y pueden tener una URL externa.
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={product.imageUrl}
-          alt={product.name}
+          src={productoLocal.imageUrl}
+          alt={productoLocal.name}
           className="h-full w-full object-cover"
           loading="lazy"
-          onError={() => setFailed(true)}
+          onError={() => establecerFallo(true)}
         />
       )}
     </div>
   );
 }
 
-function ProductCard({ product }: { product: PublicProduct }) {
+function TarjetaProductoPublico({ producto: productoLocal }: { producto: ProductoPublico }) {
   return (
     <article className="overflow-hidden rounded-2xl border border-white/10 bg-slate-950/55 shadow-lg shadow-slate-950/20 transition duration-200 sm:hover:-translate-y-1 sm:hover:border-amber-300/35 sm:hover:shadow-xl sm:hover:shadow-slate-950/35">
-      <ProductImage product={product} />
+      <ImagenProductoPublico producto={productoLocal} />
       <div className="flex min-h-30 flex-col gap-2 p-3 sm:min-h-32 sm:p-4">
-        <h3 className="text-sm font-extrabold leading-snug text-white sm:text-base">{product.name}</h3>
-        {product.description && (
-          <p className="text-xs leading-relaxed text-slate-300 sm:text-sm">{product.description}</p>
+        <h3 className="text-sm font-extrabold leading-snug text-white sm:text-base">{productoLocal.name}</h3>
+        {productoLocal.description && (
+          <p className="text-xs leading-relaxed text-slate-300 sm:text-sm">{productoLocal.description}</p>
         )}
-        <p className="mt-auto pt-1 text-sm font-black text-amber-300 sm:text-base">{formatPrice(product.price)}</p>
+        <p className="mt-auto pt-1 text-sm font-black text-amber-300 sm:text-base">{formatearPrecio(productoLocal.price)}</p>
       </div>
     </article>
   );
 }
 
+// Consulta el catálogo público que puede abrir un visitante desde el QR sin iniciar sesión.
 export function MenuPublico() {
-  const [menu, setMenu] = useState<PublicMenu | null>(null);
-  const [error, setError] = useState(false);
-  const [activeCategory, setActiveCategory] = useState<string | null>(null);
+  const [menu, establecerMenu] = useState<DatosMenuPublico | null>(null);
+  const [error, establecerError] = useState(false);
+  const [categoriaActiva, establecerCategoriaActiva] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setError(false);
+  const cargar = useCallback(async () => {
+    establecerError(false);
     try {
-      setMenu(await apiFetch<PublicMenu>('/public/menu'));
+      establecerMenu(await consultarApi<DatosMenuPublico>('/public/menu'));
     } catch {
-      setError(true);
+      establecerError(true);
     }
   }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void cargar();
+  }, [cargar]);
 
-  const visibleCategories = useMemo(() => menu?.categories.filter((category) =>
-    activeCategory === null || category.name === activeCategory,
-  ) ?? [], [activeCategory, menu]);
+  const categoriasVisibles = useMemo(() => menu?.categories.filter((categoria) =>
+    categoriaActiva === null || categoria.name === categoriaActiva,
+  ) ?? [], [categoriaActiva, menu]);
 
   return (
     <main className="min-h-screen bg-[#0b1220] text-slate-100">
@@ -107,7 +108,7 @@ export function MenuPublico() {
         {error && (
           <div role="alert" className="mx-auto max-w-lg rounded-2xl border border-rose-400/30 bg-rose-500/10 p-6 text-center">
             <p className="font-bold text-rose-100">No se pudo cargar el menú.</p>
-            <button type="button" onClick={() => void load()} className="mt-4 rounded-xl bg-white/10 px-4 py-2 text-sm font-bold text-white hover:bg-white/20">
+            <button type="button" onClick={() => void cargar()} className="mt-4 rounded-xl bg-white/10 px-4 py-2 text-sm font-bold text-white hover:bg-white/20">
               Reintentar
             </button>
           </div>
@@ -126,34 +127,34 @@ export function MenuPublico() {
               <button
                 type="button"
                 role="tab"
-                aria-selected={activeCategory === null}
-                onClick={() => setActiveCategory(null)}
-                className={`min-h-10 shrink-0 rounded-full border px-4 text-sm font-bold transition ${activeCategory === null ? 'border-amber-300 bg-amber-300 text-slate-950' : 'border-white/15 bg-slate-900/70 text-slate-200 hover:border-white/35 hover:bg-white/10'}`}
+                aria-selected={categoriaActiva === null}
+                onClick={() => establecerCategoriaActiva(null)}
+                className={`min-h-10 shrink-0 rounded-full border px-4 text-sm font-bold transition ${categoriaActiva === null ? 'border-amber-300 bg-amber-300 text-slate-950' : 'border-white/15 bg-slate-900/70 text-slate-200 hover:border-white/35 hover:bg-white/10'}`}
               >
                 Todo
               </button>
-              {menu.categories.map((category) => (
+              {menu.categories.map((categoria) => (
                 <button
-                  key={category.name}
+                  key={categoria.name}
                   type="button"
                   role="tab"
-                  aria-selected={activeCategory === category.name}
-                  onClick={() => setActiveCategory(category.name)}
-                  className={`min-h-10 shrink-0 rounded-full border px-4 text-sm font-bold transition ${activeCategory === category.name ? 'border-amber-300 bg-amber-300 text-slate-950' : 'border-white/15 bg-slate-900/70 text-slate-200 hover:border-white/35 hover:bg-white/10'}`}
+                  aria-selected={categoriaActiva === categoria.name}
+                  onClick={() => establecerCategoriaActiva(categoria.name)}
+                  className={`min-h-10 shrink-0 rounded-full border px-4 text-sm font-bold transition ${categoriaActiva === categoria.name ? 'border-amber-300 bg-amber-300 text-slate-950' : 'border-white/15 bg-slate-900/70 text-slate-200 hover:border-white/35 hover:bg-white/10'}`}
                 >
-                  {category.name}
+                  {categoria.name}
                 </button>
               ))}
             </div>
           </nav>
         )}
 
-        {visibleCategories.map((category) => (
-          <section key={category.name} className="mb-10 last:mb-0" aria-labelledby={`category-${category.name}`}>
-            <h2 id={`category-${category.name}`} className="mb-4 text-xl font-black text-white sm:text-2xl">{category.name}</h2>
+        {categoriasVisibles.map((categoria) => (
+          <section key={categoria.name} className="mb-10 last:mb-0" aria-labelledby={`category-${categoria.name}`}>
+            <h2 id={`category-${categoria.name}`} className="mb-4 text-xl font-black text-white sm:text-2xl">{categoria.name}</h2>
             <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
-              {category.products.map((product, index) => (
-                <ProductCard key={`${product.name}-${index}`} product={product} />
+              {categoria.products.map((producto, indice) => (
+                <TarjetaProductoPublico key={`${producto.name}-${indice}`} producto={producto} />
               ))}
             </div>
           </section>

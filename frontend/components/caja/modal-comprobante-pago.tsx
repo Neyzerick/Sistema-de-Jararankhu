@@ -1,9 +1,9 @@
 import { AlertTriangle, Banknote, Clock3, Coffee, Printer, QrCode, Receipt, Users, X } from 'lucide-react';
-import { formatBoliviaTime } from '@/lib/hora-estadia';
-import { getPaymentGroupLabel, isExternalSalePayment } from './formato-hora';
-import type { ShiftPaymentItem } from './tipos-cobro';
+import { formatearHoraBolivia } from '@/lib/hora-estadia';
+import { obtenerEtiquetaGrupoPago, esPagoVentaExterna } from './formato-hora';
+import type { PagoTurno } from './tipos-cobro';
 
-const boliviaDateTime = new Intl.DateTimeFormat('es-BO', {
+const fechaHoraBolivia = new Intl.DateTimeFormat('es-BO', {
   timeZone: 'America/La_Paz',
   day: '2-digit',
   month: '2-digit',
@@ -12,46 +12,46 @@ const boliviaDateTime = new Intl.DateTimeFormat('es-BO', {
   hourCycle: 'h23',
 });
 
-const formatMinutes = (minutes?: number | null): string => {
-  if (!minutes || minutes <= 0) return '0 min';
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  if (h > 0 && m > 0) return `${minutes} min (${h}h ${m}m)`;
-  if (h > 0) return `${minutes} min (${h}h)`;
-  return `${minutes} min`;
+const formatearMinutos = (minutos?: number | null): string => {
+  if (!minutos || minutos <= 0) return '0 min';
+  const h = Math.floor(minutos / 60);
+  const m = minutos % 60;
+  if (h > 0 && m > 0) return `${minutos} min (${h}h ${m}m)`;
+  if (h > 0) return `${minutos} min (${h}h)`;
+  return `${minutos} min`;
 };
 
-interface Props {
-  pago: ShiftPaymentItem;
-  onClose: () => void;
+interface PropiedadesModalComprobantePago {
+  pago: PagoTurno;
+  alCerrar: () => void;
 }
 
 export function ModalComprobantePago({
   pago,
-  onClose,
-}: Props) {
-  const cashierName = pago.user?.firstName || pago.user?.username || 'Cajero';
-  const groupIdent = getPaymentGroupLabel(pago);
-  const externalSale = isExternalSalePayment(pago);
-  const pCount = pago.peopleCount || (pago.details ? pago.details.filter(d => d.type === 'ESTADIA').length : 1);
-  const startHour = formatBoliviaTime(pago.stay?.startTime || pago.startTime);
-  const endHour = formatBoliviaTime(pago.endTime || pago.createdAt);
-  const totalMins = pago.totalMinutes || (pago.details ? Math.max(0, ...pago.details.map(d => d.totalMinutes || 0)) : 0);
+  alCerrar,
+}: PropiedadesModalComprobantePago) {
+  const nombreCajero = pago.user?.firstName || pago.user?.username || 'Cajero';
+  const identificadorGrupo = obtenerEtiquetaGrupoPago(pago);
+  const ventaExterna = esPagoVentaExterna(pago);
+  const cantidadPersonas = pago.peopleCount || (pago.details ? pago.details.filter(d => d.type === 'ESTADIA').length : 1);
+  const horaInicial = formatearHoraBolivia(pago.stay?.startTime || pago.startTime);
+  const horaFinal = formatearHoraBolivia(pago.endTime || pago.createdAt);
+  const totalMinutos = pago.totalMinutes || (pago.details ? Math.max(0, ...pago.details.map(d => d.totalMinutes || 0)) : 0);
 
-  const stayDetails = (pago.details || []).filter(d => d.type === 'ESTADIA');
-  const prodDetails = (pago.details || []).filter(d => d.type === 'PRODUCTO');
-  const otherDetails = (pago.details || []).filter(d => d.type === 'OTRO');
-  const hasStructuredDetails = (pago.details && pago.details.length > 0);
+  const detallesEstadia = (pago.details || []).filter(d => d.type === 'ESTADIA');
+  const detallesProducto = (pago.details || []).filter(d => d.type === 'PRODUCTO');
+  const otrosDetalles = (pago.details || []).filter(d => d.type === 'OTRO');
+  const tieneDetallesEstructurados = (pago.details && pago.details.length > 0);
 
-  const cashPortion = pago.amountCash !== null && pago.amountCash !== undefined
+  const parteEnEfectivo = pago.amountCash !== null && pago.amountCash !== undefined
     ? Number(pago.amountCash)
     : (pago.method === 'EFECTIVO' ? Number(pago.amount) : 0);
-  const qrPortion = pago.amountQr !== null && pago.amountQr !== undefined
+  const parteEnQr = pago.amountQr !== null && pago.amountQr !== undefined
     ? Number(pago.amountQr)
     : (pago.method === 'QR' ? Number(pago.amount) : 0);
 
-  const staySubtotal = stayDetails.reduce((sum, d) => sum + Number(d.subtotal), 0);
-  const prodSubtotal = prodDetails.reduce((sum, d) => sum + Number(d.subtotal), 0);
+  const subtotalEstadia = detallesEstadia.reduce((suma, d) => suma + Number(d.subtotal), 0);
+  const subtotalProducto = detallesProducto.reduce((suma, d) => suma + Number(d.subtotal), 0);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b1220]/85 backdrop-blur-md p-4 animate-fade-in">
@@ -70,7 +70,7 @@ export function ModalComprobantePago({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={alCerrar}
             className="rounded-xl bg-white/5 p-1.5 text-white/70 transition hover:bg-white/15 hover:text-white"
           >
             <X className="h-4 w-4" />
@@ -88,7 +88,7 @@ export function ModalComprobantePago({
 
             <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-0.5 text-[10.5px] font-mono text-slate-300">
               <Clock3 className="h-3 w-3 text-[#34d399]" />
-              <span>Emisión: {boliviaDateTime.format(new Date(pago.createdAt))}</span>
+              <span>Emisión: {fechaHoraBolivia.format(new Date(pago.createdAt))}</span>
             </div>
           </div>
 
@@ -100,29 +100,29 @@ export function ModalComprobantePago({
               </span>
               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#38bdf8]">
                 <Users className="h-3.5 w-3.5" />
-                {pCount} {pCount === 1 ? 'persona' : 'personas'}
+                {cantidadPersonas} {cantidadPersonas === 1 ? 'persona' : 'personas'}
               </span>
             </div>
 
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div>
-                <span className="block text-[10px] text-slate-400 uppercase">{externalSale ? 'Venta externa' : 'Grupo / Cliente'}</span>
-                <strong className="text-white font-black truncate block">{groupIdent}</strong>
+                <span className="block text-[10px] text-slate-400 uppercase">{ventaExterna ? 'Venta externa' : 'Grupo / Cliente'}</span>
+                <strong className="text-white font-black truncate block">{identificadorGrupo}</strong>
               </div>
               <div>
                 <span className="block text-[10px] text-slate-400 uppercase">Atendido por</span>
-                <strong className="text-slate-200 font-bold truncate block">{cashierName}</strong>
+                <strong className="text-slate-200 font-bold truncate block">{nombreCajero}</strong>
               </div>
               <div>
-                <span className="block text-[10px] text-slate-400 uppercase">{externalSale ? 'Confirmación / Cobro' : 'Inicio del grupo / Cobro'}</span>
+                <span className="block text-[10px] text-slate-400 uppercase">{ventaExterna ? 'Confirmación / Cobro' : 'Inicio del grupo / Cobro'}</span>
                 <strong className="text-white font-mono text-[11px]">
-                  {startHour} → {endHour}
+                  {horaInicial} → {horaFinal}
                 </strong>
               </div>
               <div>
-                <span className="block text-[10px] text-slate-400 uppercase">{externalSale ? 'Tiempo hasta el cobro' : 'Permanencia total'}</span>
+                <span className="block text-[10px] text-slate-400 uppercase">{ventaExterna ? 'Tiempo hasta el cobro' : 'Permanencia total'}</span>
                 <strong className="text-[#a78bfa] font-mono text-[11px]">
-                  {totalMins > 0 ? `${totalMins} min (${formatMinutes(totalMins)})` : '--'}
+                  {totalMinutos > 0 ? `${totalMinutos} min (${formatearMinutos(totalMinutos)})` : '--'}
                 </strong>
               </div>
             </div>
@@ -153,22 +153,22 @@ export function ModalComprobantePago({
 
           {/* Desglose Detallado */}
           <div className="space-y-3">
-            {hasStructuredDetails ? (
+            {tieneDetallesEstructurados ? (
               <>
                 {/* Sección Estadías */}
-                {stayDetails.length > 0 && (
+                {detallesEstadia.length > 0 && (
                   <div className="rounded-2xl border border-[#7c5cff]/20 bg-[#7c5cff]/5 p-3.5 space-y-2">
                     <div className="flex items-center justify-between border-b border-[#7c5cff]/15 pb-1.5">
                       <span className="text-[10.5px] font-black uppercase tracking-wider text-[#c4b5fd] flex items-center gap-1.5">
                         <Users className="h-3.5 w-3.5 text-[#818cf8]" />
-                        Estadía de Integrantes ({stayDetails.length})
+                        Estadía de Integrantes ({detallesEstadia.length})
                       </span>
                       <span className="font-mono font-bold text-[#34d399] text-xs">
-                        Bs {staySubtotal.toFixed(2)}
+                        Bs {subtotalEstadia.toFixed(2)}
                       </span>
                     </div>
                     <div className="space-y-1.5 divide-y divide-white/4">
-                      {stayDetails.map((d) => (
+                      {detallesEstadia.map((d) => (
                         <div key={d.id} className="pt-1.5 first:pt-0 flex items-center justify-between text-xs">
                           <div>
                             <span className="font-semibold text-white">{d.description}</span>
@@ -184,19 +184,19 @@ export function ModalComprobantePago({
                 )}
 
                 {/* Sección Consumos */}
-                {prodDetails.length > 0 && (
+                {detallesProducto.length > 0 && (
                   <div className="rounded-2xl border border-amber-500/20 bg-amber-500/5 p-3.5 space-y-2">
                     <div className="flex items-center justify-between border-b border-amber-500/15 pb-1.5">
                       <span className="text-[10.5px] font-black uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
                         <Coffee className="h-3.5 w-3.5 text-amber-400" />
-                        Consumos de Cafetería ({prodDetails.length})
+                        Consumos de Cafetería ({detallesProducto.length})
                       </span>
                       <span className="font-mono font-bold text-amber-300 text-xs">
-                        Bs {prodSubtotal.toFixed(2)}
+                        Bs {subtotalProducto.toFixed(2)}
                       </span>
                     </div>
                     <div className="space-y-1.5 divide-y divide-white/4">
-                      {prodDetails.map((d) => (
+                      {detallesProducto.map((d) => (
                         <div key={d.id} className="pt-1.5 first:pt-0 flex items-center justify-between text-xs">
                           <div>
                             <span className="font-semibold text-white">
@@ -214,9 +214,9 @@ export function ModalComprobantePago({
                 )}
 
                 {/* Otros detalles */}
-                {otherDetails.length > 0 && (
+                {otrosDetalles.length > 0 && (
                   <div className="rounded-2xl border border-white/8 bg-[#0b1220]/40 p-3 space-y-1.5">
-                    {otherDetails.map((d) => (
+                    {otrosDetalles.map((d) => (
                       <div key={d.id} className="flex items-center justify-between text-xs">
                         <span className="text-slate-200">{d.description}</span>
                         <span className="font-mono font-bold text-white">Bs {Number(d.subtotal).toFixed(2)}</span>
@@ -228,7 +228,7 @@ export function ModalComprobantePago({
             ) : (
               <div className="rounded-2xl border border-white/8 bg-[#0b1220]/40 p-3.5 space-y-1">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-white">{externalSale ? 'Venta externa' : 'Estadía'} · {groupIdent}</span>
+                  <span className="font-bold text-white">{ventaExterna ? 'Venta externa' : 'Estadía'} · {identificadorGrupo}</span>
                   <span className="font-mono font-bold text-[#34d399]">Bs {Number(pago.amount).toFixed(2)}</span>
                 </div>
                 {pago.notes && (
@@ -245,25 +245,25 @@ export function ModalComprobantePago({
             </span>
 
             <div className="space-y-1.5 text-xs">
-              {cashPortion > 0 && (
+              {parteEnEfectivo > 0 && (
                 <div className="flex items-center justify-between text-slate-200">
                   <span className="flex items-center gap-1.5">
                     <Banknote className="h-3.5 w-3.5 text-[#34d399]" />
                     Efectivo:
                   </span>
-                  <strong className="font-mono text-white">Bs {cashPortion.toFixed(2)}</strong>
+                  <strong className="font-mono text-white">Bs {parteEnEfectivo.toFixed(2)}</strong>
                 </div>
               )}
-              {qrPortion > 0 && (
+              {parteEnQr > 0 && (
                 <div className="flex items-center justify-between text-slate-200">
                   <span className="flex items-center gap-1.5">
                     <QrCode className="h-3.5 w-3.5 text-[#818cf8]" />
                     Transferencia QR:
                   </span>
-                  <strong className="font-mono text-[#a78bfa]">Bs {qrPortion.toFixed(2)}</strong>
+                  <strong className="font-mono text-[#a78bfa]">Bs {parteEnQr.toFixed(2)}</strong>
                 </div>
               )}
-              {cashPortion === 0 && qrPortion === 0 && (
+              {parteEnEfectivo === 0 && parteEnQr === 0 && (
                 <div className="flex items-center justify-between text-slate-200">
                   <span>{pago.method}:</span>
                   <strong className="font-mono text-white">Bs {Number(pago.amount).toFixed(2)}</strong>
@@ -299,7 +299,7 @@ export function ModalComprobantePago({
         <div className="flex items-center gap-3 border-t border-white/10 bg-[#0b1220]/90 p-4">
           <button
             type="button"
-            onClick={onClose}
+            onClick={alCerrar}
             className="flex-1 rounded-xl border border-white/10 bg-white/5 py-2.5 text-xs font-bold text-slate-300 transition hover:bg-white/10"
           >
             Cerrar

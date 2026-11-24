@@ -1,33 +1,33 @@
 import { useState } from 'react';
 import { Minus, Plus, X } from 'lucide-react';
-import type { OrderItemData, EdicionProducto } from './tipos-pedido';
+import type { DatosProductoPedido, EdicionProducto } from './tipos-pedido';
 
-interface Props {
-  item: OrderItemData;
+interface PropiedadesModalEditarProducto {
+  elemento: DatosProductoPedido;
   cortesiasDisponibles: number;
-  onClose: () => void;
-  onSave: (item: OrderItemData, form: EdicionProducto) => Promise<string | undefined>;
+  alCerrar: () => void;
+  alGuardar: (elemento: DatosProductoPedido, formulario: EdicionProducto) => Promise<string | undefined>;
 }
 
-export function ModalEditarProducto({ item, cortesiasDisponibles, onClose, onSave }: Props) {
-  const [editForm, setEditForm] = useState<EdicionProducto>({
-    quantity: item.quantity,
-    upsizeQuantity: item.upsizeQuantity,
-    notes: item.notes || '',
+export function ModalEditarProducto({ elemento, cortesiasDisponibles, alCerrar, alGuardar }: PropiedadesModalEditarProducto) {
+  const [formularioEdicion, establecerEditarFormulario] = useState<EdicionProducto>({
+    quantity: elemento.quantity,
+    upsizeQuantity: elemento.upsizeQuantity,
+    notes: elemento.notes || '',
   });
-  const [guardando, setGuardando] = useState(false);
-  const [error, setError] = useState<string>();
-  const esCortesia = item.isComplimentary && !item.yapaMemberId;
-  const cantidadMaxima = esCortesia ? Math.min(20, item.quantity + cortesiasDisponibles) : 20;
-  const superaCupo = editForm.quantity > cantidadMaxima;
+  const [guardando, establecerGuardando] = useState(false);
+  const [error, establecerError] = useState<string>();
+  const esCortesia = elemento.isComplimentary && !elemento.yapaMemberId;
+  const cantidadMaxima = esCortesia ? Math.min(20, elemento.quantity + cortesiasDisponibles) : 20;
+  const superaCupo = formularioEdicion.quantity > cantidadMaxima;
 
   async function guardar() {
     if (guardando || superaCupo) return;
-    setGuardando(true);
+    establecerGuardando(true);
     try {
-      setError(await onSave(item, editForm));
+      establecerError(await alGuardar(elemento, formularioEdicion));
     } finally {
-      setGuardando(false);
+      establecerGuardando(false);
     }
   }
 
@@ -37,11 +37,11 @@ export function ModalEditarProducto({ item, cortesiasDisponibles, onClose, onSav
         <div className="flex items-start justify-between">
           <div>
             <h3 className="text-sm font-black text-white">Editar Ítem del Pedido</h3>
-            <p className="text-xs text-slate-400 mt-0.5">{item.menuItem.name}</p>
+            <p className="text-xs text-slate-400 mt-0.5">{elemento.menuItem.name}</p>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={alCerrar}
             disabled={guardando}
             className="rounded-lg p-1.5 text-slate-500 transition hover:bg-white/5 hover:text-slate-300"
             aria-label="Cerrar"
@@ -51,25 +51,25 @@ export function ModalEditarProducto({ item, cortesiasDisponibles, onClose, onSav
         </div>
 
         {/* Cantidad */}
-        {!item.yapaMemberId && <div>
+        {!elemento.yapaMemberId && <div>
           <label className="block text-xs font-bold text-slate-400 mb-2">Cantidad</label>
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => setEditForm(f => {
-                const quantity = Math.max(1, f.quantity - 1);
-                return { ...f, quantity, upsizeQuantity: Math.min(f.upsizeQuantity, quantity) };
+              onClick={() => establecerEditarFormulario(f => {
+                const cantidad = Math.max(1, f.quantity - 1);
+                return { ...f, quantity: cantidad, upsizeQuantity: Math.min(f.upsizeQuantity, cantidad) };
               })}
               className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/8 text-white transition hover:bg-white/15"
               aria-label="Restar uno"
             >
               <Minus className="h-4 w-4" />
             </button>
-            <span className="text-xl font-black text-white w-8 text-center">{editForm.quantity}</span>
+            <span className="text-xl font-black text-white w-8 text-center">{formularioEdicion.quantity}</span>
             <button
               type="button"
-              onClick={() => setEditForm(f => ({ ...f, quantity: Math.min(cantidadMaxima, f.quantity + 1) }))}
-              disabled={editForm.quantity >= cantidadMaxima || guardando}
+              onClick={() => establecerEditarFormulario(f => ({ ...f, quantity: Math.min(cantidadMaxima, f.quantity + 1) }))}
+              disabled={formularioEdicion.quantity >= cantidadMaxima || guardando}
               className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/8 text-white transition hover:bg-white/15 disabled:opacity-40"
               aria-label="Sumar uno"
             >
@@ -84,16 +84,16 @@ export function ModalEditarProducto({ item, cortesiasDisponibles, onClose, onSav
           )}
         </div>}
 
-        {esCortesia && ['FRAPPE', 'BEBIDA_FRIA'].includes(item.menuItem.category) && (
+        {esCortesia && ['FRAPPE', 'BEBIDA_FRIA'].includes(elemento.menuItem.category) && (
           <div>
             <label className="block text-xs font-bold text-slate-400 mb-1.5">
-              Agrandados <span className="text-[#fcd34d]">(+ Bs {Number(item.upsizeUnitPrice || 4).toFixed(2)} c/u)</span>
+              Agrandados <span className="text-[#fcd34d]">(+ Bs {Number(elemento.upsizeUnitPrice || 4).toFixed(2)} c/u)</span>
             </label>
             <div className="flex items-center gap-3">
-              <button type="button" onClick={() => setEditForm((f) => ({ ...f, upsizeQuantity: Math.max(0, f.upsizeQuantity - 1) }))} className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/8 text-white transition hover:bg-white/15" aria-label="Restar agrandado"><Minus className="h-4 w-4" /></button>
-              <span className="text-xl font-black text-[#fcd34d] w-8 text-center">{editForm.upsizeQuantity}</span>
-              <button type="button" onClick={() => setEditForm((f) => ({ ...f, upsizeQuantity: Math.min(f.quantity, f.upsizeQuantity + 1) }))} className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#fbbf24]/15 text-[#fcd34d] transition hover:bg-[#fbbf24]/25" aria-label="Sumar agrandado"><Plus className="h-4 w-4" /></button>
-              <span className="text-[10px] text-slate-500">de {editForm.quantity} bebida(s)</span>
+              <button type="button" onClick={() => establecerEditarFormulario((f) => ({ ...f, upsizeQuantity: Math.max(0, f.upsizeQuantity - 1) }))} className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/8 text-white transition hover:bg-white/15" aria-label="Restar agrandado"><Minus className="h-4 w-4" /></button>
+              <span className="text-xl font-black text-[#fcd34d] w-8 text-center">{formularioEdicion.upsizeQuantity}</span>
+              <button type="button" onClick={() => establecerEditarFormulario((f) => ({ ...f, upsizeQuantity: Math.min(f.quantity, f.upsizeQuantity + 1) }))} className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#fbbf24]/15 text-[#fcd34d] transition hover:bg-[#fbbf24]/25" aria-label="Sumar agrandado"><Plus className="h-4 w-4" /></button>
+              <span className="text-[10px] text-slate-500">de {formularioEdicion.quantity} bebida(s)</span>
             </div>
           </div>
         )}
@@ -105,8 +105,8 @@ export function ModalEditarProducto({ item, cortesiasDisponibles, onClose, onSav
           </label>
           <textarea
             placeholder="Instrucción especial para cocina..."
-            value={editForm.notes}
-            onChange={(e) => setEditForm((f) => ({ ...f, notes: e.target.value }))}
+            value={formularioEdicion.notes}
+            onChange={(e) => establecerEditarFormulario((f) => ({ ...f, notes: e.target.value }))}
             rows={2}
             className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none resize-none"
           />
@@ -116,7 +116,7 @@ export function ModalEditarProducto({ item, cortesiasDisponibles, onClose, onSav
         {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
         <div className="flex gap-3 pt-2">
           <button
-            onClick={onClose}
+            onClick={alCerrar}
             disabled={guardando}
             className="flex-1 py-2.5 rounded-xl bg-white/8 text-slate-300 text-xs font-bold hover:bg-white/15 transition"
           >
