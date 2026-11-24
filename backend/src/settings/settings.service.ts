@@ -54,7 +54,7 @@ export class SettingsService {
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
     private readonly pricingService: PricingService,
-  ) {}
+  ) { }
 
   // ─── CATÁLOGO DE MENÚ (PRODUCTOS / CORTESÍAS / ADICIONALES) ───────────────
 
@@ -106,8 +106,8 @@ export class SettingsService {
         menuCategory: { select: { name: true } },
       },
       orderBy: [
-        { menuCategory: { name: 'asc' } },
-        { name: 'asc' },
+        { additionalOrder: 'asc' },
+        { id: 'asc' },
       ],
     });
 
@@ -390,11 +390,11 @@ export class SettingsService {
         },
         perks: dto.perks
           ? {
-              create: dto.perks.map((p) => ({
-                afterMinutes: p.afterMinutes,
-                description: p.description.trim(),
-              })),
-            }
+            create: dto.perks.map((p) => ({
+              afterMinutes: p.afterMinutes,
+              description: p.description.trim(),
+            })),
+          }
           : undefined,
       },
       include: {
@@ -412,7 +412,7 @@ export class SettingsService {
         name: created.name,
         isActive: created.isActive,
         allDayRate: created.allDayRate,
-      upsizePrice: created.upsizePrice,
+        upsizePrice: created.upsizePrice,
         tiersCount: created.tiers.length,
       },
     });
