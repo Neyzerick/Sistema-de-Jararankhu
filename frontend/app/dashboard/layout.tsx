@@ -198,7 +198,7 @@ export default function DisenoPanel({ children: contenido }: { children: React.R
   );
 
   return (
-    <div className={`flex h-screen overflow-hidden ${usaFondoOscuro ? 'bg-[#0d1528] text-slate-100' : 'bg-[#fffafb] text-[#1C2627]'}`}>
+    <div className={`fixed inset-x-0 top-0 flex h-dvh overflow-hidden overscroll-none ${usaFondoOscuro ? 'bg-[#0d1528] text-slate-100' : 'bg-[#fffafb] text-[#1C2627]'}`}>
       <div className="hidden lg:block">{barraLateral}</div>
 
       {menuMovilAbierto && (
@@ -213,14 +213,13 @@ export default function DisenoPanel({ children: contenido }: { children: React.R
         </div>
       )}
 
-      <div className="flex h-screen min-w-0 flex-1 flex-col overflow-hidden">
-        {/* <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">*/}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <header
           className={`shrink-0 z-40 flex h-[4.25rem] items-center justify-between px-4 sm:px-6 ${usaFondoOscuro
             ? 'border-b border-white/8 bg-[#0d1528]/90 backdrop-blur-md'
             : 'border-b border-[#1C2627]/10 bg-[#1C2627] text-white'
             }`}
-        >{/* <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">*/}
+        >
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -257,7 +256,7 @@ export default function DisenoPanel({ children: contenido }: { children: React.R
           </div>
         </header>
 
-        <div className={`flex-1 ${esPaginaPedidos ? 'overflow-hidden flex flex-col min-h-0' : 'overflow-y-auto'}`}>
+        <div className={`min-h-0 flex-1 ${esPaginaPedidos ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'}`}>
           <main className={`w-full flex-1 ${esPaginaPedidos ? 'h-full min-h-0 p-2 sm:p-3 max-w-none flex flex-col' : 'mx-auto max-w-[90rem] p-4 sm:p-6 lg:p-8'}`}>{contenido}</main>
 
           {!usaFondoOscuro && (

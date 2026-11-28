@@ -424,8 +424,9 @@ export class StaysService {
         throw new BadRequestException('No se puede eliminar una estadía con integrantes ya liquidados');
       }
 
-      await tx.stayMember.deleteMany({ where: { stayId } });
+      // Las Yapas de los pedidos referencian a los integrantes de la estadía.
       await tx.order.deleteMany({ where: { stayId } });
+      await tx.stayMember.deleteMany({ where: { stayId } });
       await tx.stay.delete({ where: { id: stayId } });
 
       return stay;

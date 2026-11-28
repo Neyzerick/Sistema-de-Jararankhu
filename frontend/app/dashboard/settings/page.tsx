@@ -1,14 +1,16 @@
 'use client';
 
 import { useState } from 'react';
-import { Clock, Settings, ShieldCheck, ShoppingBag } from 'lucide-react';
+import { Clock, DatabaseBackup, Settings, ShieldCheck, ShoppingBag } from 'lucide-react';
 import { useSesion } from '@/components/proveedor-sesion';
 import { PanelCatalogoAdmin } from '@/components/configuracion/panel-catalogo-admin';
 import { PanelTarifarios } from '@/components/configuracion/panel-tarifarios';
+import { PanelRespaldos } from '@/components/configuracion/panel-respaldos';
 
 const pestanas = [
-  { id: 'catalogo', label: 'Catálogo', Icon: ShoppingBag },
-  { id: 'tarifarios', label: 'Tarifarios y cortesías', Icon: Clock },
+  { id: 'catalogo', label: 'Catálogo', Icon: ShoppingBag, Panel: PanelCatalogoAdmin },
+  { id: 'tarifarios', label: 'Tarifarios y cortesías', Icon: Clock, Panel: PanelTarifarios },
+  { id: 'respaldos', label: 'Respaldos', Icon: DatabaseBackup, Panel: PanelRespaldos },
 ] as const;
 
 export default function PaginaConfiguracion() {
@@ -24,6 +26,8 @@ export default function PaginaConfiguracion() {
       </div>
     );
   }
+
+  const Panel = pestanas.find(({ id }) => id === pestana)!.Panel;
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 pb-16">
@@ -41,7 +45,7 @@ export default function PaginaConfiguracion() {
           ))}
         </nav>
       </header>
-      {pestana === 'catalogo' ? <PanelCatalogoAdmin /> : <PanelTarifarios />}
+      <Panel />
     </div>
   );
 }

@@ -8,11 +8,13 @@ import { MenuCategoriesService } from './menu-categories.service.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { AuditModule } from '../audit/audit.module.js';
 import { AuthModule } from '../auth/auth.module.js';
+import { BackupsController } from './backups.controller.js';
+import { BackupsService } from './backups.service.js';
 
 @Module({
   imports: [PrismaModule, AuditModule, AuthModule],
-  controllers: [SettingsController, MenuCategoriesController, PublicMenuController],
-  providers: [SettingsService, PricingService, MenuCategoriesService],
+  controllers: [SettingsController, MenuCategoriesController, PublicMenuController, BackupsController],
+  providers: [SettingsService, PricingService, MenuCategoriesService, BackupsService],
   exports: [SettingsService, PricingService],
 })
 export class SettingsModule {}

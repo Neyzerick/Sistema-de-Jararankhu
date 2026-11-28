@@ -21,7 +21,7 @@ export default function PaginaCocina() {
   }
 
   return (
-    <div className="flex h-full flex-col gap-4 overflow-y-auto p-4 sm:p-6">
+    <div className="flex flex-col gap-4 p-4 sm:p-6">
       <ControlesCocina cocina={cocina} />
       {aviso && (
         <div

@@ -70,6 +70,33 @@ function enviarPedido(grupo: GrupoActivo, pedido: DatosPedido) {
   grupo.orders.push(grupo.order);
 }
 
+test('permite llegar al último pedido sin desplazar el dashboard', async ({ page }) => {
+  const borrador = crearBorrador(17);
+  const grupo = crearGrupo(borrador);
+  grupo.status = 'ACTIVA';
+  grupo.orders = Array.from({ length: 16 }, (_, indice): DatosPedido => {
+    const pedido = crearBorrador(indice + 1);
+    const item = crearItem(pedido, adicional);
+    return {
+      ...pedido, sentAt: fecha, status: 'EN_PREPARACION',
+      items: [{ ...item, id: `${pedido.id}-${item.id}`, status: 'EN_PREPARACION' }],
+    };
+  }).concat(borrador);
+
+  await abrirPedidos(page, grupo, route => route.abort());
+  await expect(page.getByText('Grupos y Pedidos (09:00)', { exact: true })).toBeAttached();
+  await mostrarPanel(page, 'grupos');
+  const ultimoPedido = page.getByText('Pedido #16', { exact: true });
+  await expect(ultimoPedido).not.toBeInViewport();
+  await ultimoPedido.scrollIntoViewIfNeeded();
+  await expect(ultimoPedido).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Salir' })).toBeInViewport();
+  expect(await page.evaluate(() => ({
+    posicion: window.scrollY,
+    recorrido: document.documentElement.scrollHeight - document.documentElement.clientHeight,
+  }))).toEqual({ posicion: 0, recorrido: 0 });
+});
+
 test('habilita la Yapita por tiempo y conserva el cupo de Cortesía', async ({ page }) => {
   const pedido = crearBorrador();
   const grupo = crearGrupo(pedido);

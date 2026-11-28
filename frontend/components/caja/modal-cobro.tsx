@@ -21,6 +21,7 @@ import {
   Tarifario,
 } from '@/lib/tarifas-estadia';
 import { obtenerMensajeError } from '@/lib/errores';
+import { ErrorApi } from '@/lib/cliente-api';
 import { TarjetaCargoCobro } from './tarjeta-cargo-cobro';
 
 export const MOTIVOS_MODIFICACION = [
@@ -124,11 +125,14 @@ export interface EstadiaPendiente {
   requestedHours?: number | null;
 }
 
+export type EstadiaParaCobrar = EstadiaPendiente & { checkoutToken: string };
+
 interface PropiedadesModalCobro {
-  estadia: EstadiaPendiente;
+  estadia: EstadiaParaCobrar;
   abierto: boolean;
   alCerrar: () => void;
   alCompletar: () => void;
+  alActualizarCobro: () => Promise<void>;
   consultarApi: <T = unknown>(rutaApi: string, opciones?: RequestInit) => Promise<T>;
   tarifarioActivo?: Tarifario | null;
 }
@@ -138,6 +142,7 @@ export function ModalCobro({
   abierto,
   alCerrar,
   alCompletar,
+  alActualizarCobro,
   consultarApi,
   tarifarioActivo,
 }: PropiedadesModalCobro) {
@@ -436,6 +441,7 @@ export function ModalCobro({
         method: 'POST',
         body: JSON.stringify({
           stayId: estadia.stayId || estadia.id,
+          checkoutToken: estadia.checkoutToken,
           stayMemberId:
             estadia.stayMemberId ||
             (estadia.stayMemberIds && estadia.stayMemberIds.length === 1 ? estadia.stayMemberIds[0] : undefined),
@@ -467,6 +473,13 @@ export function ModalCobro({
       alCerrar();
     } catch (errorCapturado) {
       establecerError(obtenerMensajeError(errorCapturado, 'Error al procesar el cobro'));
+      if (errorCapturado instanceof ErrorApi && errorCapturado.status === 409) {
+        try {
+          await alActualizarCobro();
+        } catch (errorActualizacion) {
+          establecerError(obtenerMensajeError(errorActualizacion, 'Vuelve a abrir el cobro desde Caja'));
+        }
+      }
     } finally {
       establecerEnviandoFormulario(false);
     }
@@ -491,6 +504,7 @@ export function ModalCobro({
           <button
             type="button"
             onClick={alCerrar}
+            disabled={enviandoFormulario}
             className="rounded-xl bg-white/5 p-2 text-white/70 transition hover:bg-white/15 hover:text-white"
             aria-label="Cerrar"
           >
@@ -506,7 +520,6 @@ export function ModalCobro({
         )}
 
         <form onSubmit={confirmarFormulario} className="p-5 space-y-4 max-h-[78vh] overflow-y-auto">
-
           {/* ── 1. Resumen de Personas y Tarifario por Tiempo ── */}
           {esVentaExterna ? (
             <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 p-4 flex items-center justify-between">

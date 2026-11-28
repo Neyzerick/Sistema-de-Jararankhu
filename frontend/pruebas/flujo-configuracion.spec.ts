@@ -91,6 +91,40 @@ async function openCatalog(page: Page, products: ProductoCatalogo[]) {
   return { edits, orders: ordenesGuardados };
 }
 
+test('el administrador crea un respaldo y vuelve a ver el archivo al abrir la pestaña', async ({ page }) => {
+  await openCatalog(page, []);
+  const archivo = { filename: 'jararankhu-prueba.dump', bytes: 4096, createdAt: '2026-11-27T21:00:00Z' };
+  let ejecutando = false;
+  let ultimo: typeof archivo | null = null;
+  let solicitudes = 0;
+  await page.route('**/api/settings/backups', async (route) => {
+    if (route.request().method() === 'POST') {
+      solicitudes += 1;
+      ejecutando = true;
+      return route.fulfill({ status: 202, json: { running: true } });
+    }
+    return route.fulfill({ json: { directory: 'C:/Jararankhu/Respaldos', running: ejecutando, latest: ultimo, lastError: null } });
+  });
+
+  const respaldos = page.getByRole('button', { name: 'Respaldos', exact: true });
+  await respaldos.click();
+  await expect(page.getByText('Aún no hay respaldos guardados.')).toBeVisible();
+  const crear = page.getByRole('button', { name: 'Crear respaldo ahora' });
+  await crear.click();
+  await expect(page.getByText('Creando respaldo…')).toBeVisible();
+  await expect(crear).toBeDisabled();
+  ultimo = archivo;
+  ejecutando = false;
+  await expect(page.getByText(archivo.filename)).toBeVisible();
+  await expect(page.getByText('C:/Jararankhu/Respaldos')).toBeVisible();
+  await expect(crear).toBeEnabled();
+
+  await page.getByRole('button', { name: 'Catálogo', exact: true }).click();
+  await respaldos.click();
+  await expect(page.getByText(archivo.filename)).toBeVisible();
+  expect(solicitudes).toBe(1);
+});
+
 test('gestiona categorías y combina filtros en el catálogo responsive', async ({ page }, testInfo) => {
   const mobile = testInfo.project.name === 'movil';
   const { orders } = await openCatalog(page, [

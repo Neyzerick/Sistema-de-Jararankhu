@@ -168,7 +168,7 @@ describe('StaysService - registro previo e inicio de estadía', () => {
     expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'STAY_REGISTRATION_CANCELLED' }));
   });
 
-  it('permite al admin eliminar una estadía sin cobros y registra auditoría', async () => {
+  it('elimina los pedidos que pueden contener Yapas antes de los integrantes y registra auditoría', async () => {
     const { service, startTransaction, audit } = makeService();
     startTransaction.stay.findUnique.mockResolvedValueOnce({
       id: 'stay-active',
@@ -186,6 +186,7 @@ describe('StaysService - registro previo e inicio de estadía', () => {
     expect(res).toEqual({ id: 'stay-active', deleted: true, message: 'Estadía eliminada correctamente' });
     expect(startTransaction.stayMember.deleteMany).toHaveBeenCalledWith({ where: { stayId: 'stay-active' } });
     expect(startTransaction.order.deleteMany).toHaveBeenCalledWith({ where: { stayId: 'stay-active' } });
+    expect(startTransaction.order.deleteMany).toHaveBeenCalledBefore(startTransaction.stayMember.deleteMany);
     expect(startTransaction.stay.delete).toHaveBeenCalledWith({ where: { id: 'stay-active' } });
     expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({
       action: 'STAY_DELETED',

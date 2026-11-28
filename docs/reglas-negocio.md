@@ -101,6 +101,13 @@ actualizarse cuando una decisión de negocio cambie.
   cada cobro parcial.
 - Cuando se liquida a todos los integrantes pendientes de un grupo, todos los
   adicionales y agrandados pendientes se incluyen obligatoriamente.
+- Al pulsar «Cobrar», el servidor fija los minutos y la tarifa de los
+  integrantes seleccionados para esa ventana de pago. Para cobrar por separado
+  se eligen los integrantes antes de abrir cada cobro.
+- Cerrar, cancelar o recargar descarta el corte. El siguiente cobro toma la hora
+  actual. Si cambian los consumos durante la confirmación, Caja puede actualizar
+  el detalle en la ventana con el mismo corte. El pago confirmado conserva la
+  hora del corte y la hora real del pago.
 
 ## Pedidos y cocina
 
@@ -114,6 +121,10 @@ actualizarse cuando una decisión de negocio cambie.
 - Un pedido entregado debe mostrarse con el estado visual verde del sistema.
 
 ## Caja, movimientos y auditoría
+
+- Solo un administrador puede solicitar un respaldo manual desde Configuración.
+  El sistema guarda la copia en la computadora que ejecuta el backend, muestra
+  el último respaldo completado y audita los intentos de generación.
 
 - Solo puede existir un turno de caja abierto a la vez.
 - Efectivo y QR tienen saldos separados. Los movimientos mixtos guardan cuánto

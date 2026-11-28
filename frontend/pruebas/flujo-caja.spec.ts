@@ -59,6 +59,28 @@ async function prepararCaja(page: Page, rol: 'CAJERO' | 'ADMINISTRADOR', cobroIn
   let abierto = rol === 'ADMINISTRADOR';
   let fondo = 20;
   let usaTv = cobroIndividual;
+  let numeroDeCortes = 0;
+  const obtenerPendientes = () => {
+    if (!usaTv) return caja.payments.length ? [grupo] : [grupo, venta];
+    const grupoConTv = {
+      ...grupo,
+      peopleCount: cobroIndividual ? 2 : 1,
+      members: [
+        ...grupo.members.map(member => ({ ...member, timeCost: 6 })),
+        ...(cobroIndividual ? [{ ...grupo.members[0], id: 'persona-2', name: 'Luis', timeCost: 6 }] : []),
+      ],
+      pendingTvFee: 15,
+      additionalOrders: cobroIndividual ? [
+        { ...adicionalConAgrandado, quantity: 1, upsizeQuantity: 0 },
+        { ...adicionalConAgrandado, id: 'bebida-segunda-comanda', quantity: 1, upsizeQuantity: 0 },
+        ...['cortesia', 'cortesia-segunda-comanda'].map(id => ({
+          ...adicionalConAgrandado, id, name: 'Limonada', quantity: 0, totalQuantity: 1,
+          isComplimentary: true, upsizeQuantity: 1, unitPrice: 0,
+        })),
+      ] : [adicionalConAgrandado],
+    };
+    return caja.payments.length ? [venta] : [grupoConTv, venta];
+  };
   const escrituras: Array<{ ruta: string; cuerpo: Record<string, unknown> }> = [];
   const filtros: string[] = [];
   await page.route('**/api/**', async route => {
@@ -76,27 +98,7 @@ async function prepararCaja(page: Page, rol: 'CAJERO' | 'ADMINISTRADOR', cobroIn
         case '/stays/active': return responder([grupo]);
         case '/orders/active-groups':
         case '/orders/menu': return responder([]);
-        case '/payments/pending': {
-          if (!usaTv) return responder(caja.payments.length ? [grupo] : [grupo, venta]);
-          const grupoConTv = {
-            ...grupo,
-            peopleCount: cobroIndividual ? 2 : 1,
-            members: [
-              ...grupo.members.map(member => ({ ...member, timeCost: 6 })),
-              ...(cobroIndividual ? [{ ...grupo.members[0], id: 'persona-2', name: 'Luis', timeCost: 6 }] : []),
-            ],
-            pendingTvFee: 15,
-            additionalOrders: cobroIndividual ? [
-              { ...adicionalConAgrandado, quantity: 1, upsizeQuantity: 0 },
-              { ...adicionalConAgrandado, id: 'bebida-segunda-comanda', quantity: 1, upsizeQuantity: 0 },
-              ...['cortesia', 'cortesia-segunda-comanda'].map(id => ({
-                ...adicionalConAgrandado, id, name: 'Limonada', quantity: 0, totalQuantity: 1,
-                isComplimentary: true, upsizeQuantity: 1, unitPrice: 0,
-              })),
-            ] : [adicionalConAgrandado],
-          };
-          return responder(caja.payments.length ? [venta] : [grupoConTv, venta]);
-        }
+        case '/payments/pending': return responder(obtenerPendientes());
         case '/cash/history': return responder({ shifts: [] });
         case '/cash/movements/history': return responder({ movements: caja.movements });
         case '/payments/history':
@@ -113,6 +115,16 @@ async function prepararCaja(page: Page, rol: 'CAJERO' | 'ADMINISTRADOR', cobroIn
         case 'POST /stays':
           usaTv = cuerpo.usesTv === true;
           return responder({ id: grupo.id });
+        case 'POST /payments/checkouts': {
+          const estadia = obtenerPendientes().find(({ id }) => id === cuerpo.stayId)!;
+          const primerCorte = ++numeroDeCortes === 1;
+          const seleccionado = new Set(cuerpo.stayMemberIds);
+          return responder({ stay: estadia, checkoutToken: `corte-${numeroDeCortes}`,
+            members: 'members' in estadia ? estadia.members.filter(({ id }) => seleccionado.has(id)).map(({ id, name }) => ({
+              id, name, totalMinutes: primerCorte ? 64 : 68, timeCost: primerCorte ? 6 : 7,
+            })) : [],
+          });
+        }
         case 'POST /payments':
           caja.payments.push({
             id: 'pago-1', paymentNumber: 8, amount: cuerpo.amount, method: cuerpo.method,
@@ -205,6 +217,7 @@ test('cajero abre turno, cobra, imprime, corrige el medio, registra un ingreso y
   await expect(page.getByPlaceholder('100.00')).toHaveValue('5.00');
   expect(escrituras).toMatchObject([
     { ruta: 'POST /cash/open', cuerpo: { initialCash: 20, shiftType: 'MANANA' } },
+    { ruta: 'POST /payments/checkouts', cuerpo: { stayId: venta.id, stayMemberIds: [] } },
     { ruta: 'POST /payments', cuerpo: { stayId: venta.id, method: 'EFECTIVO', amount: 10, orderItems: [{ orderItemId: 'item-1', quantity: 1 }] } },
     { ruta: 'PATCH /payments/pago-1/method', cuerpo: { method: 'QR' } },
     { ruta: 'POST /cash/turno-1/movements', cuerpo: { type: 'INGRESO', amount: 5, reason: 'Cambio para caja' } },
@@ -396,6 +409,52 @@ test('cobra la TV al seleccionar a una persona y ajusta cantidades sin casillas'
       { orderItemId: 'bebida-segunda-comanda', quantity: 1, upsizeQuantity: 0 },
       { orderItemId: 'cortesia', quantity: 0, upsizeQuantity: 1 },
     ],
+  });
+});
+
+test('fija la tarifa mientras el cobro está abierto y toma un nuevo corte al volver a abrirlo', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-11-18T14:04:00Z') });
+  const { escrituras } = await prepararCaja(page, 'ADMINISTRADOR');
+  const seleccionar = page.getByRole('button', { name: 'Seleccionar todos', exact: true });
+  const abrir = page.getByRole('button', { name: 'Cobrar (1 integrante)', exact: true });
+  await seleccionar.click();
+  await abrir.click();
+  const cobrarSeis = page.getByRole('button', { name: /^Cobrar Bs\. 6\.00/ });
+  const cobrarSiete = page.getByRole('button', { name: /^Cobrar Bs\. 7\.00/ });
+  await expect(cobrarSeis).toBeVisible();
+  await page.clock.setSystemTime(new Date('2026-11-18T14:08:00Z'));
+  await expect(cobrarSeis).toBeVisible();
+  await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+  await abrir.click();
+  await expect(cobrarSiete).toBeVisible();
+  await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  await abrir.click();
+  await expect(cobrarSiete).toBeVisible();
+  await page.reload();
+  await expect(seleccionar).toBeVisible();
+  await expect(cobrarSiete).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Retomar cobro pendiente/ })).toHaveCount(0);
+  await expect(page.getByText(/^En cobro/)).toHaveCount(0);
+  expect(escrituras.filter(({ ruta }) => ruta === 'POST /payments')).toHaveLength(0);
+  await seleccionar.click();
+  await abrir.click();
+  await cobrarSiete.click();
+  await expect.poll(() => escrituras.find(({ ruta }) => ruta === 'POST /payments')?.cuerpo).toMatchObject({
+    amount: 7, checkoutToken: 'corte-4',
+  });
+});
+
+test('cobra juntos a los integrantes que ya se eligieron en Caja', async ({ page }) => {
+  const { escrituras } = await prepararCaja(page, 'ADMINISTRADOR', true);
+  await page.getByRole('button', { name: 'Seleccionar todos', exact: true }).click();
+  await page.getByRole('button', { name: 'Cobrar (2 integrantes)', exact: true }).click();
+  const confirmar = page.getByRole('button', { name: /^Cobrar Bs\. 51\.00/ });
+  await expect(confirmar).toBeVisible();
+  await expect(page.getByText('¿A quién cobras ahora?', { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/^Tarifa congelada a las/)).toHaveCount(0);
+  await confirmar.click();
+  await expect.poll(() => escrituras.find(({ ruta }) => ruta === 'POST /payments')?.cuerpo).toMatchObject({
+    stayMemberIds: ['persona-1', 'persona-2'], amount: 51, checkoutToken: 'corte-1',
   });
 });
 

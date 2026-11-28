@@ -29,6 +29,18 @@ Frontend Next.js  ->  Proxy `/api`  ->  API NestJS  ->  Prisma  ->  PostgreSQL
 rutas HTTP; los servicios contienen las reglas de negocio. Cambios en tablas o
 restricciones requieren una migración nueva en `backend/prisma/migrations/`.
 
+Las columnas de PostgreSQL usan nombres en español. Prisma las vincula con
+`@map` a los campos que usan los servicios y la API. Si una migración renombra
+columnas, se aplica con el backend detenido. Antes de volver a iniciarlo se
+regenera el cliente de Prisma con `npx prisma generate`.
+
+Configuración → Respaldos usa `GET` y `POST /api/settings/backups`, con acceso
+exclusivo de administrador. El backend ejecuta `pg_dump` en formato Custom y
+guarda el `.dump` terminado en la carpeta `BACKUP_DIRECTORY`.
+En Windows, la carpeta por defecto es `%LOCALAPPDATA%\Jararankhu\Respaldos`
+de la cuenta que ejecuta NestJS. Si `pg_dump` no está en su `PATH`, se configura
+`PG_DUMP_PATH` con la ruta absoluta al ejecutable de PostgreSQL.
+
 ## Frontend
 
 | Pantalla o componente | Responsabilidad |
@@ -128,6 +140,10 @@ normal de despliegue de migraciones.
   y valores de precio y destino guardados al agregar cada ítem.
 - `Payment` y `PaymentDetail`: historial de cobros y sus conceptos; el medio de
   un pago solo se corrige mientras el turno de caja está abierto.
+- `POST /api/payments/checkouts` devuelve un corte firmado por el servidor para
+  la ventana de pago. Caja mantiene el corte en memoria mientras la ventana
+  está abierta. La confirmación valida los cargos vigentes y registra el pago
+  con el corte aplicado en la misma transacción.
 - `CashShift` y `CashMovement`: caja por turno, efectivo, QR y arqueo.
 - `PricingScheme`: tarifario vigente; sus precios se fotografían al cobrar.
 - `AuditLog`: evidencia de operaciones sensibles.

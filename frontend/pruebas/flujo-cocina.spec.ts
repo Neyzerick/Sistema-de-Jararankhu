@@ -47,6 +47,23 @@ function preparar(comanda: ComandaCocina, id: string, route: Route) {
   return route.fulfill({ json: comanda });
 }
 
+test('permite llegar a la última comanda sin desplazar el dashboard', async ({ page }) => {
+  const cola = Array.from({ length: 16 }, (_, indice) => ({
+    ...comanda(), id: `pedido-${indice + 1}`, batchNumber: indice + 1,
+  }));
+
+  await abrir(page, cola);
+  const ultimaComanda = page.getByText('Pedido #16', { exact: true });
+  await expect(ultimaComanda).not.toBeInViewport();
+  await ultimaComanda.scrollIntoViewIfNeeded();
+  await expect(ultimaComanda).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Salir' })).toBeInViewport();
+  expect(await page.evaluate(() => ({
+    posicion: window.scrollY,
+    recorrido: document.documentElement.scrollHeight - document.documentElement.clientHeight,
+  }))).toEqual({ posicion: 0, recorrido: 0 });
+});
+
 test('selecciona normales y agrandados, confirma por tandas y retira las comandas entregadas', async ({ page }) => {
   const pedido = comanda();
   pedido.stay.notes = '[VENTA_EXTERNA]';

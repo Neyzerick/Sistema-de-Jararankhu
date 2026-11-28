@@ -90,17 +90,17 @@ enum FulfillmentDestination {
 
 model User {
   id                  String       @id @default(uuid())
-  username            String       @unique
-  firstName           String       @default("") @map("first_name")
-  lastName            String       @default("") @map("last_name")
-  email               String?      @unique
-  passwordHash        String?      @map("password_hash")
-  accessStatus        AccessStatus @default(ACTIVE) @map("access_status")
-  mustChangePassword  Boolean      @default(true) @map("must_change_password")
-  failedLoginAttempts Int          @default(0) @map("failed_login_attempts")
-  lockedUntil         DateTime?    @map("locked_until")
-  createdAt           DateTime     @default(now()) @map("created_at")
-  updatedAt           DateTime     @updatedAt @map("updated_at")
+  username            String       @unique @map("nombre_usuario")
+  firstName           String       @default("") @map("nombres")
+  lastName            String       @default("") @map("apellidos")
+  email               String?      @unique @map("correo_electronico")
+  passwordHash        String?      @map("hash_contrasena")
+  accessStatus        AccessStatus @default(ACTIVE) @map("estado_acceso")
+  mustChangePassword  Boolean      @default(true) @map("debe_cambiar_contrasena")
+  failedLoginAttempts Int          @default(0) @map("intentos_fallidos_acceso")
+  lockedUntil         DateTime?    @map("bloqueado_hasta")
+  createdAt           DateTime     @default(now()) @map("creado_en")
+  updatedAt           DateTime     @updatedAt @map("actualizado_en")
 
   userRoles           UserRole[]
   auditLogs           AuditLog[]
@@ -118,8 +118,8 @@ model User {
 
 model Role {
   id          String   @id @default(uuid())
-  name        RoleName @unique
-  description String?
+  name        RoleName @unique @map("nombre")
+  description String? @map("descripcion")
 
   userRoles UserRole[]
 
@@ -128,9 +128,9 @@ model Role {
 
 model UserRole {
   id         String   @id @default(uuid())
-  userId     String   @map("user_id")
-  roleId     String   @map("role_id")
-  assignedAt DateTime @default(now()) @map("assigned_at")
+  userId     String   @map("usuario_id")
+  roleId     String   @map("rol_id")
+  assignedAt DateTime @default(now()) @map("asignado_en")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
@@ -143,28 +143,29 @@ model UserRole {
 
 model Stay {
   id             String            @id @default(uuid())
-  clientName     String            @default("") @map("client_name")
-  peopleCount    Int               @default(1) @map("people_count")
-  requestedHours Int               @default(1) @map("requested_hours")
-  userId         String            @map("user_id")
-  startTime      DateTime          @default(now()) @map("start_time")
-  endTime        DateTime?         @map("end_time")
-  status         StayStatus        @default(ACTIVA)
-  paymentStatus  StayPaymentStatus @default(PENDIENTE) @map("payment_status")
-  totalMinutes   Int?              @map("total_minutes")
-  timeCost       Decimal?          @map("time_cost") @db.Decimal(10, 2)
-  paidAmount     Decimal           @default(0.00) @map("paid_amount") @db.Decimal(10, 2)
-  tvFee          Decimal?          @map("tv_fee") @db.Decimal(10, 2)
-  tvFeePaid      Boolean           @default(false) @map("tv_fee_paid")
-  yapaThresholds Int[]             @default([]) @map("yapa_thresholds")
-  notes          String?
-  createdAt      DateTime          @default(now()) @map("created_at")
-  updatedAt      DateTime          @updatedAt @map("updated_at")
+  clientName     String            @default("") @map("nombre_cliente")
+  peopleCount    Int               @default(1) @map("cantidad_personas")
+  requestedHours Int               @default(1) @map("horas_solicitadas")
+  userId         String            @map("usuario_id")
+  startTime      DateTime          @default(now()) @map("hora_inicio")
+  endTime        DateTime?         @map("hora_fin")
+  status         StayStatus        @default(ACTIVA) @map("estado")
+  paymentStatus  StayPaymentStatus @default(PENDIENTE) @map("estado_pago")
+  totalMinutes   Int?              @map("minutos_totales")
+  timeCost       Decimal?          @map("costo_tiempo") @db.Decimal(10, 2)
+  paidAmount     Decimal           @default(0.00) @map("monto_pagado") @db.Decimal(10, 2)
+  tvFee          Decimal?          @map("cargo_tv") @db.Decimal(10, 2)
+  tvFeePaid      Boolean           @default(false) @map("cargo_tv_pagado")
+  yapaThresholds Int[]             @default([]) @map("umbrales_yapa")
+  notes          String? @map("notas")
+  createdAt      DateTime          @default(now()) @map("creado_en")
+  updatedAt      DateTime          @updatedAt @map("actualizado_en")
 
   user     User         @relation(fields: [userId], references: [id], onDelete: Restrict)
   payments Payment[]
   orders   Order[]
   members  StayMember[]
+  checkout PaymentCheckout?
 
   @@index([status, startTime])
   @@index([status, paymentStatus])
@@ -175,17 +176,17 @@ model Stay {
 
 model StayMember {
   id            String            @id @default(uuid())
-  stayId        String            @map("stay_id")
-  name          String            @default("Persona")
-  startTime     DateTime          @default(now()) @map("start_time")
-  endTime       DateTime?         @map("end_time")
-  totalMinutes  Int?              @map("total_minutes")
-  timeCost      Decimal?          @map("time_cost") @db.Decimal(10, 2)
-  paidAmount    Decimal           @default(0.00) @map("paid_amount") @db.Decimal(10, 2)
-  status        StayMemberStatus  @default(ACTIVO)
-  paymentStatus StayPaymentStatus @default(PENDIENTE) @map("payment_status")
-  createdAt     DateTime          @default(now()) @map("created_at")
-  updatedAt     DateTime          @updatedAt @map("updated_at")
+  stayId        String            @map("estadia_id")
+  name          String            @default("Persona") @map("nombre")
+  startTime     DateTime          @default(now()) @map("hora_inicio")
+  endTime       DateTime?         @map("hora_fin")
+  totalMinutes  Int?              @map("minutos_totales")
+  timeCost      Decimal?          @map("costo_tiempo") @db.Decimal(10, 2)
+  paidAmount    Decimal           @default(0.00) @map("monto_pagado") @db.Decimal(10, 2)
+  status        StayMemberStatus  @default(ACTIVO) @map("estado")
+  paymentStatus StayPaymentStatus @default(PENDIENTE) @map("estado_pago")
+  createdAt     DateTime          @default(now()) @map("creado_en")
+  updatedAt     DateTime          @updatedAt @map("actualizado_en")
 
   stay           Stay            @relation(fields: [stayId], references: [id], onDelete: Restrict)
   payments       Payment[]
@@ -202,25 +203,25 @@ model StayMember {
 
 model CashShift {
   id               String      @id @default(uuid())
-  userId           String      @map("user_id")
-  closedByUserId   String?     @map("closed_by_user_id")
-  shiftType        ShiftType   @default(MANANA) @map("shift_type")
-  openedAt         DateTime    @default(now()) @map("opened_at")
-  closedAt         DateTime?   @map("closed_at")
-  initialCash      Decimal     @default(0.00) @map("initial_cash") @db.Decimal(10, 2)
-  expectedCash     Decimal?    @map("expected_cash") @db.Decimal(10, 2)
-  actualCash       Decimal?    @map("actual_cash") @db.Decimal(10, 2)
-  difference       Decimal?    @db.Decimal(10, 2)
-  subtotalCash     Decimal?    @map("subtotal_cash") @db.Decimal(10, 2)
+  userId           String      @map("usuario_id")
+  closedByUserId   String?     @map("usuario_cierre_id")
+  shiftType        ShiftType   @default(MANANA) @map("tipo_turno")
+  openedAt         DateTime    @default(now()) @map("abierto_en")
+  closedAt         DateTime?   @map("cerrado_en")
+  initialCash      Decimal     @default(0.00) @map("efectivo_inicial") @db.Decimal(10, 2)
+  expectedCash     Decimal?    @map("efectivo_esperado") @db.Decimal(10, 2)
+  actualCash       Decimal?    @map("efectivo_contado") @db.Decimal(10, 2)
+  difference       Decimal?    @db.Decimal(10, 2) @map("diferencia")
+  subtotalCash     Decimal?    @map("subtotal_efectivo") @db.Decimal(10, 2)
   subtotalQr       Decimal?    @map("subtotal_qr") @db.Decimal(10, 2)
   totalQr          Decimal?    @map("total_qr") @db.Decimal(10, 2)
-  totalSales       Decimal?    @map("total_sales") @db.Decimal(10, 2)
-  cashCarryover    Decimal?    @map("cash_carryover") @db.Decimal(10, 2)
-  cashCountDetails Json?       @map("cash_count_details")
-  status           ShiftStatus @default(ABIERTO)
-  notes            String?
-  createdAt        DateTime    @default(now()) @map("created_at")
-  updatedAt        DateTime    @updatedAt @map("updated_at")
+  totalSales       Decimal?    @map("total_ventas") @db.Decimal(10, 2)
+  cashCarryover    Decimal?    @map("fondo_siguiente_turno") @db.Decimal(10, 2)
+  cashCountDetails Json?       @map("detalle_arqueo")
+  status           ShiftStatus @default(ABIERTO) @map("estado")
+  notes            String? @map("notas")
+  createdAt        DateTime    @default(now()) @map("creado_en")
+  updatedAt        DateTime    @updatedAt @map("actualizado_en")
 
   openedBy  User           @relation("OpenedCashShifts", fields: [userId], references: [id], onDelete: Restrict)
   closedBy  User?          @relation("ClosedCashShifts", fields: [closedByUserId], references: [id], onDelete: SetNull)
@@ -235,15 +236,15 @@ model CashShift {
 
 model CashMovement {
   id          String           @id @default(uuid())
-  cashShiftId String           @map("cash_shift_id")
-  userId      String           @map("user_id")
-  type        CashMovementType
-  method      String           @default("EFECTIVO") @map("payment_method")
-  amount      Decimal          @db.Decimal(10, 2)
-  amountCash  Decimal?         @map("amount_cash") @db.Decimal(10, 2)
-  amountQr    Decimal?         @map("amount_qr") @db.Decimal(10, 2)
-  reason      String
-  createdAt   DateTime         @default(now()) @map("created_at")
+  cashShiftId String           @map("turno_caja_id")
+  userId      String           @map("usuario_id")
+  type        CashMovementType @map("tipo")
+  method      String           @default("EFECTIVO") @map("metodo_pago")
+  amount      Decimal          @db.Decimal(10, 2) @map("monto")
+  amountCash  Decimal?         @map("monto_efectivo") @db.Decimal(10, 2)
+  amountQr    Decimal?         @map("monto_qr") @db.Decimal(10, 2)
+  reason      String @map("motivo")
+  createdAt   DateTime         @default(now()) @map("creado_en")
 
   cashShift CashShift @relation(fields: [cashShiftId], references: [id], onDelete: Cascade)
   user      User      @relation(fields: [userId], references: [id], onDelete: Restrict)
@@ -254,31 +255,45 @@ model CashMovement {
   @@map("movimientos_caja")
 }
 
+model PaymentCheckout {
+  id                 String   @id @default(uuid())
+  stayId             String   @unique @map("estadia_id")
+  cutoffAt           DateTime @map("hora_corte")
+  pricingSchemeId    String   @map("tarifario_id")
+  pricingVersionName String   @map("nombre_version_tarifario")
+  members            Json @map("integrantes")
+
+  stay Stay @relation(fields: [stayId], references: [id], onDelete: Cascade)
+
+  @@map("cobros_pendientes")
+}
+
 model Payment {
   id                 String        @id @default(uuid())
-  paymentNumber      Int?          @map("payment_number")
-  stayId             String?       @map("stay_id")
-  stayMemberId       String?       @map("stay_member_id")
-  cashShiftId        String?       @map("cash_shift_id")
-  userId             String        @map("user_id")
-  peopleCount        Int           @default(1) @map("people_count")
-  startTime          DateTime?     @map("start_time")
-  endTime            DateTime?     @map("end_time")
-  totalMinutes       Int?          @map("total_minutes")
-  method             String
-  amount             Decimal       @db.Decimal(10, 2)
-  amountCash         Decimal?      @map("amount_cash") @db.Decimal(10, 2)
-  amountQr           Decimal?      @map("amount_qr") @db.Decimal(10, 2)
-  amountReceived     Decimal?      @map("amount_received") @db.Decimal(10, 2)
-  change             Decimal?      @db.Decimal(10, 2)
-  status             PaymentStatus @default(COMPLETADO)
-  isAmountModified   Boolean       @default(false) @map("is_amount_modified")
-  originalAmount     Decimal?      @map("original_amount") @db.Decimal(10, 2)
-  modificationReason String?       @map("modification_reason")
-  pricingSchemeId    String?       @map("pricing_scheme_id")
-  pricingVersionName String?       @map("pricing_version_name")
-  notes              String?
-  createdAt          DateTime      @default(now()) @map("created_at")
+  paymentNumber      Int?          @map("numero_pago")
+  stayId             String?       @map("estadia_id")
+  stayMemberId       String?       @map("integrante_estadia_id")
+  checkoutAttemptId  String?       @unique @map("intento_cobro_id")
+  cashShiftId        String?       @map("turno_caja_id")
+  userId             String        @map("usuario_id")
+  peopleCount        Int           @default(1) @map("cantidad_personas")
+  startTime          DateTime?     @map("hora_inicio")
+  endTime            DateTime?     @map("hora_fin")
+  totalMinutes       Int?          @map("minutos_totales")
+  method             String @map("metodo_pago")
+  amount             Decimal       @db.Decimal(10, 2) @map("monto")
+  amountCash         Decimal?      @map("monto_efectivo") @db.Decimal(10, 2)
+  amountQr           Decimal?      @map("monto_qr") @db.Decimal(10, 2)
+  amountReceived     Decimal?      @map("monto_recibido") @db.Decimal(10, 2)
+  change             Decimal?      @db.Decimal(10, 2) @map("cambio")
+  status             PaymentStatus @default(COMPLETADO) @map("estado")
+  isAmountModified   Boolean       @default(false) @map("monto_modificado")
+  originalAmount     Decimal?      @map("monto_original") @db.Decimal(10, 2)
+  modificationReason String?       @map("motivo_modificacion")
+  pricingSchemeId    String?       @map("tarifario_id")
+  pricingVersionName String?       @map("nombre_version_tarifario")
+  notes              String? @map("notas")
+  createdAt          DateTime      @default(now()) @map("creado_en")
 
   stay          Stay?          @relation(fields: [stayId], references: [id], onDelete: Restrict)
   stayMember    StayMember?    @relation(fields: [stayMemberId], references: [id], onDelete: Restrict)
@@ -300,18 +315,18 @@ model Payment {
 
 model PaymentDetail {
   id           String            @id @default(uuid())
-  paymentId    String            @map("payment_id")
-  type         PaymentDetailType @default(ESTADIA)
-  description  String
-  quantity     Int               @default(1)
-  unitPrice    Decimal           @map("unit_price") @db.Decimal(10, 2)
+  paymentId    String            @map("pago_id")
+  type         PaymentDetailType @default(ESTADIA) @map("tipo")
+  description  String @map("descripcion")
+  quantity     Int               @default(1) @map("cantidad")
+  unitPrice    Decimal           @map("precio_unitario") @db.Decimal(10, 2)
   subtotal     Decimal           @db.Decimal(10, 2)
-  startTime    DateTime?         @map("start_time")
-  endTime      DateTime?         @map("end_time")
-  totalMinutes Int?              @map("total_minutes")
-  stayMemberId String?           @map("stay_member_id")
-  orderItemId  String?           @map("order_item_id")
-  createdAt    DateTime          @default(now()) @map("created_at")
+  startTime    DateTime?         @map("hora_inicio")
+  endTime      DateTime?         @map("hora_fin")
+  totalMinutes Int?              @map("minutos_totales")
+  stayMemberId String?           @map("integrante_estadia_id")
+  orderItemId  String?           @map("item_pedido_id")
+  createdAt    DateTime          @default(now()) @map("creado_en")
 
   payment    Payment     @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   stayMember StayMember? @relation(fields: [stayMemberId], references: [id], onDelete: Restrict)
@@ -328,12 +343,12 @@ model PaymentDetail {
 
 model AuditLog {
   id        String   @id @default(uuid())
-  action    String
-  entity    String
-  entityId  String?  @map("entity_id")
-  userId    String?  @map("user_id")
-  details   Json?
-  createdAt DateTime @default(now()) @map("created_at")
+  action    String @map("accion")
+  entity    String @map("entidad")
+  entityId  String?  @map("entidad_id")
+  userId    String?  @map("usuario_id")
+  details   Json? @map("detalles")
+  createdAt DateTime @default(now()) @map("creado_en")
 
   user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
@@ -347,10 +362,10 @@ model AuditLog {
 
 model MenuCategory {
   id             String     @id @default(uuid())
-  name           String     @db.VarChar(80)
-  normalizedName String     @unique @map("normalized_name")
-  isArchived     Boolean    @default(false) @map("is_archived")
-  wasAssigned    Boolean    @default(false) @map("was_assigned")
+  name           String     @db.VarChar(80) @map("nombre")
+  normalizedName String     @unique @map("nombre_normalizado")
+  isArchived     Boolean    @default(false) @map("archivado")
+  wasAssigned    Boolean    @default(false) @map("tuvo_asignaciones")
   products       MenuItem[]
 
   @@map("categorias_menu")
@@ -358,22 +373,22 @@ model MenuCategory {
 
 model MenuItem {
   id              Int              @id @default(autoincrement())
-  name            String
-  description     String?
-  category        String           @default("BEBIDA_FRIA")
-  price           Decimal?         @db.Decimal(10, 2)
-  imageUrl        String?          @map("image_url")
-  isComplimentary Boolean          @default(true) @map("is_complimentary")
-  isAvailable     Boolean          @default(true) @map("is_available")
-  isAdditional    Boolean          @default(false) @map("is_additional")
-  isYapa          Boolean          @default(false) @map("is_yapa")
-  destination     FulfillmentDestination @default(COCINA)
-  complimentaryOrder Int          @default(2147483647) @map("complimentary_order")
-  additionalOrder    Int          @default(2147483647) @map("additional_order")
-  yapaOrder          Int          @default(2147483647) @map("yapa_order")
-  isArchived      Boolean          @default(false) @map("is_archived")
-  createdAt       DateTime         @default(now()) @map("created_at")
-  updatedAt       DateTime         @updatedAt @map("updated_at")
+  name            String @map("nombre")
+  description     String? @map("descripcion")
+  category        String           @default("BEBIDA_FRIA") @map("categoria_id")
+  price           Decimal?         @db.Decimal(10, 2) @map("precio")
+  imageUrl        String?          @map("url_imagen")
+  isComplimentary Boolean          @default(true) @map("es_cortesia")
+  isAvailable     Boolean          @default(true) @map("disponible")
+  isAdditional    Boolean          @default(false) @map("es_adicional")
+  isYapa          Boolean          @default(false) @map("es_yapa")
+  destination     FulfillmentDestination @default(COCINA) @map("destino")
+  complimentaryOrder Int          @default(2147483647) @map("orden_cortesia")
+  additionalOrder    Int          @default(2147483647) @map("orden_adicional")
+  yapaOrder          Int          @default(2147483647) @map("orden_yapa")
+  isArchived      Boolean          @default(false) @map("archivado")
+  createdAt       DateTime         @default(now()) @map("creado_en")
+  updatedAt       DateTime         @updatedAt @map("actualizado_en")
 
   menuCategory MenuCategory @relation(fields: [category], references: [id], onDelete: Restrict)
   orderItems   OrderItem[]
@@ -386,8 +401,8 @@ model MenuItem {
 
 model MenuItemPhoto {
   id         String   @id @db.Uuid
-  menuItemId Int      @unique @map("menu_item_id")
-  content    Bytes
+  menuItemId Int      @unique @map("producto_menu_id")
+  content    Bytes @map("contenido")
   menuItem   MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
 
   @@map("fotos_items_menu")
@@ -395,14 +410,14 @@ model MenuItemPhoto {
 
 model Order {
   id          String      @id @default(uuid())
-  stayId      String      @map("stay_id")
-  userId      String      @map("user_id")
-  batchNumber Int         @default(1) @map("batch_number")
-  status      OrderStatus @default(PENDIENTE)
-  notes       String?
-  sentAt      DateTime?   @map("sent_at")
-  createdAt   DateTime    @default(now()) @map("created_at")
-  updatedAt   DateTime    @updatedAt @map("updated_at")
+  stayId      String      @map("estadia_id")
+  userId      String      @map("usuario_id")
+  batchNumber Int         @default(1) @map("numero_comanda")
+  status      OrderStatus @default(PENDIENTE) @map("estado")
+  notes       String? @map("notas")
+  sentAt      DateTime?   @map("enviado_en")
+  createdAt   DateTime    @default(now()) @map("creado_en")
+  updatedAt   DateTime    @updatedAt @map("actualizado_en")
 
   stay  Stay        @relation(fields: [stayId], references: [id], onDelete: Cascade)
   user  User        @relation(fields: [userId], references: [id], onDelete: Restrict)
@@ -416,32 +431,32 @@ model Order {
 
 model OrderItem {
   id              String          @id @default(uuid())
-  orderId         String          @map("order_id")
-  menuItemId      Int             @map("menu_item_id")
-  quantity        Int             @default(1)
-  upsizeQuantity  Int             @default(0) @map("upsize_quantity")
-  unitPrice       Decimal         @default(0) @map("unit_price") @db.Decimal(10, 2)
-  destination     FulfillmentDestination @default(COCINA)
-  upsizeUnitPrice Decimal         @default(0.00) @map("upsize_unit_price") @db.Decimal(10, 2)
-  preparedRegularQuantity Int     @default(0) @map("prepared_regular_quantity")
-  preparedUpsizeQuantity  Int     @default(0) @map("prepared_upsize_quantity")
-  deliveredRegularQuantity Int    @default(0) @map("delivered_regular_quantity")
-  deliveredUpsizeQuantity  Int    @default(0) @map("delivered_upsize_quantity")
-  notes           String?
-  isComplimentary Boolean         @default(false) @map("is_complimentary")
-  yapaMemberId    String?         @map("yapa_member_id")
-  yapaAfterMinutes Int?           @map("yapa_after_minutes")
-  status          OrderItemStatus @default(PENDIENTE)
-  isPaid          Boolean         @default(false) @map("is_paid")
-  paidQuantity    Int             @default(0) @map("paid_quantity")
-  paidUpsizeQuantity Int          @default(0) @map("paid_upsize_quantity")
-  paidAt          DateTime?       @map("paid_at")
-  createdAt       DateTime        @default(now()) @map("created_at")
-  updatedAt       DateTime        @updatedAt @map("updated_at")
+  orderId         String          @map("pedido_id")
+  menuItemId      Int             @map("producto_menu_id")
+  quantity        Int             @default(1) @map("cantidad")
+  upsizeQuantity  Int             @default(0) @map("cantidad_agrandada")
+  unitPrice       Decimal         @default(0) @map("precio_unitario") @db.Decimal(10, 2)
+  destination     FulfillmentDestination @default(COCINA) @map("destino")
+  upsizeUnitPrice Decimal         @default(0.00) @map("precio_unitario_agrandado") @db.Decimal(10, 2)
+  preparedRegularQuantity Int     @default(0) @map("cantidad_normal_preparada")
+  preparedUpsizeQuantity  Int     @default(0) @map("cantidad_agrandada_preparada")
+  deliveredRegularQuantity Int    @default(0) @map("cantidad_normal_entregada")
+  deliveredUpsizeQuantity  Int    @default(0) @map("cantidad_agrandada_entregada")
+  notes           String? @map("notas")
+  isComplimentary Boolean         @default(false) @map("es_cortesia")
+  yapaMemberId    String?         @map("integrante_yapa_id")
+  yapaAfterMinutes Int?           @map("minutos_umbral_yapa")
+  status          OrderItemStatus @default(PENDIENTE) @map("estado")
+  isPaid          Boolean         @default(false) @map("pagado")
+  paidQuantity    Int             @default(0) @map("cantidad_pagada")
+  paidUpsizeQuantity Int          @default(0) @map("cantidad_agrandada_pagada")
+  paidAt          DateTime?       @map("pagado_en")
+  createdAt       DateTime        @default(now()) @map("creado_en")
+  updatedAt       DateTime        @updatedAt @map("actualizado_en")
 
   order          Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
   menuItem       MenuItem        @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
-  paymentId      String?         @map("payment_id")
+  paymentId      String?         @map("pago_id")
   payment        Payment?        @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   paymentDetails PaymentDetail[]
   yapaMember     StayMember?      @relation("YapaMember", fields: [yapaMemberId], references: [id], onDelete: Restrict)
@@ -458,17 +473,17 @@ model OrderItem {
 
 model PricingScheme {
   id              String        @id @default(uuid())
-  name            String
-  description     String?
-  isActive        Boolean       @default(false) @map("is_active")
-  startDate       DateTime      @default(now()) @map("start_date")
-  endDate         DateTime?     @map("end_date")
-  allDayRate      Decimal       @default(30.00) @map("all_day_rate") @db.Decimal(10, 2)
-  drinksPerPerson Int           @default(1) @map("drinks_per_person")
-  upsizePrice     Decimal       @default(4.00) @map("upsize_price") @db.Decimal(10, 2)
-  createdById     String?       @map("created_by_id")
-  createdAt       DateTime      @default(now()) @map("created_at")
-  updatedAt       DateTime      @updatedAt @map("updated_at")
+  name            String @map("nombre")
+  description     String? @map("descripcion")
+  isActive        Boolean       @default(false) @map("activo")
+  startDate       DateTime      @default(now()) @map("fecha_inicio")
+  endDate         DateTime?     @map("fecha_fin")
+  allDayRate      Decimal       @default(30.00) @map("tarifa_dia_completo") @db.Decimal(10, 2)
+  drinksPerPerson Int           @default(1) @map("bebidas_por_persona")
+  upsizePrice     Decimal       @default(4.00) @map("precio_agrandado") @db.Decimal(10, 2)
+  createdById     String?       @map("usuario_creador_id")
+  createdAt       DateTime      @default(now()) @map("creado_en")
+  updatedAt       DateTime      @updatedAt @map("actualizado_en")
 
   createdBy User?         @relation("CreatedPricingSchemes", fields: [createdById], references: [id], onDelete: SetNull)
   tiers     PricingTier[]
@@ -481,11 +496,11 @@ model PricingScheme {
 
 model PricingTier {
   id              String        @id @default(uuid())
-  pricingSchemeId String        @map("pricing_scheme_id")
-  fromMinutes     Int           @map("from_minutes")
-  toMinutes       Int           @map("to_minutes")
-  price           Decimal       @db.Decimal(10, 2)
-  orderIndex      Int           @default(0) @map("order_index")
+  pricingSchemeId String        @map("tarifario_id")
+  fromMinutes     Int           @map("desde_minutos")
+  toMinutes       Int           @map("hasta_minutos")
+  price           Decimal       @db.Decimal(10, 2) @map("precio")
+  orderIndex      Int           @default(0) @map("orden")
 
   pricingScheme PricingScheme @relation(fields: [pricingSchemeId], references: [id], onDelete: Cascade)
 
@@ -495,9 +510,9 @@ model PricingTier {
 
 model PricingPerk {
   id              String        @id @default(uuid())
-  pricingSchemeId String        @map("pricing_scheme_id")
-  afterMinutes    Int           @map("after_minutes")
-  description     String
+  pricingSchemeId String        @map("tarifario_id")
+  afterMinutes    Int           @map("despues_de_minutos")
+  description     String @map("descripcion")
 
   pricingScheme PricingScheme @relation(fields: [pricingSchemeId], references: [id], onDelete: Cascade)
 

@@ -41,6 +41,11 @@ export class OrderItemPaymentDto {
 
 export class CreatePaymentDto {
   @IsOptional()
+  @IsString()
+  @MaxLength(40000)
+  checkoutToken?: string;
+
+  @IsOptional()
   @IsUUID('all', { message: 'La estadía indicada no es válida' })
   stayId?: string;
 

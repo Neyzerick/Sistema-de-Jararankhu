@@ -4,6 +4,7 @@ import {
   Post,
   Body,
   Patch,
+  BadRequestException,
   Param,
   Query,
   UseGuards,
@@ -13,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { PaymentsService } from './payments.service.js';
 import { CreatePaymentDto } from './dto/create-payment.dto.js';
+import { CreateCheckoutDto, RefreshCheckoutDto } from './dto/create-checkout.dto.js';
 import { UpdatePaymentMethodDto } from './dto/update-payment-method.dto.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
@@ -30,7 +32,22 @@ export class PaymentsController {
     @Body() dto: CreatePaymentDto,
     @CurrentUser('sub') currentUserId: string,
   ) {
+    if (!dto.checkoutToken && (dto.stayId || dto.stayMemberId || dto.stayMemberIds?.length || dto.orderItems?.length || dto.orderItemIds?.length)) {
+      throw new BadRequestException('Abre el cobro desde Caja para fijar el importe antes de confirmar');
+    }
     return this.paymentsService.processPayment(dto, currentUserId);
+  }
+
+  @Post('checkouts')
+  @Roles('ADMINISTRADOR', 'CAJERO')
+  openCheckout(@Body() dto: CreateCheckoutDto, @CurrentUser('sub') userId: string) {
+    return this.paymentsService.openCheckout(dto, userId);
+  }
+
+  @Post('checkouts/refresh')
+  @Roles('ADMINISTRADOR', 'CAJERO')
+  refreshCheckout(@Body() dto: RefreshCheckoutDto, @CurrentUser('sub') userId: string) {
+    return this.paymentsService.refreshCheckout(dto.checkoutToken, userId);
   }
 
   @Get('pending')

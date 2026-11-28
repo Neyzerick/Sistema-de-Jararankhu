@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ArrowDownRight,
@@ -20,7 +20,7 @@ import { consultarApi } from '@/lib/cliente-api';
 import { obtenerMensajeError } from '@/lib/errores';
 import { MovimientoEditable, ModalMovimiento } from '@/components/caja/modal-movimiento';
 import { ModalArqueo } from '@/components/caja/modal-arqueo';
-import { ModalCobro, EstadiaPendiente } from '@/components/caja/modal-cobro';
+import { ModalCobro, EstadiaPendiente, type EstadiaParaCobrar } from '@/components/caja/modal-cobro';
 import { ModalRegistrarGrupo, FormularioRegistroGrupo } from '@/components/estadias/modal-registrar-grupo';
 import { ModalRegistrarVentaExterna, FormularioVentaExterna } from '@/components/caja/modal-registrar-venta-externa';
 import type { Tarifario } from '@/lib/tarifas-estadia';
@@ -38,6 +38,12 @@ import { PestanaMovimientos } from '@/components/caja/pestana-movimientos';
 import { PestanaCobros } from '@/components/caja/pestana-cobros';
 import { TarjetaVentaExterna } from '@/components/caja/tarjeta-venta-externa';
 import { TarjetaEstadiaPendiente } from '@/components/caja/tarjeta-estadia-pendiente';
+
+interface VistaCobro {
+  stay: EstadiaPendiente;
+  members: { id: string; name: string; totalMinutes: number; timeCost: number }[];
+  checkoutToken: string;
+}
 
 const crearFormularioRegistroGrupo = (): FormularioRegistroGrupo => ({
   cantidadPersonas: 1,
@@ -147,7 +153,8 @@ export default function PaginaCaja() {
   const [editandoEfectivoInicial, establecerEditandoEfectivoInicial] = useState(false);
   const [entradaCorreccionEfectivo, establecerEntradaCorreccionEfectivo] = useState('');
   const [guardandoEfectivoInicial, establecerGuardandoEfectivoInicial] = useState(false);
-  const [estadiaParaCobrar, establecerEstadiaParaCobrar] = useState<EstadiaPendiente | null>(null);
+  const [estadiaParaCobrar, establecerEstadiaParaCobrar] = useState<EstadiaParaCobrar | null>(null);
+  const abriendoCobro = useRef(false);
 
   // Comprobante / recibo en pestaña de cobros
   const [pagoDelComprobante, establecerPagoDelComprobante] = useState<PagoTurno | null>(null);
@@ -206,88 +213,44 @@ export default function PaginaCaja() {
     });
   };
 
-  // Cobro unificado: Abrir modal de cobro calculando el tiempo hasta este momento (sin detener integrantes hasta confirmar el pago)
-  const cobrarIntegrantesSeleccionados = (estadia: EstadiaPendiente) => {
-    const idsIntegrantesSeleccionados = integrantesSeleccionadosPorEstadia[estadia.id] || [];
-    const integrantesPendientes = (estadia.members || []).filter((m) => m.paymentStatus !== 'PAGADO');
-    const productosPendientes = (estadia.additionalOrders || []).filter((o) => !o.isPaid);
-    const tieneCargosRestantes = productosPendientes.length > 0 || (estadia.pendingTvFee ?? 0) > 0;
-    if (idsIntegrantesSeleccionados.length === 0 && (integrantesPendientes.length > 0 || !tieneCargosRestantes)) return;
+  const mostrarCobro = ({ stay: estadia, members: seleccionados, checkoutToken }: VistaCobro) => {
+    const pendientes = (estadia.members ?? []).filter((integrante) => integrante.paymentStatus !== 'PAGADO');
+    const grupoCompleto = pendientes.length === seleccionados.length;
+    establecerEstadiaParaCobrar({
+      ...estadia,
+      checkoutToken,
+      clientName: obtenerEtiquetaGrupo(estadia),
+      peopleCount: seleccionados.length,
+      stayMemberIds: seleccionados.map(({ id }) => id),
+      selectedMembersList: seleccionados,
+      selectedOrderItemIds: grupoCompleto ? estadia.additionalOrders?.filter((producto) => !producto.isPaid).map(({ id }) => id) : [],
+      isFullGroup: grupoCompleto,
+    });
+  };
 
+  const abrirCobro = async (estadia: EstadiaPendiente, idsIntegrantes: string[]) => {
+    if (abriendoCobro.current) return;
+    abriendoCobro.current = true;
+    establecerMensajeError(null);
     try {
-      establecerMensajeError(null);
-
-      // Determinar si están seleccionados todos los impagos del grupo
-      const todosLosPendientesSeleccionados = integrantesPendientes.every((m) => idsIntegrantesSeleccionados.includes(m.id));
-
-      const ahora = new Date();
-      const listaIntegrantes = (estadia.members || []).filter((m) => idsIntegrantesSeleccionados.includes(m.id));
-      const ventaExterna = esVentaExterna(estadia);
-
-      establecerEstadiaParaCobrar({
-        id: estadia.id,
-        stayId: estadia.id,
-        clientName: obtenerEtiquetaGrupo(estadia),
-        peopleCount: listaIntegrantes.length,
-        totalMinutes: estadia.totalMinutes,
-        isExternalSale: ventaExterna,
-        notes: estadia.notes,
-        stayMemberIds: idsIntegrantesSeleccionados,
-        selectedMembersList: listaIntegrantes.map((m) => {
-          const minutos =
-            m.status === 'FINALIZADO' && m.totalMinutes
-              ? m.totalMinutes
-              : Math.max(1, Math.ceil((ahora.getTime() - new Date(m.startTime).getTime()) / 60000));
-          return {
-            id: m.id,
-            name: m.name,
-            totalMinutes: ventaExterna ? 0 : minutos,
-            timeCost: m.timeCost,
-            status: m.status,
-          };
-        }),
-        additionalOrders: estadia.additionalOrders,
-        pendingTvFee: estadia.pendingTvFee,
-        selectedOrderItemsList: todosLosPendientesSeleccionados ? productosPendientes : [],
-        selectedOrderItemIds: todosLosPendientesSeleccionados ? productosPendientes.map((p) => p.id) : [],
-        isFullGroup: todosLosPendientesSeleccionados,
+      const cobro = await consultarApi<VistaCobro>('/payments/checkouts', {
+        method: 'POST',
+        body: JSON.stringify({ stayId: estadia.id, stayMemberIds: idsIntegrantes }),
       });
+      mostrarCobro(cobro);
     } catch (errorCapturado) {
-      establecerMensajeError(obtenerMensajeError(errorCapturado, 'Error al abrir el cobro de las personas seleccionadas'));
+      establecerMensajeError(obtenerMensajeError(errorCapturado, 'No se pudo abrir el cobro'));
+      void cargarDatos();
+    } finally {
+      abriendoCobro.current = false;
     }
   };
 
-  // Cobro específico de Venta Externa (sin cálculo de permanencia en sala)
-  const cobrarVentaExterna = (estadia: EstadiaPendiente) => {
-    try {
-      establecerMensajeError(null);
-      const productosPendientes = (estadia.additionalOrders || []).filter((o) => !o.isPaid);
-      const idsIntegrantes = (estadia.members || []).map((m) => m.id);
+  const cobrarIntegrantesSeleccionados = (estadia: EstadiaPendiente) =>
+    abrirCobro(estadia, integrantesSeleccionadosPorEstadia[estadia.id] ?? []);
 
-      establecerEstadiaParaCobrar({
-        id: estadia.id,
-        stayId: estadia.id,
-        clientName: obtenerEtiquetaGrupo(estadia),
-        peopleCount: 1,
-        totalMinutes: estadia.totalMinutes || 0,
-        isExternalSale: true,
-        notes: estadia.notes,
-        stayMemberIds: idsIntegrantes,
-        selectedMembersList: (estadia.members || []).map((m) => ({
-          id: m.id,
-          name: m.name,
-          totalMinutes: 0,
-          status: m.status,
-        })),
-        additionalOrders: estadia.additionalOrders,
-        selectedOrderItemsList: productosPendientes,
-        selectedOrderItemIds: productosPendientes.map((p) => p.id),
-        isFullGroup: true,
-      });
-    } catch (errorCapturado) {
-      establecerMensajeError(obtenerMensajeError(errorCapturado, 'Error al abrir cobro de venta externa'));
-    }
-  };
+  const cobrarVentaExterna = (estadia: EstadiaPendiente) =>
+    abrirCobro(estadia, (estadia.members ?? []).filter((integrante) => integrante.paymentStatus !== 'PAGADO').map(({ id }) => id));
 
   // Registro de grupo sin iniciar el reloj; el siguiente paso es elegir pedidos.
   const registrarGrupoDesdeCaja = async (e: React.FormEvent) => {
@@ -952,6 +915,12 @@ export default function PaginaCaja() {
           abierto={!!estadiaParaCobrar}
           tarifarioActivo={tarifarioActivo}
           alCerrar={() => establecerEstadiaParaCobrar(null)}
+          alActualizarCobro={async () => {
+            const actualizado = await consultarApi<VistaCobro>('/payments/checkouts/refresh', {
+              method: 'POST', body: JSON.stringify({ checkoutToken: estadiaParaCobrar.checkoutToken }),
+            });
+            mostrarCobro(actualizado);
+          }}
           alCompletar={() => {
             const idEstadiaActual = estadiaParaCobrar.stayId || estadiaParaCobrar.id;
             establecerIntegrantesSeleccionadosPorEstadia((anterior) => ({

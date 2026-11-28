@@ -1,5 +1,7 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
 import { PaymentMethodEnum } from './dto/create-payment.dto.js';
 import { PaymentsService } from './payments.service.js';
 
@@ -27,6 +29,7 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
 
   beforeEach(() => {
     mockPrisma = {
+      $queryRaw: vi.fn(),
       cashShift: {
         findFirst: vi.fn().mockResolvedValue({ id: 'shift-1', status: 'ABIERTO' }),
       },
@@ -79,7 +82,87 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
       getPerksForMinutes: vi.fn().mockReturnValue([]),
     };
 
-    paymentsService = new PaymentsService(mockPrisma, mockAudit, mockPricingService);
+    paymentsService = new PaymentsService(mockPrisma, mockAudit, mockPricingService,
+      new ConfigService({ JWT_SECRET: 'solo-para-pruebas' }), new JwtService({ signOptions: { expiresIn: '1h' } }));
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  function prepareCheckout(memberIds: string[]) {
+    const startTime = new Date('2026-11-27T13:00:00Z');
+    const members = memberIds.map((id) => ({ id, name: id, stayId: 'stay-1', startTime,
+      status: 'ACTIVO', paymentStatus: 'PENDIENTE' }));
+    const stay = { id: 'stay-1', status: 'ACTIVA', paymentStatus: 'PENDIENTE',
+      paidAmount: 0, startTime, peopleCount: members.length, members, orders: [] };
+    mockPrisma.stay.findUnique.mockResolvedValue(stay);
+    mockPrisma.stay.findMany.mockResolvedValue([stay]);
+    mockPrisma.stayMember.findMany.mockImplementation(async ({ where }) => members
+      .filter(({ id, paymentStatus }) => where.id ? where.id.in.includes(id) : paymentStatus !== 'PAGADO')
+      .map((member) => ({ ...member, stay })));
+    mockPrisma.stayMember.update.mockImplementation(async ({ where, data }) =>
+      Object.assign(members.find(({ id }) => id === where.id)!, data));
+    mockPrisma.stayMember.count.mockImplementation(async ({ where }) =>
+      members.filter(({ id, paymentStatus }) => !where.id?.notIn.includes(id) && paymentStatus !== 'PAGADO').length);
+    mockPrisma.payment.create.mockResolvedValue({ id: 'payment-1' });
+    mockPrisma.payment.findUniqueOrThrow.mockResolvedValue({ id: 'payment-1', amount: 6, details: [], stay });
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-27T14:04:00Z'));
+    return stay;
+  }
+
+  it('cobra solo al integrante elegido con los minutos fijados antes de que cambie el tramo', async () => {
+    const stay = prepareCheckout(['Ana', 'Luis']);
+    const first = await paymentsService.openCheckout({ stayId: stay.id, stayMemberIds: ['Ana'] }, 'cashier');
+    expect(first.members).toEqual([{ id: 'Ana', name: 'Ana', totalMinutes: 64, timeCost: 6 }]);
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+    expect(mockAudit.log).not.toHaveBeenCalled();
+
+    vi.setSystemTime(new Date('2026-11-27T14:07:00Z'));
+    mockPricingService.getPriceForMinutes.mockReturnValue(7);
+    await paymentsService.processPayment({ stayId: stay.id, checkoutToken: first.checkoutToken,
+      stayMemberIds: ['Ana'], amount: 6, method: PaymentMethodEnum.QR }, 'cashier');
+    expect(mockPrisma.paymentDetail.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      stayMemberId: 'Ana', totalMinutes: 64, endTime: new Date('2026-11-27T14:04:00Z'), subtotal: 6,
+    }) });
+    expect(mockPrisma.stayMember.update).toHaveBeenCalledOnce();
+    expect(stay.members[1].paymentStatus).toBe('PENDIENTE');
+  });
+
+  it('la lista de Caja sigue mostrando el tiempo actual y abrir otro cobro toma un corte nuevo', async () => {
+    const stay = prepareCheckout(['Ana']);
+    const first = await paymentsService.openCheckout({ stayId: stay.id, stayMemberIds: ['Ana'] }, 'cashier');
+    vi.setSystemTime(new Date('2026-11-27T14:08:00Z'));
+    mockPricingService.getPriceForMinutes.mockReturnValue(7);
+    const [pending] = await paymentsService.getPendingStays();
+    expect(pending.members[0]).toMatchObject({ elapsedMinutes: 68, status: 'ACTIVO', paymentStatus: 'PENDIENTE' });
+    expect(pending).not.toHaveProperty('checkoutToken');
+    const next = await paymentsService.openCheckout({ stayId: stay.id, stayMemberIds: ['Ana'] }, 'cashier');
+    expect(next.checkoutToken).not.toEqual(first.checkoutToken);
+    expect(next.members[0]).toMatchObject({ totalMinutes: 68, timeCost: 7 });
+  });
+
+  it('actualiza los cargos dentro de la ventana conservando el mismo corte', async () => {
+    const stay = prepareCheckout(['Ana']);
+    const first = await paymentsService.openCheckout({ stayId: stay.id, stayMemberIds: ['Ana'] }, 'cashier');
+    stay.paidAmount = 4;
+    const dto = { stayId: stay.id, checkoutToken: first.checkoutToken,
+      stayMemberIds: ['Ana'], amount: 6, method: PaymentMethodEnum.QR };
+    await expect(paymentsService.processPayment(dto, 'cashier')).rejects.toThrow('La cuenta cambió');
+    expect(mockPrisma.payment.create).not.toHaveBeenCalled();
+    const refreshed = await paymentsService.refreshCheckout(first.checkoutToken, 'cashier');
+    expect(refreshed.checkoutToken).not.toEqual(first.checkoutToken);
+    expect(refreshed.members[0]).toMatchObject({ totalMinutes: 64, timeCost: 6 });
+  });
+
+  it('rechaza usar el corte con otro cajero, otros integrantes o un token modificado', async () => {
+    const stay = prepareCheckout(['Ana', 'Luis']);
+    const { checkoutToken } = await paymentsService.openCheckout({ stayId: stay.id, stayMemberIds: ['Ana'] }, 'cashier');
+    const dto = { stayId: stay.id, checkoutToken, stayMemberIds: ['Ana'], amount: 6, method: PaymentMethodEnum.QR };
+    await expect(paymentsService.processPayment(dto, 'another-user')).rejects.toThrow('Vuelve a abrir');
+    await expect(paymentsService.processPayment({ ...dto, stayMemberIds: ['Luis'] }, 'cashier')).rejects.toThrow('integrantes elegidos');
+    const [header, payload, signature] = checkoutToken.split('.');
+    await expect(paymentsService.processPayment({ ...dto, checkoutToken: `${header}.${payload}.${signature.slice(1)}` }, 'cashier')).rejects.toThrow('Vuelve a abrir');
+    expect(mockPrisma.payment.create).not.toHaveBeenCalled();
   });
 
   it('debe bloquear el cobro si no existe ningún tarifario activo en la base de datos', async () => {
