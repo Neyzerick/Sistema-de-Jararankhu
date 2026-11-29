@@ -5,15 +5,19 @@ import { ESTILOS_SECCION_MENU } from '@/components/etiqueta-seccion-menu';
 
 export function TarjetaProductoPedido({
   elemento,
+  cantidad = elemento.quantity,
   alEditar,
   alEliminar,
 }: {
   elemento: DatosProductoPedido;
+  cantidad?: number;
   alEditar: () => void;
   alEliminar: () => void;
 }) {
   const puedeEditar = elemento.status === 'PENDIENTE';
   const seccion = seccionDelItem(elemento);
+  const editar = cantidad > elemento.quantity ? 'Editar una unidad' : 'Editar';
+  const eliminar = cantidad > elemento.quantity ? 'Eliminar una unidad' : 'Eliminar';
 
   return (
     <div className="flex justify-center items-center gap-1.5 p-3 rounded-2xl bg-white/4 border border-white/8 mb-2">
@@ -45,15 +49,15 @@ export function TarjetaProductoPedido({
       {puedeEditar && (
         <div className="flex items-center gap-1 shrink-0">
           <span className={`shrink-0 rounded-xl px-2.5 py-1 text-center leading-none ${ESTILOS_SECCION_MENU[seccion].tono}`}>
-            <strong className="text-sm font-black">{elemento.quantity}</strong>
-            <span className="ml-1 text-[9px] font-bold uppercase">{elemento.quantity === 1 ? 'unidad' : 'unidades'}</span>
+            <strong className="text-sm font-black">{cantidad}</strong>
+            <span className="ml-1 text-[9px] font-bold uppercase">{cantidad === 1 ? 'unidad' : 'unidades'}</span>
           </span>
           <button
             type="button"
             onClick={alEditar}
             className="rounded-lg bg-white/8 p-1.5 text-slate-400 transition hover:bg-white/15 hover:text-white"
-            title="Editar"
-            aria-label="Editar"
+            title={editar}
+            aria-label={editar}
           >
             <Pencil className="h-3.5 w-3.5" />
           </button>
@@ -61,8 +65,8 @@ export function TarjetaProductoPedido({
             type="button"
             onClick={alEliminar}
             className="rounded-lg bg-rose-500/10 p-1.5 text-rose-400 transition hover:bg-rose-500/25"
-            title="Eliminar"
-            aria-label="Eliminar"
+            title={eliminar}
+            aria-label={eliminar}
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>

@@ -577,9 +577,9 @@ export class CashService {
       day: '2-digit',
     }).format(new Date());
 
-    // Los cajeros solo tienen visibilidad de los movimientos del mismo día civil (Bolivia UTC-4) y sin filtrar por turnos externos
+    // Para el cajero, el día civil de Bolivia prevalece sobre la fecha solicitada.
     const effectiveDate = isAdmin ? (filters.date || undefined) : todayBolivia;
-    const effectiveShiftType = isAdmin ? filters.shiftType : undefined;
+    const effectiveShiftType = filters.shiftType;
 
     const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.trunc(limit), 1), 100) : 50;
     const safeOffset = Number.isFinite(offset) ? Math.max(Math.trunc(offset), 0) : 0;
@@ -615,7 +615,7 @@ export class CashService {
         where,
         take: safeLimit,
         skip: safeOffset,
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         include: {
           user: {
             select: {

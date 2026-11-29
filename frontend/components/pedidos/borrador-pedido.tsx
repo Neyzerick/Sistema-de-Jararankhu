@@ -1,7 +1,11 @@
 import { EstadoPedido } from '@/components/estado-pedido';
+import { useSesion } from '@/components/proveedor-sesion';
+import { permiteAccesoRuta } from '@/lib/permisos-sesion';
+import Link from 'next/link';
 import { useMemo } from 'react';
-import { ArrowLeft, Bell, ClipboardList, Coffee, GlassWater, Play, Sparkles } from 'lucide-react';
+import { ArrowLeft, Banknote, Bell, ClipboardList, Coffee, GlassWater, Play, Sparkles } from 'lucide-react';
 import { TarjetaProductoPedido } from './tarjeta-producto-pedido';
+import { agruparYapitas } from './agrupar-yapitas';
 import type { EstadoPedidos } from './use-pedidos';
 
 interface PropiedadesBorradorPedido {
@@ -11,6 +15,7 @@ interface PropiedadesBorradorPedido {
 }
 
 export function BorradorPedido({ pedidos, pendienteDeInicio, esVentaExterna }: PropiedadesBorradorPedido) {
+  const { usuario } = useSesion();
   const {
     pedidoActual,
     cargandoPedido: cargaPedidoEnCurso,
@@ -34,6 +39,11 @@ export function BorradorPedido({ pedidos, pendienteDeInicio, esVentaExterna }: P
     const pendiente = pedidoActual.items.filter((i) => i.status === 'PENDIENTE').length;
     return { total, complimentary: cortesia, pending: pendiente };
   }, [pedidoActual]);
+  const yapitas = agruparYapitas(pedidoActual?.items ?? []);
+  const grupo = pedidos.grupoSeleccionado;
+  const mostrarCobro = esVentaExterna && grupo?.orders.some(pedido => pedido.sentAt && pedido.status !== 'CANCELADO') &&
+    resumenPedido.total === 0 && !cargaPedidoEnCurso && idProductoQueSeAgrega === null && !envioEnCurso &&
+    permiteAccesoRuta('/dashboard/cash', usuario);
 
   return (
     <>
@@ -92,14 +102,14 @@ export function BorradorPedido({ pedidos, pendienteDeInicio, esVentaExterna }: P
               </div>
             )}
 
-            {pedidoActual.items.some((elemento) => elemento.yapaMemberId) && (
+            {yapitas.size > 0 && (
               <div>
                 <p className="mb-1.5 flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-widest text-menu-yapa">
                   <Sparkles aria-hidden="true" className="size-3" /> Yapitas
                 </p>
-                {pedidoActual.items.filter((elemento) => elemento.yapaMemberId).map((elemento) => (
-                  <TarjetaProductoPedido key={elemento.id} elemento={elemento}
-                    alEditar={() => abrirEditorProducto(elemento)} alEliminar={() => quitarProducto(elemento.id)} />
+                {Array.from(yapitas, ([clave, { unidad, cantidad }]) => (
+                  <TarjetaProductoPedido key={clave} elemento={unidad} cantidad={cantidad}
+                    alEditar={() => abrirEditorProducto(unidad)} alEliminar={() => quitarProducto(unidad.id)} />
                 ))}
               </div>
             )}
@@ -147,7 +157,7 @@ export function BorradorPedido({ pedidos, pendienteDeInicio, esVentaExterna }: P
             <button
               type="button"
               onClick={iniciarEstadia}
-              disabled={inicioEnCurso || registroEnCancelacion}
+              disabled={inicioEnCurso || registroEnCancelacion || (esVentaExterna && (!resumenPedido.total || idProductoQueSeAgrega !== null))}
               className={`flex-1 flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-black text-white shadow-lg transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 ${esVentaExterna
                 ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-[#34d399]'
                 : 'bg-gradient-to-r from-[#086CA2] via-[#C659A2] to-[#F86A7B]'
@@ -156,7 +166,7 @@ export function BorradorPedido({ pedidos, pendienteDeInicio, esVentaExterna }: P
               <Play className="h-4 w-4" /> {inicioEnCurso
                 ? 'Confirmando...'
                 : esVentaExterna
-                  ? resumenPedido.total > 0 ? `Confirmar y enviar pedido (${resumenPedido.total})` : 'Confirmar pedido'
+                  ? `Enviar pedido (${resumenPedido.total})`
                   : resumenPedido.total > 0 ? `Iniciar y enviar pedido (${resumenPedido.total})` : 'Iniciar estadía'
               }
             </button>
@@ -169,7 +179,12 @@ export function BorradorPedido({ pedidos, pendienteDeInicio, esVentaExterna }: P
               + Agregar más bebidas
             </button>
 
-            <button
+            {mostrarCobro && grupo ? (
+              <Link href={`/dashboard/cash?cobrar=${encodeURIComponent(grupo.id)}`}
+                className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-xs font-black text-white hover:bg-emerald-500">
+                <Banknote className="h-4 w-4" /> Cobrar pedido
+              </Link>
+            ) : <button
               onClick={enviarACocina}
               disabled={
                 !pedidoActual ||
@@ -181,8 +196,8 @@ export function BorradorPedido({ pedidos, pendienteDeInicio, esVentaExterna }: P
               className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#086CA2] via-[#C659A2] to-[#F86A7B] py-2.5 text-xs font-black text-white shadow-lg transition active:scale-95 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Bell className="h-4 w-4" />
-              Enviar pedido{resumenPedido.pending > 0 ? ` (${resumenPedido.pending} nuevas)` : ''}
-            </button>
+              Enviar pedido{esVentaExterna ? ` (${resumenPedido.total})` : resumenPedido.pending > 0 ? ` (${resumenPedido.pending} nuevas)` : ''}
+            </button>}
           </>}
         </div>
       </div>

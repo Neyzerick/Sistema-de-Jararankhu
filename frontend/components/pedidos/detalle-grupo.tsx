@@ -1,4 +1,5 @@
 import { EstadoPedido, ESTADO_PEDIDO } from '@/components/estado-pedido';
+import { useSesion } from '@/components/proveedor-sesion';
 import { Bell, CheckCircle2, ChevronUp, ClipboardList, Clock3, Coffee, Receipt, ShoppingBag, Sparkles, Users } from 'lucide-react';
 import type { GrupoActivo } from './tipos-pedido';
 import { obtenerAvanceProducto } from './avance-pedido';
@@ -8,6 +9,7 @@ import { BorradorPedido } from './borrador-pedido';
 import type { EstadoPedidos } from './use-pedidos';
 import { estadoYapa } from './estado-yapa';
 import { AvisosYapa } from './avisos-yapa';
+import { agruparYapitas } from './agrupar-yapitas';
 
 export function DetalleGrupo({ pedidos, grupo }: { pedidos: EstadoPedidos; grupo: GrupoActivo }) {
   const {
@@ -19,6 +21,8 @@ export function DetalleGrupo({ pedidos, grupo }: { pedidos: EstadoPedidos; grupo
   } = pedidos;
   const pendienteDeInicio = grupo.status === 'PENDIENTE';
   const ventaExterna = esVentaExterna(grupo);
+  const { tieneRol } = useSesion();
+  const puedeEntregar = !ventaExterna || tieneRol('MESERO') || tieneRol('ADMINISTRADOR');
   const referencia = ventaExterna ? obtenerReferenciaVentaExterna(grupo.clientName) : '';
   // Todos los batches enviados (ya con sentAt) del grupo actual
   const comandasYaEnviadas = (grupo.orders || [])
@@ -127,10 +131,11 @@ export function DetalleGrupo({ pedidos, grupo }: { pedidos: EstadoPedidos; grupo
             </p>
           </div>
         ))}
-        {!ventaExterna && <AvisosYapa {...estadoYapa(grupo, pedidos.horaCalculoYapa)} />}
+        {!ventaExterna && <AvisosYapa {...estadoYapa(grupo, pedidos.horaCalculoYapa)} mostrarCompletadas />}
 
         {/* ── PEDIDOS ACTIVOS (EN_PREPARACION / LISTO) ── */}
         {comandasActivasVisibles.map((comanda) => {
+          const yapitas = agruparYapitas(comanda.items);
           const totalesComanda = comanda.items.reduce(
             (totales, elemento) => {
               const avance = obtenerAvanceProducto(elemento);
@@ -168,7 +173,7 @@ export function DetalleGrupo({ pedidos, grupo }: { pedidos: EstadoPedidos; grupo
                   <EstadoPedido estado={estado} etiqueta={etiqueta} claseCss="rounded-full px-2 py-0.5 text-[10px] font-bold" />
                 </div>
                 {/* Botón entregar preparados de este pedido */}
-                {totalesComanda.readyToDeliver > 0 && (
+                {puedeEntregar && totalesComanda.readyToDeliver > 0 && (
                   <button
                     type="button"
                     onClick={() => entregarTodoLoPreparado(comanda)}
@@ -196,12 +201,16 @@ export function DetalleGrupo({ pedidos, grupo }: { pedidos: EstadoPedidos; grupo
                     ))}
                   </div>
                 )}
-                {comanda.items.some((elemento) => elemento.yapaMemberId) && (
+                {yapitas.size > 0 && (
                   <div>
                     <p className="mb-1 flex items-center gap-1 text-[9px] font-extrabold uppercase tracking-widest text-menu-yapa">
                       <Sparkles aria-hidden="true" className="size-3" /> Yapitas
                     </p>
-                    {comanda.items.filter((elemento) => elemento.yapaMemberId).map((elemento) => <FilaProductoEnviado key={elemento.id} elemento={elemento} />)}
+                    {Array.from(yapitas, ([clave, { unidad, cantidad, preparadas, entregadas }]) => (
+                      <FilaProductoEnviado key={clave} elemento={{
+                        ...unidad, quantity: cantidad, preparedRegularQuantity: preparadas, deliveredRegularQuantity: entregadas,
+                      }} />
+                    ))}
                   </div>
                 )}
                 {comanda.items.filter((i) => !i.isComplimentary).length > 0 && (
@@ -245,7 +254,9 @@ export function DetalleGrupo({ pedidos, grupo }: { pedidos: EstadoPedidos; grupo
           </details>
         )}
 
-        <BorradorPedido pedidos={pedidos} esVentaExterna={ventaExterna} pendienteDeInicio={pendienteDeInicio} />
+        {ventaExterna && grupo.paymentStatus === 'PAGADO'
+          ? <p className="text-sm font-bold text-emerald-300">Venta cobrada · Pendiente de entrega</p>
+          : <BorradorPedido pedidos={pedidos} esVentaExterna={ventaExterna} pendienteDeInicio={pendienteDeInicio} />}
       </div>
     </div>
   );

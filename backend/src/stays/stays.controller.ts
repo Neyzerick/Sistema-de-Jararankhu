@@ -63,6 +63,15 @@ export class StaysController {
     return this.staysService.registerStay(createStayDto, currentUserId);
   }
 
+  @Post(':id/tv')
+  @Roles('ADMINISTRADOR', 'CAJERO')
+  addTvFee(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('sub') currentUserId: string,
+  ) {
+    return this.staysService.addTvFee(id, currentUserId);
+  }
+
   @Post(':id/start')
   @Roles('ADMINISTRADOR', 'CAJERO', 'MESERO')
   startStay(

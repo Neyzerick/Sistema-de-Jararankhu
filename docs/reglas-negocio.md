@@ -29,14 +29,21 @@ actualizarse cuando una decisión de negocio cambie.
 - Al pulsar «Iniciar estadía», el grupo pasa a activo y toma como nombre su hora
   real de inicio en formato HH:mm de Bolivia. La primera comanda, si existe, se
   envía en la misma operación. Cada comanda mide su espera desde su propio envío.
-- Al registrar un grupo de sala se puede añadir uso de TV por Bs 15. El cargo
-  se fija en el registro y queda detallado en el comprobante y los reportes.
+- Una vez iniciada la estadía de sala, Caja puede añadir el uso de TV desde la
+  tarjeta del grupo. El cargo único de Bs 15 se registra en auditoría y queda
+  detallado en el comprobante y los reportes.
   Cualquier integrante puede pagarlo completo en un cobro parcial. Si sigue
   pendiente, se incluye al liquidar el grupo.
 - Una venta externa queda «Por confirmar» hasta confirmar su primer pedido.
   Pedidos, Cocina, Caja, comprobantes y reportes la identifican por la hora
   de confirmación en Bolivia. Puede tener una referencia de cliente y admite
   productos de la sección Adicional.
+- En venta externa, «Enviar pedido» confirma las unidades del borrador. Cuando
+  ya se envió la comanda y el borrador está vacío, «Cobrar pedido» abre el
+  cobro de esa venta en Caja. Cerrar la ventana deja la cuenta pendiente.
+  La venta sale del tablero de Caja al completar tanto el cobro como la
+  entrega de todas sus comandas. Si se cobra primero, Cocina puede seguir
+  preparando los productos y el mesero puede confirmar la entrega en Pedidos.
 - Los grupos pendientes aparecen como «Por iniciar». Pedidos, Cocina, Caja,
   comprobantes y reportes identifican la estadía por su hora de inicio.
 - `Cancelar registro` elimina el borrador y sus pedidos. No debe crear cobro,
@@ -59,7 +66,9 @@ actualizarse cuando una decisión de negocio cambie.
   el primer tramo pendiente y a quien lo alcanzó antes. Quitarla del borrador
   libera ese cupo. Al enviar la comanda se conserva el canje en el historial.
   Caja y Pedidos muestran avisos de Yapa según los integrantes que siguen
-  activos en la estadía. Al entregar la unidad se retira el aviso.
+  activos en la estadía. Al entregar la unidad se retira el aviso de entrega
+  pendiente. Pedidos agrupa las yapitas iguales de cada comanda y muestra
+  «Todas las yapitas pedidas» cuando se ha reservado todo el cupo disponible.
 - Cada producto tiene una categoría. Dentro de cada sección, el menú agrupa
   los productos por categoría. Los grupos aparecen según la posición de su
   primer producto visible y cada grupo respeta el orden de sus productos.
@@ -127,6 +136,9 @@ actualizarse cuando una decisión de negocio cambie.
   el último respaldo completado y audita los intentos de generación.
 
 - Solo puede existir un turno de caja abierto a la vez.
+- Los historiales de cobros y movimientos filtran por el tipo de turno elegido
+  al abrir caja. El cajero consulta los registros del día civil vigente en
+  Bolivia. Administración también puede consultar fechas anteriores.
 - Efectivo y QR tienen saldos separados. Los movimientos mixtos guardan cuánto
   corresponde a cada medio. Cada parte del egreso debe cubrirse con su saldo.
 - Mientras el turno esté abierto, se puede corregir el medio de ingresos,

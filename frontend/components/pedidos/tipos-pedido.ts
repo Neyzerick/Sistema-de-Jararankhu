@@ -39,6 +39,7 @@ export interface DatosPedido {
 }
 
 export interface GrupoActivo {
+  paymentStatus?: string;
   id: string;             // stayId
   clientName: string;
   peopleCount: number;

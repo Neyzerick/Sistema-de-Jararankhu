@@ -1,9 +1,12 @@
 import type { MedioPago } from './importes-por-medio';
 import type { PagoTurno } from './tipos-cobro';
 
+export type TipoTurnoCaja = 'MANANA' | 'TARDE';
+export type FiltroTurnoCaja = 'TODOS' | TipoTurnoCaja;
+
 export interface DatosTurnoActual {
   id: string;
-  shiftType: 'MANANA' | 'TARDE';
+  shiftType: TipoTurnoCaja;
   status: 'ABIERTO' | 'CERRADO';
   openedAt: string;
   initialCash: number;
@@ -27,6 +30,7 @@ export interface DatosTurnoActual {
   };
   movements: Array<{
     id: string;
+    shiftType?: TipoTurnoCaja;
     type: 'INGRESO' | 'EGRESO';
     method?: MedioPago;
     amountCash?: number | null;

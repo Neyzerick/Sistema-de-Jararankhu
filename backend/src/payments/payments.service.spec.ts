@@ -141,6 +141,41 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
     expect(next.members[0]).toMatchObject({ totalMinutes: 68, timeCost: 7 });
   });
 
+  it('un pedido externo por confirmar impide abrir el cobro y uno entregado sigue siendo cobrable', async () => {
+    const stay = prepareCheckout(['Ana']);
+    const order = { sentAt: null as Date | null, status: 'PENDIENTE', items: [{
+      id: 'bebida', menuItem: { name: 'Licuado' }, quantity: 1, unitPrice: 10,
+      status: 'PENDIENTE', isPaid: false, paidQuantity: 0, upsizeQuantity: 0, paidUpsizeQuantity: 0,
+    }] };
+    Object.assign(stay, { requestedHours: 0, orders: [order] });
+    const dto = { stayId: stay.id, stayMemberIds: ['Ana'] };
+    await expect(paymentsService.openCheckout(dto, 'cashier')).rejects.toThrow('Envía el pedido pendiente');
+    order.sentAt = new Date();
+    order.status = order.items[0].status = 'ENTREGADO';
+    const checkout = await paymentsService.openCheckout(dto, 'cashier');
+    expect(checkout.stay.remainingBalance).toBe(10);
+    expect(checkout.members[0].timeCost).toBe(0);
+  });
+
+  it('devuelve la venta externa saldada que sigue en reparto sin permitir otro cobro', async () => {
+    const stay = prepareCheckout([]);
+    Object.assign(stay, { requestedHours: 0, status: 'FINALIZADA', paymentStatus: 'PAGADO', orders: [
+      { status: 'LISTO', sentAt: new Date(), items: [] },
+    ] });
+    const pendientes = await paymentsService.getPendingStays();
+    expect(mockPrisma.stay.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { OR: expect.arrayContaining([expect.objectContaining({
+        paymentStatus: 'PAGADO',
+        orders: { some: { sentAt: { not: null }, status: { in: ['EN_PREPARACION', 'LISTO'] } } },
+        OR: [{ requestedHours: 0 }, { notes: { contains: 'VENTA_EXTERNA' } }],
+      })]) },
+    }));
+    expect(pendientes).toEqual([expect.objectContaining({ id: stay.id, paymentStatus: 'PAGADO' })]);
+    await expect(paymentsService.openCheckout({ stayId: stay.id, stayMemberIds: [] }, 'cashier'))
+      .rejects.toThrow('ya no está disponible para cobrar');
+    expect(mockPrisma.payment.create).not.toHaveBeenCalled();
+  });
+
   it('actualiza los cargos dentro de la ventana conservando el mismo corte', async () => {
     const stay = prepareCheckout(['Ana']);
     const first = await paymentsService.openCheckout({ stayId: stay.id, stayMemberIds: ['Ana'] }, 'cashier');
@@ -898,18 +933,22 @@ describe('PaymentsService - Cobros e Integración de Tarifarios', () => {
     );
   });
 
-  it('fuerza a los cajeros a ver solo cobros de hoy sin filtros de fechas pasadas', async () => {
+  it('filtra cobros del cajero por el turno registrado y el día de Bolivia', async () => {
     mockPrisma.payment.findMany = vi.fn().mockResolvedValue([]);
     mockPrisma.payment.count = vi.fn().mockResolvedValue(0);
 
-    // Cajero intenta pasar fecha pasada '2026-10-01' y turno
-    await paymentsService.getPaymentsHistory(50, 0, { date: '2026-10-01', shiftType: 'MANANA' }, false);
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-11-22T04:00:00Z'));
+      await paymentsService.getPaymentsHistory(50, 0, { date: '2026-10-01', shiftType: 'TARDE' }, false);
 
-    const callArgs = mockPrisma.payment.findMany.mock.calls[0][0];
-    // No debe tener el filtro de shiftType pasado por el cajero
-    expect(callArgs.where.cashShift).toBeUndefined();
-    // Debe filtrar por hoy (gte y lt en rango de 24h)
-    expect(callArgs.where.createdAt).toBeDefined();
-    expect(callArgs.where.createdAt.gte).toBeInstanceOf(Date);
+      const callArgs = mockPrisma.payment.findMany.mock.calls[0][0];
+      expect(callArgs.where).toEqual({
+        cashShift: { is: { shiftType: 'TARDE' } },
+        createdAt: { gte: new Date('2026-11-22T04:00:00Z'), lt: new Date('2026-11-23T04:00:00Z') },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

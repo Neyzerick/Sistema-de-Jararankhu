@@ -203,10 +203,6 @@ export class StaysService {
 
   async registerStay(createStayDto: CreateStayDto, currentUserId: string) {
     const externalSale = isExternalSale(createStayDto);
-    if (externalSale && createStayDto.usesTv) {
-      throw new BadRequestException('El uso de TV solo se puede añadir a una estadía de sala');
-    }
-    const tvFee = createStayDto.usesTv ? STAY_TV_FEE : null;
     // Para respetar la restricción CHECK de PostgreSQL (requested_hours > 0) sin migraciones,
     // se guarda 1 hora técnica para ventas externas, las cuales quedan identificadas por [VENTA_EXTERNA]
     // y con costo de tiempo 0.
@@ -247,7 +243,6 @@ export class StaysService {
         userId: currentUserId,
         startTime: registeredAt,
         status: 'PENDIENTE',
-        tvFee,
         timeCost: externalSale ? 0 : null,
         notes,
         members: {
@@ -271,7 +266,6 @@ export class StaysService {
         membersCount: membersData.length,
         status: 'PENDIENTE',
         isExternalSale: externalSale,
-        tvFee,
       },
     });
 
@@ -297,6 +291,34 @@ export class StaysService {
       pricing,
       members,
     };
+  }
+
+  async addTvFee(stayId: string, currentUserId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      // El cobro de Caja toma el mismo bloqueo antes de validar la cuenta.
+      await tx.$queryRaw`SELECT id FROM estadias WHERE id = ${stayId} FOR NO KEY UPDATE`;
+      const stay = await tx.stay.findUnique({ where: { id: stayId } });
+      if (!stay) throw new NotFoundException('Estadía no encontrada');
+      if (isExternalSale(stay) || stay.status !== 'ACTIVA' || stay.paymentStatus === 'PAGADO') {
+        throw new BadRequestException('El uso de TV solo se puede añadir a una estadía activa de sala pendiente de cobro');
+      }
+
+      if (stay.tvFee === null && !stay.tvFeePaid) {
+        await tx.stay.update({ where: { id: stayId }, data: { tvFee: STAY_TV_FEE } });
+        await this.auditService.log({
+          action: 'STAY_TV_FEE_ADDED',
+          entity: 'Stay',
+          entityId: stayId,
+          userId: currentUserId,
+          details: { tvFee: STAY_TV_FEE },
+        }, tx);
+      }
+
+      return {
+        pendingTvFee: stay.tvFeePaid ? 0 : Number(stay.tvFee ?? STAY_TV_FEE),
+        tvFeePaid: stay.tvFeePaid,
+      };
+    });
   }
 
   async startStay(stayId: string, currentUserId: string) {
@@ -336,11 +358,14 @@ export class StaysService {
       // El único pedido provisional se envía junto con el inicio. De esta
       // manera Cocina nunca recibe productos de un grupo que no inició tiempo.
       const draft = await tx.order.findFirst({
-        where: { stayId, status: 'PENDIENTE', sentAt: null },
+        where: { stayId, status: 'PENDIENTE', sentAt: null, items: { some: {} } },
         include: { items: true },
         orderBy: { createdAt: 'asc' },
       });
-      if (!draft || draft.items.length === 0) return { stay, sentOrder: null };
+      if (!draft || draft.items.length === 0) {
+        if (externalSale) throw new BadRequestException('Agrega al menos un producto antes de enviar el pedido');
+        return { stay, sentOrder: null };
+      }
 
       const sentBatchCount = await tx.order.count({
         where: { stayId, sentAt: { not: null } },

@@ -70,7 +70,7 @@ export function usePedidos() {
     seleccionInicial.current = false;
     seleccionarId(grupo.id);
     establecerProductoEnEdicion(null);
-    if (grupo.order) return;
+    if (grupo.order || grupo.paymentStatus === 'PAGADO') return;
 
     // Crear o recuperar el borrador pendiente del grupo.
     try {
@@ -129,7 +129,7 @@ export function usePedidos() {
           const destino = datosGrupos.find((g) => g.id === parametroIdEstadia);
           if (destino) {
             seleccionarGrupo(destino);
-            establecerPanelMovil('menu');
+            establecerPanelMovil(destino.paymentStatus === 'PAGADO' ? 'groups' : 'menu');
           }
         }
       }
@@ -325,7 +325,14 @@ export function usePedidos() {
       seleccionarId(null);
       establecerProductoEnEdicion(null);
       establecerAviso({ type: 'success', message: 'Registro provisional cancelado. No quedó ninguna estadía ni pedido activo.' });
-      navegador.push('/dashboard/cash');
+      if (esVentaExterna(grupoSeleccionado)) {
+        versionDatos.current += 1;
+        establecerGrupos(actual => actual.filter(grupo => grupo.id !== grupoSeleccionado.id));
+        establecerPanelMovil('groups');
+        navegador.replace('/dashboard/orders');
+      } else {
+        navegador.push('/dashboard/cash');
+      }
     } catch (errorCapturado) {
       establecerAviso({ type: 'error', message: obtenerMensajeError(errorCapturado, 'No se pudo cancelar el registro provisional') });
     } finally {

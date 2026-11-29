@@ -17,6 +17,8 @@ export function TarjetaVentaExterna({
 }: PropiedadesTarjetaVentaExterna) {
   const referencia = obtenerReferenciaVentaExterna(estadia.clientName);
   const pedidosPendientes = (estadia.additionalOrders || []).filter((o) => !o.isPaid);
+  const cobrada = estadia.paymentStatus === 'PAGADO';
+  const productos = cobrada ? estadia.additionalOrders ?? [] : pedidosPendientes;
   const subtotalProductos = pedidosPendientes.reduce((suma, elemento) => suma + (elemento.unitPrice || 0) * (elemento.quantity || 1), 0);
 
   return (
@@ -63,22 +65,22 @@ export function TarjetaVentaExterna({
         <div className="space-y-2 rounded-2xl border border-white/8 bg-[#0b1220]/70 p-3.5">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-black uppercase tracking-wider text-slate-300">
-              Productos de Cafetería ({pedidosPendientes.length}):
+              Productos de Cafetería ({productos.length}):
             </span>
           </div>
 
-          {pedidosPendientes.length > 0 ? (
+          {productos.length > 0 ? (
             <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-              {pedidosPendientes.map((elemento) => (
+              {productos.map((elemento) => (
                 <div key={elemento.id} className="flex items-center justify-between gap-2 text-xs py-1.5 px-2 rounded-lg bg-white/5 border border-white/5">
                   <div className="flex items-center gap-2 min-w-0">
                     <Coffee className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
                     <span className="font-semibold text-white truncate">{elemento.name}</span>
-                    <span className="text-[10px] text-slate-400">x{elemento.quantity}</span>
+                    <span className="text-[10px] text-slate-400">x{cobrada ? elemento.totalQuantity : elemento.quantity}</span>
                   </div>
-                  <span className="font-mono font-bold text-emerald-300 shrink-0">
+                  {!cobrada && <span className="font-mono font-bold text-emerald-300 shrink-0">
                     Bs {Number((elemento.unitPrice || 0) * elemento.quantity).toFixed(2)}
-                  </span>
+                  </span>}
                 </div>
               ))}
             </div>
@@ -88,16 +90,17 @@ export function TarjetaVentaExterna({
             </div>
           )}
 
+          {cobrada ? <p className="text-sm font-bold text-emerald-300">Cobrada · Pendiente de entrega</p> :
           <div className="pt-2 border-t border-white/8 flex justify-between items-center text-xs">
             <span className="text-slate-400 font-bold">Total a cobrar:</span>
             <span className="font-mono font-black text-emerald-400 text-sm">
               Bs {subtotalProductos.toFixed(2)}
             </span>
-          </div>
+          </div>}
         </div>
 
         {/* Botón de cobro venta externa y eliminar para admin */}
-        <div className="pt-2 border-t border-white/8 flex items-center gap-2">
+        {!cobrada && <div className="pt-2 border-t border-white/8 flex items-center gap-2">
           <button
             type="button"
             onClick={() => alCobrar(estadia)}
@@ -117,7 +120,7 @@ export function TarjetaVentaExterna({
               <span className="hidden sm:inline">Eliminar</span>
             </button>
           )}
-        </div>
+        </div>}
       </div>
     </div>
   );

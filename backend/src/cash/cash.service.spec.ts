@@ -205,18 +205,25 @@ describe('CashService - ingresos, egresos y arqueo', () => {
     );
   });
 
-  it('fuerza a los cajeros a ver solo movimientos de hoy sin filtros de fechas pasadas', async () => {
+  it('filtra movimientos del cajero por el turno registrado y el día de Bolivia', async () => {
     const { service, prisma } = makeService();
     (prisma as any).cashMovement = {
       findMany: vi.fn(async () => []),
       count: vi.fn(async () => 0),
     };
 
-    await service.getMovementsHistory(50, 0, { date: '2026-10-01', shiftType: 'MANANA' }, false);
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-11-22T03:59:59.999Z'));
+      await service.getMovementsHistory(50, 0, { date: '2026-10-01', shiftType: 'MANANA' }, false);
 
-    const callArgs = (prisma as any).cashMovement.findMany.mock.calls[0][0];
-    expect(callArgs.where.cashShift).toBeUndefined();
-    expect(callArgs.where.createdAt).toBeDefined();
-    expect(callArgs.where.createdAt.gte).toBeInstanceOf(Date);
+      const callArgs = (prisma as any).cashMovement.findMany.mock.calls[0][0];
+      expect(callArgs.where).toEqual({
+        cashShift: { is: { shiftType: 'MANANA' } },
+        createdAt: { gte: new Date('2026-11-21T04:00:00Z'), lt: new Date('2026-11-22T04:00:00Z') },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

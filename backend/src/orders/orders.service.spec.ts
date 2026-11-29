@@ -47,10 +47,11 @@ it('rechaza añadir o aumentar agrandados de un adicional y permite editar uno h
 });
 
 describe('OrderFulfillmentService - preparación y entrega parcial', () => {
-  const makeService = (destination: 'COCINA' | 'ENTREGA_DIRECTA' = 'COCINA') => {
+  const makeService = (destination: 'COCINA' | 'ENTREGA_DIRECTA' = 'COCINA', requestedHours = 1) => {
     let persistedItem = {
       id: 'item-1',
       orderId: 'order-1',
+      order: { stay: { requestedHours } },
       destination,
       quantity: 5,
       upsizeQuantity: 3,
@@ -135,8 +136,11 @@ describe('OrderFulfillmentService - preparación y entrega parcial', () => {
     expect(prisma.orderItem.update).not.toHaveBeenCalled();
   });
 
-  it('reserva la confirmación de una entrega directa para Pedidos', async () => {
-    const { service, prisma } = makeService('ENTREGA_DIRECTA');
+  it.each([
+    { destination: 'ENTREGA_DIRECTA' as const, requestedHours: 1 },
+    { destination: 'COCINA' as const, requestedHours: 0 },
+  ])('reserva la entrega para el mesero ($destination, $requestedHours horas)', async ({ destination, requestedHours }) => {
+    const { service, prisma } = makeService(destination, requestedHours);
     const quantities = {
       preparedRegularQuantity: 2,
       preparedUpsizeQuantity: 3,

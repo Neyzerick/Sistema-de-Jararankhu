@@ -56,7 +56,7 @@ export function PanelCatalogo({ pedidos }: { pedidos: EstadoPedidos }) {
                   <CheckCircle2 className="h-3.5 w-3.5" /> Todas las cortesías pedidas ({limiteDeCortesias}/{limiteDeCortesias})
                 </p>
               ))}
-              {seccion === 'YAPA' && <div className="mt-1"><AvisosYapa {...yapa} /></div>}
+              {seccion === 'YAPA' && <div className="mt-1"><AvisosYapa {...yapa} mostrarCompletadas /></div>}
             </div>
           ) : <span>Selecciona un grupo para agregar productos al pedido.</span>}
           <button type="button" onClick={() => establecerMovilPanel('groups')}
@@ -64,7 +64,8 @@ export function PanelCatalogo({ pedidos }: { pedidos: EstadoPedidos }) {
             {grupoSeleccionado ? 'Ver Pedido →' : 'Ver Grupos →'}
           </button>
         </div>
-        {seccion === 'YAPA' && grupoSeleccionado && !yapa.porPedir && (
+        {seccion === 'YAPA' && grupoSeleccionado && !yapa.porPedir &&
+          (Number.isFinite(yapa.siguienteInstante) || !yapa.pedidas) && (
           <p role="status" className="text-xs text-slate-400">
             {Number.isFinite(yapa.siguienteInstante)
               ? `Próxima Yapita en ${Math.ceil((yapa.siguienteInstante - horaYapa) / 60000)} min.`
@@ -87,7 +88,7 @@ export function PanelCatalogo({ pedidos }: { pedidos: EstadoPedidos }) {
         </div>
       </header>
       <div className="flex-1 overflow-y-auto">
-        {(seccion !== 'YAPA' || yapa.porPedir > 0) && <CuadriculaMenu seccion={seccion} elementos={visibles} pedido={{
+        {grupoSeleccionado?.paymentStatus !== 'PAGADO' && (seccion !== 'YAPA' || yapa.porPedir > 0) && <CuadriculaMenu seccion={seccion} elementos={visibles} pedido={{
           cantidades, idProductoEnCarga: idProductoQueSeAgrega, grupoSeleccionado: Boolean(grupoSeleccionado), cortesiasDisponibles: cortesiasPorUsar, agregarProducto,
           agregarYapa: yapa.porPedir > 0 ? (elemento) => void agregarProducto(elemento, false, true) : undefined,
         }} />}

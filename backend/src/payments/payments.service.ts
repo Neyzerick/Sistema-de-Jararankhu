@@ -17,7 +17,7 @@ import { calculateBalances, getTenderAmounts, resolveTender, validateBalanceRedu
 import { UpdatePaymentMethodDto } from './dto/update-payment-method.dto.js';
 import { presentPayment } from './payment-presenter.js';
 import { yapaSlots } from '../orders/yapa.js';
-import { isExternalSale as isExternalStay } from '../stays/external-sale.js';
+import { isExternalSale as isExternalStay, paidExternalSaleAwaitingDelivery } from '../stays/external-sale.js';
 import { CreateCheckoutDto } from './dto/create-checkout.dto.js';
 import { checkoutRevision, checkoutStayInclude, type CheckoutStay, type PaymentQuote } from './payment-checkout.js';
 import { createHmac, randomUUID } from 'node:crypto';
@@ -63,6 +63,9 @@ export class PaymentsService {
     const stay = await this.prisma.stay.findUnique({ where: { id: stayId }, include: checkoutStayInclude });
     if (!stay || !['ACTIVA', 'FINALIZADA'].includes(stay.status) || stay.paymentStatus === 'PAGADO') {
       throw new NotFoundException('La estadía ya no está disponible para cobrar');
+    }
+    if (isExternalStay(stay) && stay.orders.some(order => !order.sentAt && order.status === 'PENDIENTE' && order.items.length)) {
+      throw new BadRequestException('Envía el pedido pendiente antes de cobrar la venta externa');
     }
     return stay;
   }
@@ -557,6 +560,11 @@ export class PaymentsService {
     const savePayment = async (tx: Prisma.TransactionClient) => {
       const currentShift = await tx.cashShift.findFirst({ where: { id: activeShift.id, status: 'ABIERTO' }, select: { id: true } });
       if (!currentShift) throw new BadRequestException('El turno de caja se cerró antes de registrar el cobro');
+      if (stay && isExternalSale && await tx.orderItem.count({
+        where: { order: { stayId: stay.id, sentAt: null, status: 'PENDIENTE' } },
+      })) {
+        throw new BadRequestException('Envía el pedido pendiente antes de cobrar la venta externa');
+      }
       if (stay?.tvFee) {
         // Si cambió el saldo desde la validación, el cajero debe recalcular toda la cuenta.
         const claim = await tx.stay.updateMany({
@@ -1017,6 +1025,7 @@ export class PaymentsService {
       paidAmount: Number(s.paidAmount || 0),
       remainingBalance,
       pendingTvFee,
+      tvFeePaid: s.tvFeePaid,
       user: s.user,
       members,
       finalizedUnpaidCount: finalizedUnpaidMembers.length,
@@ -1032,11 +1041,12 @@ export class PaymentsService {
   async getPendingStays() {
     const activePricingScheme = await this.pricingService.getActivePricingScheme();
 
-    // Buscamos todas las estadías activas o finalizadas que tienen pagos pendientes
     const stays = await this.prisma.stay.findMany({
       where: {
-        status: { in: ['ACTIVA', 'FINALIZADA'] },
-        paymentStatus: { not: 'PAGADO' },
+        OR: [
+          { status: { in: ['ACTIVA', 'FINALIZADA'] }, paymentStatus: { not: 'PAGADO' } },
+          paidExternalSaleAwaitingDelivery,
+        ],
       },
       include: checkoutStayInclude,
       orderBy: { startTime: 'desc' },
@@ -1047,7 +1057,10 @@ export class PaymentsService {
     // Filtrar estadías saldadas y auto-sanar en BD si quedaron con estado activo/pendiente
     const pendingResult: typeof result = [];
     for (const s of result) {
-      if (s.paymentStatus === 'PAGADO') continue;
+      if (s.paymentStatus === 'PAGADO') {
+        pendingResult.push(s);
+        continue;
+      }
 
       const unpaidMembersCount = (s.members || []).filter((m) => m.paymentStatus !== 'PAGADO').length;
       const unpaidOrdersCount = (s.additionalOrders || []).filter((o) => !o.isPaid).length;
@@ -1167,9 +1180,9 @@ export class PaymentsService {
       day: '2-digit',
     }).format(new Date());
 
-    // Los cajeros solo tienen visibilidad de los cobros del mismo día civil (Bolivia UTC-4) y sin filtrar por turnos externos
+    // Para el cajero, el día civil de Bolivia prevalece sobre la fecha solicitada.
     const effectiveDate = isAdmin ? (filters.date || undefined) : todayBolivia;
-    const effectiveShiftType = isAdmin ? filters.shiftType : undefined;
+    const effectiveShiftType = filters.shiftType;
 
     const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.trunc(limit), 1), 100) : 50;
     const safeOffset = Number.isFinite(offset) ? Math.max(Math.trunc(offset), 0) : 0;
@@ -1206,8 +1219,9 @@ export class PaymentsService {
         where,
         take: safeLimit,
         skip: safeOffset,
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         include: {
+          cashShift: { select: { shiftType: true } },
           user: {
             select: {
               id: true,
@@ -1230,7 +1244,10 @@ export class PaymentsService {
       total,
       limit: safeLimit,
       offset: safeOffset,
-      payments: payments.map(presentPayment),
+      payments: payments.map(({ cashShift, ...payment }) => ({
+        ...presentPayment(payment),
+        shiftType: cashShift?.shiftType ?? null,
+      })),
     };
   }
 }

@@ -7,7 +7,6 @@ import {
   FileText,
   Minus,
   Plus,
-  Tv,
   UserRound,
   Users,
   X,
@@ -15,7 +14,6 @@ import {
 
 export type FormularioRegistroGrupo = {
   cantidadPersonas: number;
-  usaTv: boolean;
   notas: string;
 };
 
@@ -98,23 +96,6 @@ export function ModalRegistrarGrupo({
               </div>
             </div>
           </div>
-
-
-          <button
-            type="button"
-            aria-pressed={formulario.usaTv}
-            onClick={() => alCambiar({ ...formulario, usaTv: !formulario.usaTv })}
-            className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left text-sm font-bold transition ${formulario.usaTv
-              ? 'border-emerald-400/60 bg-emerald-400/10 text-emerald-200'
-              : 'border-white/10 bg-[#0b1220] text-slate-200 hover:bg-white/5'
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              <Tv className="h-5 w-5 shrink-0" />
-              Añadir TV
-            </span>
-            <span className="text-right text-xs">{formulario.usaTv ? 'Añadida · ' : ''}Bs 15, cargo único</span>
-          </button>
 
           <div>
             <label className="mb-2 flex items-center gap-2 text-xs font-bold text-slate-300">

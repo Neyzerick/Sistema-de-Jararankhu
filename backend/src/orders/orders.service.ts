@@ -1,4 +1,4 @@
-import { isExternalSale } from '../stays/external-sale.js';
+import { isExternalSale, paidExternalSaleAwaitingDelivery } from '../stays/external-sale.js';
 import { dispatchOrder } from './dispatch-order.js';
 import type { Prisma } from '@prisma/client';
 import {
@@ -66,7 +66,7 @@ export class OrdersService {
    */
   async getActiveGroupsWithOrders() {
     const activeStays = await this.prisma.stay.findMany({
-      where: { status: { in: ['PENDIENTE', 'ACTIVA'] } },
+      where: { OR: [{ status: { in: ['PENDIENTE', 'ACTIVA'] }, paymentStatus: { not: 'PAGADO' } }, paidExternalSaleAwaitingDelivery] },
       include: {
         user: { select: { id: true, username: true } },
         members: {
@@ -107,6 +107,7 @@ export class OrdersService {
         requestedHours: stay.requestedHours,
         startTime: stay.startTime,
         status: stay.status,
+        paymentStatus: stay.paymentStatus,
         notes: stay.notes,
         attendedBy: stay.user,
         orders: stay.orders,

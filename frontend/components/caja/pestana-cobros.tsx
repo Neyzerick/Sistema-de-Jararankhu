@@ -1,17 +1,15 @@
-import { AlertTriangle, CalendarDays, Clock3, Pencil, Receipt, Search, User, Users, X } from 'lucide-react';
+import { AlertTriangle, Clock3, Pencil, Receipt, Search, User, Users, X } from 'lucide-react';
 import { formatearHoraBolivia } from '@/lib/hora-estadia';
 import { obtenerEtiquetaGrupoPago, esPagoVentaExterna } from './formato-hora';
 import type { PagoTurno } from './tipos-cobro';
+import { FiltrosHistorialCaja, nombresTurnoCaja, type PropiedadesFiltrosHistorialCaja } from './filtros-historial-caja';
 
 interface PropiedadesPestanaCobros {
-  esAdministrador: boolean;
+  filtros: PropiedadesFiltrosHistorialCaja;
   busquedaDePagos: string;
   establecerBusquedaDePagos: (valor: string) => void;
-  fechaConsultaPagos: string;
-  establecerFechaConsultaPagos: (valor: string) => void;
-  turnoConsultaPagos: 'TODOS' | 'MANANA' | 'TARDE';
-  establecerTurnoConsultaPagos: (valor: 'TODOS' | 'MANANA' | 'TARDE') => void;
   cargandoHistorialPagos: boolean;
+  error?: string;
   cobrosFiltrados: PagoTurno[];
   cobrosVisibles: PagoTurno[];
   correccionMedioPermitida: (pago: PagoTurno) => boolean;
@@ -20,14 +18,11 @@ interface PropiedadesPestanaCobros {
 }
 
 export function PestanaCobros({
-  esAdministrador,
+  filtros,
   busquedaDePagos,
   establecerBusquedaDePagos,
-  fechaConsultaPagos,
-  establecerFechaConsultaPagos,
-  turnoConsultaPagos,
-  establecerTurnoConsultaPagos,
   cargandoHistorialPagos,
+  error,
   cobrosFiltrados,
   cobrosVisibles,
   correccionMedioPermitida,
@@ -41,12 +36,10 @@ export function PestanaCobros({
         <div>
           <h3 className="text-xs font-black uppercase tracking-wider text-white flex items-center gap-2">
             <Receipt className="h-4 w-4 text-[#34d399]" />
-            {esAdministrador ? 'Historial y Desglose de Cobros' : 'Historial y Desglose de Cobros del Turno'}
+            Historial y Desglose de Cobros
           </h3>
           <p className="text-[11px] text-slate-400 mt-0.5">
-            {esAdministrador
-              ? 'Consulta cobros por fecha y turno. El historial solo está disponible para Administración.'
-              : 'Registro detallado de los cobros realizados durante tu turno actual.'}
+            {filtros.esAdministrador ? 'Consulta cobros por fecha y turno.' : 'Cobros registrados durante el día de hoy.'}
           </p>
         </div>
 
@@ -62,52 +55,15 @@ export function PestanaCobros({
         )}
       </div>
 
-      {esAdministrador ? (
-        <div className="flex flex-col gap-2 border-b border-white/8 bg-[#0b1220]/35 p-3 sm:flex-row sm:items-center sm:px-5">
-          <label className="flex items-center gap-2 text-[11px] font-bold text-slate-400">
-            Fecha
-            <input
-              type="date"
-              value={fechaConsultaPagos}
-              onChange={(e) => establecerFechaConsultaPagos(e.target.value)}
-              className="rounded-lg border border-white/10 bg-[#09101c] px-2 py-1.5 text-xs text-white outline-none focus:border-[#7c5cff]"
-            />
-          </label>
-          <label className="flex items-center gap-2 text-[11px] font-bold text-slate-400">
-            Turno
-            <select
-              value={turnoConsultaPagos}
-              onChange={(e) => establecerTurnoConsultaPagos(e.target.value as 'TODOS' | 'MANANA' | 'TARDE')}
-              className="rounded-lg border border-white/10 bg-[#09101c] px-2 py-1.5 text-xs text-white outline-none focus:border-[#7c5cff]"
-            >
-              <option value="TODOS">Todos</option>
-              <option value="MANANA">Mañana</option>
-              <option value="TARDE">Tarde</option>
-            </select>
-          </label>
-          {(fechaConsultaPagos || turnoConsultaPagos !== 'TODOS') && (
-            <button
-              type="button"
-              onClick={() => { establecerFechaConsultaPagos(''); establecerTurnoConsultaPagos('TODOS'); }}
-              className="self-start rounded-lg px-2 py-1.5 text-[11px] font-bold text-slate-400 transition hover:bg-white/5 hover:text-white sm:self-auto"
-            >
-              Limpiar filtros
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="flex items-center gap-2 border-b border-white/8 bg-[#0b1220]/35 px-5 py-2.5">
-          <span className="rounded-lg border border-sky-400/25 bg-sky-400/10 px-2.5 py-1 text-[11px] font-bold text-sky-300 flex items-center gap-1.5">
-            <CalendarDays aria-hidden="true" className="h-4 w-4 shrink-0" /> Cobros del día de hoy (solo lectura del día)
-          </span>
-        </div>
-      )}
+      <FiltrosHistorialCaja {...filtros} />
 
       {cargandoHistorialPagos ? (
         <div className="py-12 text-center text-xs text-slate-400">Cargando cobros…</div>
+      ) : error ? (
+        <div role="alert" className="px-5 py-12 text-center text-xs text-rose-300">{error}</div>
       ) : cobrosVisibles.length === 0 ? (
         <div className="py-12 text-center text-xs text-slate-500">
-          {esAdministrador ? 'No hay cobros para los filtros seleccionados.' : 'Aún no se han registrado cobros en este turno.'}
+          No hay cobros para los filtros seleccionados.
         </div>
       ) : (
         <>
@@ -186,6 +142,7 @@ export function PestanaCobros({
                           <p className="text-[11px] text-slate-400">
                             Cajero: <strong className="text-slate-300">{nombreCajero}</strong>
                           </p>
+                          <p className="text-[11px] text-slate-400">{p.shiftType ? nombresTurnoCaja[p.shiftType] : 'Sin turno'}</p>
                         </div>
 
                         <div className="text-right">
@@ -259,6 +216,7 @@ export function PestanaCobros({
                     <tr>
                       <th className="px-4 py-3.5">Grupo</th>
                       <th className="px-4 py-3.5">Cajero</th>
+                      <th className="px-4 py-3.5">Turno</th>
                       <th className="px-4 py-3.5 text-center">Personas</th>
                       <th className="px-4 py-3.5 text-center">Hora Final</th>
                       <th className="px-4 py-3.5 text-center">Permanencia</th>
@@ -307,6 +265,10 @@ export function PestanaCobros({
                               <User className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                               {nombreCajero}
                             </span>
+                          </td>
+
+                          <td className="whitespace-nowrap px-4 py-3.5 text-slate-300">
+                            {p.shiftType ? nombresTurnoCaja[p.shiftType] : 'Sin turno'}
                           </td>
 
                           {/* Personas */}

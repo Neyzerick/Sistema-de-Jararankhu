@@ -8,13 +8,16 @@ describe('StaysService - registro previo e inicio de estadía', () => {
   const makeService = () => {
     const stay = {
       id: 'stay-1', clientName: 'Por iniciar', status: 'PENDIENTE', peopleCount: 2,
+      paymentStatus: 'PENDIENTE', tvFee: null as number | null, tvFeePaid: false, notes: null as string | null,
       startTime: new Date('2026-11-18T19:00:00Z'),
       user: { id: 'user-1', username: 'cajero', email: 'cajero@test.local' },
       members: [],
     };
     const startTransaction = {
+      $queryRaw: vi.fn(),
       stay: {
         findUnique: vi.fn(async () => stay),
+        update: vi.fn(async ({ data }) => Object.assign(stay, data)),
         updateMany: vi.fn(async ({ data }) => {
           Object.assign(stay, data);
           return { count: 1 };
@@ -51,18 +54,47 @@ describe('StaysService - registro previo e inicio de estadía', () => {
       getYapaThresholds: vi.fn(async () => [156, 306]),
       calculateStayPricing: vi.fn(() => ({ totalCost: 0 })),
     };
-    return { service: new StaysService(prisma as never, audit as never, pricing as never), prisma, audit, startTransaction };
+    return { service: new StaysService(prisma as never, audit as never, pricing as never), prisma, audit, startTransaction, stay };
   };
 
   it('registra un grupo como PENDIENTE sin iniciar el reloj', async () => {
     const { service, prisma, audit } = makeService();
 
-    await service.registerStay({ clientName: 'Grupo 12:30', peopleCount: 2, usesTv: true }, 'user-1');
+    await service.registerStay({ clientName: 'Grupo 12:30', peopleCount: 2 }, 'user-1');
 
     expect(prisma.stay.create).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ status: 'PENDIENTE', clientName: 'Por iniciar', tvFee: 15 }),
+      data: expect.objectContaining({ status: 'PENDIENTE', clientName: 'Por iniciar' }),
     }));
-    expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'STAY_REGISTERED', details: expect.objectContaining({ tvFee: 15 }) }));
+    expect(prisma.stay.create.mock.calls[0][0].data).not.toHaveProperty('tvFee');
+    expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'STAY_REGISTERED' }));
+  });
+
+  it('añade la TV una sola vez y guarda el cargo con su auditoría', async () => {
+    const { service, audit, startTransaction, stay } = makeService();
+    stay.status = 'ACTIVA';
+
+    await expect(service.addTvFee(stay.id, 'user-1')).resolves.toEqual({ pendingTvFee: 15, tvFeePaid: false });
+    await expect(service.addTvFee(stay.id, 'user-1')).resolves.toEqual({ pendingTvFee: 15, tvFeePaid: false });
+    stay.tvFeePaid = true;
+    await expect(service.addTvFee(stay.id, 'user-1')).resolves.toEqual({ pendingTvFee: 0, tvFeePaid: true });
+
+    expect(startTransaction.stay.update).toHaveBeenCalledExactlyOnceWith({ where: { id: stay.id }, data: { tvFee: 15 } });
+    expect(audit.log).toHaveBeenCalledExactlyOnceWith({
+      action: 'STAY_TV_FEE_ADDED', entity: 'Stay', entityId: stay.id, userId: 'user-1', details: { tvFee: 15 },
+    }, startTransaction);
+  });
+
+  it.each([
+    { status: 'PENDIENTE' },
+    { status: 'FINALIZADA' },
+    { notes: '[VENTA_EXTERNA]' },
+    { paymentStatus: 'PAGADO' },
+  ])('rechaza añadir la TV a una estadía con %j', async (restriccion) => {
+    const { service, startTransaction, stay } = makeService();
+    Object.assign(stay, { status: 'ACTIVA' }, restriccion);
+
+    await expect(service.addTvFee(stay.id, 'user-1')).rejects.toBeInstanceOf(BadRequestException);
+    expect(startTransaction.stay.update).not.toHaveBeenCalled();
   });
 
   it('inicia una estadía pendiente y reinicia el tiempo de sus miembros', async () => {

@@ -9,12 +9,14 @@ export function estadoYapa(grupo: GrupoActivo | null, ahora: number) {
   }
 
   let porPedir = 0;
+  let pedidas = 0;
   let porEntregar = 0;
   let siguienteInstante = Infinity;
   for (const integrante of grupo?.yapaMembers ?? []) {
     for (const posicion of integrante.slots) {
       const reservado = elementosPorPosicion.get(`${integrante.id}:${posicion.afterMinutes}`);
       if (reservado) {
+        pedidas += 1;
         if (reservado.sent && reservado.item.status !== 'ENTREGADO' && reservado.item.status !== 'CANCELADO' &&
           reservado.item.deliveredRegularQuantity < reservado.item.quantity) porEntregar += 1;
       } else {
@@ -24,5 +26,5 @@ export function estadoYapa(grupo: GrupoActivo | null, ahora: number) {
       }
     }
   }
-  return { porPedir, porEntregar, siguienteInstante };
+  return { porPedir, pedidas, porEntregar, siguienteInstante };
 }

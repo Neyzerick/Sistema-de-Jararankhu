@@ -108,6 +108,7 @@ export interface EstadiaPendiente {
   paidAmount?: number | null;
   remainingBalance?: number | null;
   pendingTvFee?: number;
+  tvFeePaid?: boolean;
   stayMemberId?: string | null;
   stayMemberIds?: string[] | null;
   memberName?: string | null;

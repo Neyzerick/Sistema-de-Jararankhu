@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { Banknote, CheckCircle2, Clock3, UserRound, Users, CheckSquare, Check, Pause, Trash2, Tv } from 'lucide-react';
 import { calcularTarifaPorMinutos, type Tarifario } from '@/lib/tarifas-estadia';
 import { obtenerEtiquetaGrupo } from '@/lib/hora-estadia';
+import { obtenerMensajeError } from '@/lib/errores';
 import type { EstadiaPendiente } from './modal-cobro';
 
 interface PropiedadesTarjetaEstadiaPendiente {
@@ -11,6 +13,7 @@ interface PropiedadesTarjetaEstadiaPendiente {
   alternarIntegrante: (idEstadia: string, idIntegrante: string) => void;
   seleccionarIntegrantesImpagos: (estadia: EstadiaPendiente) => void;
   cobrarSeleccion: (estadia: EstadiaPendiente) => void;
+  alAnadirTv: (idEstadia: string) => Promise<void>;
   esAdministrador?: boolean;
   alEliminarEstadia?: (estadia: EstadiaPendiente) => void;
 }
@@ -23,9 +26,25 @@ export function TarjetaEstadiaPendiente({
   alternarIntegrante,
   seleccionarIntegrantesImpagos,
   cobrarSeleccion,
+  alAnadirTv,
   esAdministrador = false,
   alEliminarEstadia,
 }: PropiedadesTarjetaEstadiaPendiente) {
+  const [anadiendoTv, establecerAnadiendoTv] = useState(false);
+  const [errorTv, establecerErrorTv] = useState<string | null>(null);
+
+  const anadirTv = async () => {
+    establecerAnadiendoTv(true);
+    establecerErrorTv(null);
+    try {
+      await alAnadirTv(estadia.id);
+    } catch (error) {
+      establecerErrorTv(obtenerMensajeError(error, 'No se pudo añadir la TV'));
+    } finally {
+      establecerAnadiendoTv(false);
+    }
+  };
+
   const formatearCronometro = (
     textoHoraInicial?: string | null,
     textoHoraFinal?: string | null,
@@ -60,8 +79,12 @@ export function TarjetaEstadiaPendiente({
   const integrantesPendientes = (estadia.members || []).filter((m) => m.paymentStatus !== 'PAGADO');
   const cantidadIntegrantesPendientes = integrantesPendientes.length;
   const cargoTvPendiente = estadia.pendingTvFee ?? 0;
+  const tieneTv = Boolean(estadia.tvFeePaid) || cargoTvPendiente > 0;
+  const mostrarBotonTv = seleccionParaEstadia.length === 0 && !tieneTv &&
+    estadia.status === 'ACTIVA' && estadia.paymentStatus !== 'PAGADO';
   const puedeCobrarCargosRestantes = cantidadIntegrantesPendientes === 0 &&
     (cargoTvPendiente > 0 || estadia.additionalOrders?.some((elemento) => !elemento.isPaid));
+  const esperandoSeleccion = seleccionParaEstadia.length === 0 && !puedeCobrarCargosRestantes;
   const todosLosPendientesSeleccionados =
     cantidadIntegrantesPendientes > 0 &&
     integrantesPendientes.every((m) => seleccionParaEstadia.includes(m.id)) &&
@@ -77,24 +100,23 @@ export function TarjetaEstadiaPendiente({
       {/* Cabecera del Grupo */}
       <div className="border-b border-white/8 bg-[#0b1220]/60 px-5 py-4">
         {/* Identificador del grupo */}
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#7c5cff]/30 bg-[#7c5cff]/15">
               <Clock3 className="h-4.5 w-4.5 text-[#a78bfa]" />
             </span>
 
-            <div>
+            <div className="min-w-0">
               <p className="text-[10px] font-black uppercase tracking-[0.16em] text-slate-500">
                 Ingreso
               </p>
-              <h5 className="text-2xl font-black leading-none text-white ">
+              <h5 className="truncate text-2xl font-black leading-none text-white">
                 {obtenerEtiquetaGrupo(estadia)}
-
               </h5>
             </div>
           </div>
 
-          <span className="shrink-0 rounded-full border border-white/10 bg-[#111a2e] px-2.5 py-1 text-[11px] font-bold text-slate-300">
+          <span className="shrink-0 whitespace-nowrap rounded-full border border-white/10 bg-[#111a2e] px-2.5 py-1 text-[11px] leading-4 font-bold text-slate-300">
             {estadia.peopleCount} pers.
           </span>
         </div>
@@ -114,12 +136,12 @@ export function TarjetaEstadiaPendiente({
         </div>
 
         {/* Badges de estado */}
-        <div className="mt-4 flex flex-wrap gap-1.5">
-          {cargoTvPendiente > 0 && (
-            <div className="flex w-fit items-center gap-2 rounded-md border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
-              <Tv className="h-4 w-4 text-amber-400 shrink-0" />
-              <span>TV</span>
-            </div>
+        <div className="mt-4 flex flex-wrap items-center gap-1.5">
+          {tieneTv && (
+            <span role="status" className="inline-flex items-center gap-1.5 rounded-md border border-amber-400/35 bg-amber-400/10 px-2 py-1 text-[11px] font-medium text-amber-200">
+              <Tv size={12} aria-hidden="true" />
+              TV
+            </span>
           )}
           {[
             {
@@ -291,24 +313,37 @@ export function TarjetaEstadiaPendiente({
         {/* ── BOTÓN DE COBRO UNIFICADO Y ACCIONES DE ADMIN ── */}
         <div className="pt-2 border-t border-white/8">
           {cantidadIntegrantesPendientes === 0 && !puedeCobrarCargosRestantes ? (
-            <div className="flex items-center justify-center gap-2 rounded-xl border border-[#34d399]/30 bg-[#34d399]/10 py-2.5 px-3 text-xs font-black text-[#6ee7b7]">
+            <div className="flex h-10 items-center justify-center gap-2 rounded-xl border border-[#34d399]/30 bg-[#34d399]/10 px-3 text-xs font-black text-[#6ee7b7]">
               <CheckCircle2 className="h-4 w-4 text-[#34d399]" />
               <span>Grupo Totalmente Saldado</span>
             </div>
           ) : (
-            <div className="flex items-center gap-2">
+            <div className="flex h-10 items-stretch gap-2">
+              {mostrarBotonTv && (
+                <button
+                  type="button"
+                  onClick={anadirTv}
+                  disabled={anadiendoTv}
+                  aria-busy={anadiendoTv}
+                  aria-label="Añadir TV"
+                  className="flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#715a3a] bg-[#1A1300] px-2.5 text-xs font-black text-white transition enabled:hover:border-[#8e734e] enabled:hover:bg-[#322405] enabled:active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c59a56] disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <Tv className="size-4 shrink-0" aria-hidden="true" />
+                  <span className="whitespace-nowrap"> +</span>
+                </button>
+              )}
               <button
                 type="button"
-                disabled={seleccionParaEstadia.length === 0 && !puedeCobrarCargosRestantes}
+                disabled={anadiendoTv || esperandoSeleccion}
                 onClick={() => cobrarSeleccion(estadia)}
-                className="flex-1 min-w-0 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0387C0] via-[#7c5cff] to-[#34d399] py-2.5 px-4 text-xs font-black text-white shadow-md transition hover:brightness-110 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                className="flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#0387C0] via-[#7c5cff] to-[#34d399] px-2 text-center text-[11px] leading-4 font-black text-white shadow-md transition hover:brightness-110 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer sm:px-3"
               >
-                <Banknote className="h-4 w-4 text-[#34d399] shrink-0" />
+                <Banknote className="h-4 w-4 shrink-0 text-[#34d399]" aria-hidden="true" />
                 <span className="truncate">
                   {puedeCobrarCargosRestantes
                     ? 'Cobrar cargos pendientes'
-                    : seleccionParaEstadia.length === 0
-                      ? 'Selecciona integrantes para cobrar'
+                    : esperandoSeleccion
+                      ? 'Seleccionar integrantes'
                       : `Cobrar (${seleccionParaEstadia.length} ${seleccionParaEstadia.length === 1 ? 'integrante' : 'integrantes'})`}
                 </span>
               </button>
@@ -321,11 +356,12 @@ export function TarjetaEstadiaPendiente({
                   className="flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs font-bold text-rose-300 transition hover:bg-rose-500/20 hover:border-rose-500/50 hover:text-white shrink-0 cursor-pointer"
                 >
                   <Trash2 className="h-4 w-4 text-rose-400" />
-                  <span className="hidden sm:inline">Eliminar estadía</span>
+                  <span className={mostrarBotonTv ? 'sr-only' : 'hidden sm:inline'}>Eliminar estadía</span>
                 </button>
               )}
             </div>
           )}
+          {errorTv && <p role="alert" className="mt-2 text-xs text-rose-300">{errorTv}</p>}
         </div>
       </div>
     </div>

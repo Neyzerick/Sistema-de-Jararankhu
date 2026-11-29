@@ -1,3 +1,5 @@
+import type { TipoTurnoCaja } from './tipos-turno';
+
 export interface DetallePago {
   id: string;
   paymentId: string;
@@ -15,6 +17,7 @@ export interface DetallePago {
 
 export interface PagoTurno {
   id: string;
+  shiftType?: TipoTurnoCaja | null;
   paymentNumber?: number | null;
   amount: number;
   amountCash?: number | null;

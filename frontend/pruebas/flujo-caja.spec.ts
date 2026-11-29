@@ -113,8 +113,10 @@ async function prepararCaja(page: Page, rol: 'CAJERO' | 'ADMINISTRADOR', cobroIn
           abierto = true;
           return responder(caja);
         case 'POST /stays':
-          usaTv = cuerpo.usesTv === true;
           return responder({ id: grupo.id });
+        case 'POST /stays/grupo-1/tv':
+          usaTv = true;
+          return responder({ pendingTvFee: 15, tvFeePaid: false });
         case 'POST /payments/checkouts': {
           const estadia = obtenerPendientes().find(({ id }) => id === cuerpo.stayId)!;
           const primerCorte = ++numeroDeCortes === 1;
@@ -145,7 +147,7 @@ async function prepararCaja(page: Page, rol: 'CAJERO' | 'ADMINISTRADOR', cobroIn
           balances();
           return responder(caja.payments[0]);
         case 'POST /cash/turno-1/movements':
-          caja.movements.push({ ...cuerpo, id: 'mov-' + (caja.movements.length + 1), createdAt: fecha });
+          caja.movements.push({ ...cuerpo, id: 'mov-' + (caja.movements.length + 1), createdAt: new Date().toISOString() });
           balances();
           return responder(caja.movements.at(-1));
         case 'PATCH /cash/turno-1/movements/mov-1':
@@ -167,6 +169,29 @@ async function prepararCaja(page: Page, rol: 'CAJERO' | 'ADMINISTRADOR', cobroIn
   await page.goto('/dashboard/cash');
   return { escrituras, filtros };
 }
+
+test('el acceso desde Pedidos abre un solo cobro y la venta cobrada espera la entrega', async ({ page }) => {
+  const { escrituras } = await prepararCaja(page, 'ADMINISTRADOR');
+  await page.goto('/dashboard/cash?cobrar=' + venta.id);
+  const confirmar = page.getByRole('button', { name: /Cobrar Bs\. 10\.00/ });
+  await expect(confirmar).toBeVisible();
+  await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  await expect(page).toHaveURL(/\/dashboard\/cash$/);
+  await expect(confirmar).toHaveCount(0);
+  expect(escrituras.filter(({ ruta }) => ruta === 'POST /payments')).toHaveLength(0);
+  await page.getByRole('button', { name: /Cobrar Venta Externa/ }).click();
+  let entregada = false;
+  await page.route('**/api/payments/pending', route => route.fulfill({ json: entregada ? [grupo] : [
+    grupo, { ...venta, paymentStatus: 'PAGADO', additionalOrders: venta.additionalOrders.map(item =>
+      ({ ...item, isPaid: true, totalQuantity: 1, quantity: 0 })) },
+  ] }));
+  await confirmar.click();
+  await expect(page.getByText('Cobrada · Pendiente de entrega')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Cobrar Venta Externa/ })).toHaveCount(0);
+  entregada = true;
+  await expect(page.getByRole('heading', { name: '13:42' })).toHaveCount(0, { timeout: 15000 });
+  expect(escrituras.filter(({ ruta }) => ruta === 'POST /payments')).toHaveLength(1);
+});
 
 test('cajero abre turno, cobra, imprime, corrige el medio, registra un ingreso y cierra', async ({ page }) => {
   const { escrituras } = await prepararCaja(page, 'CAJERO');
@@ -340,17 +365,30 @@ test('Añadir TV registra el cargo único y Caja lo suma al adicional y al agran
   const { escrituras } = await prepararCaja(page, 'CAJERO');
   await page.getByRole('button', { name: 'Abrir Turno de Caja' }).click();
   await page.getByRole('button', { name: 'Registrar Grupo' }).click();
-  const tv = page.getByRole('button', { name: /^Añadir TV/ });
-  await expect(tv).toHaveAttribute('aria-pressed', 'false');
-  await tv.click();
-  await expect(tv).toHaveAttribute('aria-pressed', 'true');
+  const tv = page.getByRole('button', { name: 'Añadir TV', exact: true });
+  await expect(page.getByRole('dialog', { name: 'Registrar grupo' }).getByRole('button', { name: 'Añadir TV', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Siguiente' }).click();
   await expect(page).toHaveURL(/dashboard\/orders\?stayId=grupo-1$/);
   await page.goto('/dashboard/cash');
+  await expect(tv).toBeVisible();
+  const seleccionParaCobrar = page.getByRole('button', { name: 'Seleccionar integrantes', exact: true });
+  const cobrarIntegrante = page.getByRole('button', { name: 'Cobrar (1 integrante)', exact: true });
+  const alturaDeCobro = await seleccionParaCobrar.evaluate((boton) => getComputedStyle(boton).height);
+  expect(await tv.evaluate((boton) => getComputedStyle(boton).height)).toBe(alturaDeCobro);
+  await page.getByRole('button', { name: 'Seleccionar integrante 1 para cobrar', exact: true }).click();
+  await expect(tv).toHaveCount(0);
+  expect(await cobrarIntegrante.evaluate((boton) => getComputedStyle(boton).height)).toBe(alturaDeCobro);
+  await page.getByRole('button', { name: 'Deseleccionar integrante 1 para cobrar', exact: true }).click();
+  await expect(tv).toBeVisible();
+  await tv.click();
+  await expect(page.getByText('TV', { exact: true })).toBeVisible();
+  await expect(tv).toHaveCount(0);
+  expect(await seleccionParaCobrar.evaluate((boton) => getComputedStyle(boton).height)).toBe(alturaDeCobro);
+  await page.reload();
   await expect(page.getByText('TV', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Seleccionar todos', exact: true }).click();
-  await page.getByRole('button', { name: 'Cobrar (1 integrante)' }).click();
+  await cobrarIntegrante.click();
   await expect(page.getByText('Cargo único incluido en este cobro')).toBeVisible();
   await page.getByRole('button', { name: /^Cobrar Bs\. 33\.00/ }).click();
   await page.getByRole('button', { name: /Cobros Realizados/ }).click();
@@ -358,7 +396,8 @@ test('Añadir TV registra el cargo único y Caja lo suma al adicional y al agran
   await expect(page.getByText('Uso de TV', { exact: true })).toBeVisible();
   await expect(page.getByText('Café especial — Agrandado', { exact: true })).toBeVisible();
   expect(escrituras).toEqual(expect.arrayContaining([
-    expect.objectContaining({ ruta: 'POST /stays', cuerpo: expect.objectContaining({ usesTv: true }) }),
+    expect.objectContaining({ ruta: 'POST /stays', cuerpo: { peopleCount: 1, requestedHours: 1 } }),
+    expect.objectContaining({ ruta: 'POST /stays/grupo-1/tv' }),
     expect.objectContaining({
       ruta: 'POST /payments',
       cuerpo: expect.objectContaining({
@@ -456,6 +495,58 @@ test('cobra juntos a los integrantes que ya se eligieron en Caja', async ({ page
   await expect.poll(() => escrituras.find(({ ruta }) => ruta === 'POST /payments')?.cuerpo).toMatchObject({
     stayMemberIds: ['persona-1', 'persona-2'], amount: 51, checkoutToken: 'corte-1',
   });
+});
+
+test('cajero distingue ambos turnos en los historiales y cambia de día a medianoche de Bolivia', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-11-22T03:59:30Z') });
+  await prepararCaja(page, 'CAJERO');
+  const filtros: URLSearchParams[] = [];
+  const cobros = [
+    { id: 'am', shiftType: 'MANANA', createdAt: '2026-11-21T18:00:00Z', method: 'QR', amount: 12 },
+    { id: 'pm', shiftType: 'TARDE', createdAt: '2026-11-21T15:40:00Z', method: 'QR', amount: 7 },
+  ] satisfies PagoTurno[];
+  const movimientos: DatosTurnoActual['movements'] = [
+    { ...cobros[0], method: 'QR', type: 'INGRESO', reason: 'Fondo de mañana' },
+    { ...cobros[1], method: 'QR', type: 'EGRESO', reason: 'Compra de tarde' },
+  ];
+  let diaNuevo = false;
+  await page.route(/\/api\/(payments\/history|cash\/movements\/history)\?/, async (route) => {
+    const url = new URL(route.request().url());
+    filtros.push(url.searchParams);
+    const filtrar = <T extends { shiftType?: string | null }>(registros: T[]) => diaNuevo ? [] : registros.filter(
+      ({ shiftType }) => !url.searchParams.has('shiftType') || shiftType === url.searchParams.get('shiftType'),
+    );
+    const esCobro = url.pathname.includes('/payments/');
+    const registros = esCobro ? filtrar(cobros) : filtrar(movimientos);
+    await route.fulfill({ json: { [esCobro ? 'payments' : 'movements']: registros, total: registros.length } });
+  });
+
+  await page.getByRole('button', { name: 'Cobros Realizados' }).click();
+  const filtro = page.getByRole('combobox', { name: 'Turno' });
+  await expect(filtro).toHaveValue('TODOS');
+  await expect(page.getByText('2 cobros registrados')).toBeVisible();
+  await expect(page.locator('td, p').filter({ hasText: /^Mañana$/ }).filter({ visible: true })).toBeVisible();
+  await expect(page.locator('td, p').filter({ hasText: /^Tarde$/ }).filter({ visible: true })).toBeVisible();
+  await filtro.selectOption('TARDE');
+  await expect(page.getByText('1 cobro registrado')).toBeVisible();
+  await expect(page.getByText('Total Cobrado: Bs 7.00')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Ingresos y Egresos' }).click();
+  await expect(page.getByText('Compra de tarde', { exact: true }).filter({ visible: true })).toBeVisible();
+  await filtro.selectOption('MANANA');
+  await expect(page.getByText('Fondo de mañana', { exact: true }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByText('Compra de tarde', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Nuevo Registro|Editar/ })).toHaveCount(0);
+
+  diaNuevo = true;
+  await page.clock.setSystemTime(new Date('2026-11-22T04:00:00Z'));
+  await page.clock.runFor(1100);
+  await expect(page.getByText('No hay ingresos ni egresos para los filtros seleccionados.')).toBeVisible();
+  await page.getByRole('button', { name: 'Cobros Realizados' }).click();
+  await expect(page.getByText('No hay cobros para los filtros seleccionados.')).toBeVisible();
+  expect(filtros.some((consulta) => consulta.get('shiftType') === 'MANANA')).toBe(true);
+  expect(filtros.some((consulta) => consulta.get('shiftType') === 'TARDE')).toBe(true);
+  expect(filtros.every((consulta) => !consulta.has('date'))).toBe(true);
 });
 
 test('administración consulta cierres y filtra un comprobante histórico sin detalles', async ({ page }) => {

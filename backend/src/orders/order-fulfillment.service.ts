@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { UpdateItemFulfillmentDto } from './dto/update-item-fulfillment.dto.js';
+import { isExternalSale, paidExternalSaleAwaitingDelivery } from '../stays/external-sale.js';
 
 @Injectable()
 export class OrderFulfillmentService {
@@ -13,7 +14,7 @@ export class OrderFulfillmentService {
 
   async getKitchenOrders(statusFilter?: string) {
     const where: Prisma.OrderWhereInput = {
-      stay: { status: 'ACTIVA' as const },
+      stay: { OR: [{ status: 'ACTIVA' }, paidExternalSaleAwaitingDelivery] },
       sentAt: { not: null },
     };
     if (statusFilter && statusFilter !== 'ALL') {
@@ -55,13 +56,18 @@ export class OrderFulfillmentService {
   ) {
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "pedidos" WHERE id = ${orderId} FOR UPDATE`;
-      const item = await tx.orderItem.findUnique({ where: { id: itemId } });
+      const item = await tx.orderItem.findUnique({
+        where: { id: itemId },
+        include: { order: { select: { stay: { select: { notes: true, requestedHours: true } } } } },
+      });
       if (!item || item.orderId !== orderId) throw new NotFoundException('Ítem no encontrado en este pedido');
       if (item.status === 'PENDIENTE' || item.status === 'CANCELADO') {
         throw new BadRequestException('Solo se puede actualizar un ítem enviado');
       }
-      if (item.destination === 'ENTREGA_DIRECTA' && !roles.some((role) => role === 'ADMINISTRADOR' || role === 'MESERO')) {
-        throw new ForbiddenException('La entrega directa se confirma desde Pedidos');
+      const delivering = dto.deliveredRegularQuantity > item.deliveredRegularQuantity || dto.deliveredUpsizeQuantity > item.deliveredUpsizeQuantity;
+      if ((item.destination === 'ENTREGA_DIRECTA' || (delivering && isExternalSale(item.order.stay))) &&
+        !roles.some((role) => role === 'ADMINISTRADOR' || role === 'MESERO')) {
+        throw new ForbiddenException('La entrega se confirma desde Pedidos por el mesero');
       }
 
       const regularTotal = item.quantity - item.upsizeQuantity;

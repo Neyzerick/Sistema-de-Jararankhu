@@ -110,33 +110,39 @@ test('habilita la Yapita por tiempo y conserva el cupo de Cortesía', async ({ p
   await page.clock.install({ time: new Date(fecha) });
   await abrirPedidos(page, grupo, async (route, action) => {
     if (action.startsWith('DELETE')) {
-      pedido.items = [];
+      expect(action).toBe('DELETE /orders/pedido-1/items/item-3-2');
+      pedido.items = pedido.items.filter(item => item.id !== 'item-3-2');
       return route.fulfill({ json: pedido });
     }
     if (action === 'POST /orders/pedido-1/send-to-kitchen') {
       enviarPedido(grupo, pedido);
       pedido.status = 'LISTO';
-      Object.assign(pedido.items[0], { status: 'LISTO', preparedRegularQuantity: 1 });
+      for (const item of pedido.items) Object.assign(item, { status: 'LISTO', preparedRegularQuantity: 1 });
       return route.fulfill({ json: pedido });
     }
-    if (action === 'PATCH /orders/pedido-1/items/item-3/fulfillment') {
-      pedido.status = 'ENTREGADO';
-      Object.assign(pedido.items[0], { status: 'ENTREGADO', deliveredRegularQuantity: 1 });
+    if (action.endsWith('/fulfillment')) {
+      const item = pedido.items.find(item => action === `PATCH /orders/pedido-1/items/${item.id}/fulfillment`);
+      if (!item) throw new Error('Entrega inesperada: ' + action);
+      Object.assign(item, { status: 'ENTREGADO', deliveredRegularQuantity: 1 });
+      if (pedido.items.every(item => item.status === 'ENTREGADO')) pedido.status = 'ENTREGADO';
       return route.fulfill({ json: pedido });
     }
     expect(action).toBe('POST /orders/pedido-1/items');
     expect(route.request().postDataJSON()).toEqual({ menuItemId: 3, quantity: 1, isComplimentary: false, yapa: true });
-    pedido.items = [{
+    const numero = pedido.items.length + 1;
+    pedido.items.push({
       ...crearItem(pedido, yapa), isComplimentary: true, unitPrice: 0, upsizeUnitPrice: 0,
-      yapaMemberId: 'member-1', yapaAfterMinutes: 156,
-    }];
+      id: 'item-3-' + numero, yapaMemberId: 'member-' + numero, yapaAfterMinutes: 156,
+    });
     return route.fulfill({ json: pedido });
   }, [cortesia, adicional, yapa]);
   await mostrarPanel(page, 'menu');
   await expect(page.getByText('Grupo · 09:00 (2 pers.)')).toBeVisible();
   await page.getByRole('button', { name: 'Yapa', exact: true }).click();
   const add = page.getByRole('button', { name: 'Agregar Yapita de Snack Yapita' });
+  const todasPedidas = 'Todas las yapitas pedidas (2/2)';
   await expect(page.getByText(/Próxima Yapita en/)).toBeVisible();
+  await expect(page.getByText(/Todas las yapitas pedidas/)).toHaveCount(0);
   await expect(add).toHaveCount(0);
   await page.clock.fastForward(61_000);
   const menu = page.getByRole('region', { name: 'Menú de pedidos' });
@@ -144,20 +150,34 @@ test('habilita la Yapita por tiempo y conserva el cupo de Cortesía', async ({ p
   await expect(page.getByRole('combobox', { name: /Para quién es la Yapita/ })).toHaveCount(0);
   await add.click();
   await expect(add).toHaveCount(0);
+  await expect(menu.getByText('Todas las yapitas pedidas (1/1)')).toBeVisible();
+  await page.clock.fastForward(20 * 60_000);
+  await expect(add).toBeEnabled();
+  await expect(menu.getByText(/Todas las yapitas pedidas/)).toHaveCount(0);
+  await add.click();
+  await expect(menu.getByText(todasPedidas)).toBeVisible();
   await page.getByRole('button', { name: 'Cortesía', exact: true }).click();
   await expect(page.getByText('Tienes 2 de 2 cortesía(s) por pedir')).toBeVisible();
   await mostrarPanel(page, 'grupos');
-  await expect(page.getByText('Snack Yapita', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Eliminar', exact: true }).click();
+  const filasYapita = page.getByText('Snack Yapita', { exact: true }).filter({ visible: true });
+  await expect(filasYapita).toHaveCount(1);
+  await expect(page.getByText(/^2\s*unidades$/)).toBeVisible();
+  await page.getByRole('button', { name: 'Eliminar una unidad', exact: true }).click();
+  await expect(page.getByText(/^1\s*unidad$/)).toBeVisible();
+  await expect(page.getByText(todasPedidas)).toHaveCount(0);
   await mostrarPanel(page, 'menu');
   await page.getByRole('button', { name: 'Yapa', exact: true }).click();
   await expect(add).toBeEnabled();
   await add.click();
   await mostrarPanel(page, 'grupos');
   await page.getByRole('button', { name: /Enviar pedido/i }).click();
-  await expect(page.getByText('Yapa por entregar', { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  const porEntregar = page.getByText('2 Yapitas por entregar', { exact: true });
+  await expect(porEntregar.filter({ visible: true }).first()).toBeVisible();
+  await expect(filasYapita).toHaveCount(1);
+  await expect(page.getByText(/^2\s*unidades$/)).toBeVisible();
   await page.getByRole('button', { name: 'Entregar', exact: true }).click();
-  await expect(page.getByText('Yapa por entregar', { exact: true })).toHaveCount(0);
+  await expect(porEntregar).toHaveCount(0);
+  await expect(page.getByText(todasPedidas).filter({ visible: true }).first()).toBeVisible();
 });
 
 test('desde Caja completa el cupo de cortesías e inicia la estadía con su primera comanda', async ({ page }) => {
@@ -260,7 +280,8 @@ test('en venta externa agrega y elimina un adicional y cancela el registro provi
   await page.getByRole('button', { name: 'Eliminar', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Eliminar', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Cancelar registro' }).click();
-  await expect(page).toHaveURL(/\/dashboard\/cash$/);
+  await expect(page).toHaveURL(/\/dashboard\/orders$/);
+  await expect(page.getByRole('heading', { name: 'Por confirmar', exact: true })).toHaveCount(0);
   expect(operaciones).toEqual(['POST /orders/pedido-1/items', 'DELETE /orders/pedido-1/items/item-2', 'DELETE /stays/mesa-1/registration']);
 });
 
@@ -279,10 +300,11 @@ test('venta externa muestra la hora de Bolivia al confirmar el primer pedido', a
 
   await expect(page.getByText(/^Venta externa · Por confirmar/i)).toBeVisible();
   await mostrarPanel(page, 'grupos');
-  await page.getByRole('button', { name: 'Confirmar y enviar pedido (1)' }).click();
+  await page.getByRole('button', { name: 'Enviar pedido (1)' }).click();
   await expect(page.getByRole('heading', { name: '13:42', exact: true })).toBeVisible();
   await expect(page.getByText(/cortesía pendiente|falta cortesía|cortesías pedidas/i)).toHaveCount(0);
   await expect(page.getByText('13:27', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Cobrar pedido' })).toHaveAttribute('href', '/dashboard/cash?cobrar=mesa-1');
 });
 
 test('edita un borrador durante un refresco y entrega únicamente las unidades preparadas', async ({ page }) => {

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useEffectEvent, useCallback, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ArrowDownRight,
@@ -25,7 +25,7 @@ import { ModalRegistrarGrupo, FormularioRegistroGrupo } from '@/components/estad
 import { ModalRegistrarVentaExterna, FormularioVentaExterna } from '@/components/caja/modal-registrar-venta-externa';
 import type { Tarifario } from '@/lib/tarifas-estadia';
 import type { PagoTurno } from '@/components/caja/tipos-cobro';
-import type { DatosTurnoActual, SugerenciaApertura, TurnoHistorico } from '@/components/caja/tipos-turno';
+import type { DatosTurnoActual, FiltroTurnoCaja, SugerenciaApertura, TurnoHistorico } from '@/components/caja/tipos-turno';
 import { obtenerEtiquetaGrupoPago } from '@/components/caja/formato-hora';
 import { formatearHoraBolivia, obtenerEtiquetaGrupo, esVentaExterna } from '@/lib/hora-estadia';
 import { ModalComprobantePago } from '@/components/caja/modal-comprobante-pago';
@@ -38,6 +38,7 @@ import { PestanaMovimientos } from '@/components/caja/pestana-movimientos';
 import { PestanaCobros } from '@/components/caja/pestana-cobros';
 import { TarjetaVentaExterna } from '@/components/caja/tarjeta-venta-externa';
 import { TarjetaEstadiaPendiente } from '@/components/caja/tarjeta-estadia-pendiente';
+import { obtenerFechaBolivia, useHistorialCaja } from '@/components/caja/use-historial-caja';
 
 interface VistaCobro {
   stay: EstadiaPendiente;
@@ -47,7 +48,6 @@ interface VistaCobro {
 
 const crearFormularioRegistroGrupo = (): FormularioRegistroGrupo => ({
   cantidadPersonas: 1,
-  usaTv: false,
   notas: '',
 });
 
@@ -69,22 +69,30 @@ export default function PaginaCaja() {
     const actualizarReloj = () => establecerHoraActual(Date.now());
     actualizarReloj();
     const temporizador = setInterval(actualizarReloj, 1000);
-    return () => clearInterval(temporizador);
+    document.addEventListener('visibilitychange', actualizarReloj);
+    return () => {
+      clearInterval(temporizador);
+      document.removeEventListener('visibilitychange', actualizarReloj);
+    };
   }, []);
 
   // Buscador por hora e identificador de grupo
   const [busquedaGrupos, establecerBusquedaGrupos] = useState('');
   const [busquedaPagos, establecerBusquedaPagos] = useState('');
-  const [pagosConsultados, establecerPagosConsultados] = useState<PagoTurno[]>([]);
   const [fechaFiltroPagos, establecerFechaFiltroPagos] = useState('');
-  const [turnoFiltroPagos, establecerTurnoFiltroPagos] = useState<'TODOS' | 'MANANA' | 'TARDE'>('TODOS');
-  const [cargandoHistorialPagos, establecerCargandoHistorialPagos] = useState(false);
-
-  // Estado para movimientos filtrados (admin puede filtrar por fecha/turno)
+  const [turnoFiltroPagos, establecerTurnoFiltroPagos] = useState<FiltroTurnoCaja>('TODOS');
   const [fechaFiltroMovimientos, establecerFechaFiltroMovimientos] = useState('');
-  const [turnoFiltroMovimientos, establecerTurnoFiltroMovimientos] = useState<'TODOS' | 'MANANA' | 'TARDE'>('TODOS');
-  const [listaMovimientos, establecerListaMovimientos] = useState<DatosTurnoActual['movements']>([]);
-  const [cargandoMovimientos, establecerCargandoMovimientos] = useState(false);
+  const [turnoFiltroMovimientos, establecerTurnoFiltroMovimientos] = useState<FiltroTurnoCaja>('TODOS');
+  const hoyBolivia = horaActual ? obtenerFechaBolivia(horaActual) : '';
+  const diaCajero = esAdministrador ? undefined : hoyBolivia;
+  const historialPagos = useHistorialCaja<PagoTurno>({
+    ruta: '/payments/history', campo: 'payments', activo: pestanaActiva === 'payments',
+    fecha: esAdministrador ? fechaFiltroPagos : '', diaCajero, filtroTurno: turnoFiltroPagos, turnoActual: turno,
+  });
+  const historialMovimientos = useHistorialCaja<DatosTurnoActual['movements'][number]>({
+    ruta: '/cash/movements/history', campo: 'movements', activo: pestanaActiva === 'movements',
+    fecha: esAdministrador ? fechaFiltroMovimientos : '', diaCajero, filtroTurno: turnoFiltroMovimientos, turnoActual: turno,
+  });
 
   // Estado para eliminación de estadía (solo admin)
   const [estadiaParaEliminar, establecerEstadiaParaEliminar] = useState<EstadiaPendiente | null>(null);
@@ -93,24 +101,10 @@ export default function PaginaCaja() {
 
   // Filtrado de grupos pendientes por hora (identificador principal de sala)
   const estadiasPendientesFiltradas = useMemo(() => {
-    // Excluir grupos que ya estén totalmente saldados sin cobro pendiente
-    const listaActiva = estadiasPendientes.filter((estadia) => {
-      if (estadia.paymentStatus === 'PAGADO') return false;
-      // Las ventas externas siempre se muestran mientras no estén pagadas
-      const esExterna = esVentaExterna(estadia);
-      if (esExterna) return true;
-      const integrantesPendientes = (estadia.members || []).filter((m) => m.paymentStatus !== 'PAGADO');
-      const pedidosPendientes = (estadia.additionalOrders || []).filter((o) => !o.isPaid);
-      if (integrantesPendientes.length === 0 && pedidosPendientes.length === 0 && (estadia.remainingBalance ?? 0) <= 0) {
-        return false;
-      }
-      return true;
-    });
-
     const consulta = busquedaGrupos.trim().toLowerCase();
-    if (!consulta) return listaActiva;
+    if (!consulta) return estadiasPendientes;
 
-    return listaActiva.filter((estadia) => {
+    return estadiasPendientes.filter((estadia) => {
       const hora = formatearHoraBolivia(estadia.startTime, '');
       if (hora && hora.replace(/^0/, '').includes(consulta)) return true;
       if (obtenerEtiquetaGrupo(estadia).toLowerCase().includes(consulta)) return true;
@@ -125,10 +119,9 @@ export default function PaginaCaja() {
   }, [estadiasPendientes, busquedaGrupos]);
 
   // Filtrado de cobros realizados por hora o número de recibo
-  // Tanto admin como cajero usan adminPayments (el backend restringe cajeros a hoy)
   const pagosFiltrados = useMemo(() => {
     const consulta = busquedaPagos.trim().toLowerCase();
-    const pagos = pagosConsultados.length > 0 || pestanaActiva === 'payments' ? pagosConsultados : (turno?.payments || []);
+    const pagos = historialPagos.registros;
     if (!consulta) return pagos;
 
     return pagos.filter((p) => {
@@ -139,9 +132,8 @@ export default function PaginaCaja() {
       if (p.notes && p.notes.toLowerCase().includes(consulta)) return true;
       return false;
     });
-  }, [turno?.payments, pagosConsultados, pestanaActiva, busquedaPagos]);
+  }, [historialPagos.registros, busquedaPagos]);
 
-  const pagosMostrados = pagosConsultados.length > 0 || pestanaActiva === 'payments' ? pagosConsultados : (turno?.payments || []);
   const puedeCorregirMedioPago = (pago: PagoTurno) =>
     (['EFECTIVO', 'QR', 'MIXTO'].includes(pago.method)) &&
     !!turno?.payments.some((pagoActual) => pagoActual.id === pago.id);
@@ -240,7 +232,6 @@ export default function PaginaCaja() {
       mostrarCobro(cobro);
     } catch (errorCapturado) {
       establecerMensajeError(obtenerMensajeError(errorCapturado, 'No se pudo abrir el cobro'));
-      void cargarDatos();
     } finally {
       abriendoCobro.current = false;
     }
@@ -252,6 +243,19 @@ export default function PaginaCaja() {
   const cobrarVentaExterna = (estadia: EstadiaPendiente) =>
     abrirCobro(estadia, (estadia.members ?? []).filter((integrante) => integrante.paymentStatus !== 'PAGADO').map(({ id }) => id));
 
+  const anadirTvAEstadia = async (idEstadia: string) => {
+    const cargo = await consultarApi<{ pendingTvFee: number; tvFeePaid: boolean }>(`/stays/${idEstadia}/tv`, { method: 'POST' });
+    establecerEstadiasPendientes((estadias) => estadias.map((estadia) => {
+      if (estadia.id !== idEstadia) return estadia;
+      const diferencia = cargo.pendingTvFee - (estadia.pendingTvFee ?? 0);
+      return {
+        ...estadia,
+        ...cargo,
+        remainingBalance: Math.max(0, Number(((estadia.remainingBalance ?? 0) + diferencia).toFixed(2))),
+      };
+    }));
+  };
+
   // Registro de grupo sin iniciar el reloj; el siguiente paso es elegir pedidos.
   const registrarGrupoDesdeCaja = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -261,7 +265,6 @@ export default function PaginaCaja() {
         method: 'POST',
         body: JSON.stringify({
           peopleCount: Number(formularioRegistro.cantidadPersonas),
-          usesTv: formularioRegistro.usaTv,
           requestedHours: 1,
           notes: formularioRegistro.notas?.trim() || undefined,
         }),
@@ -349,16 +352,7 @@ export default function PaginaCaja() {
         establecerEntradaEfectivoInicial(sugerencia.cashCarryover.toFixed(2));
       }
       establecerCantidadEstadiasActivas(estadiasActivas.length);
-      const pendientesValidos = (datosPendientes || []).filter((s) => {
-        if (s.paymentStatus === 'PAGADO') return false;
-        const integrantesPendientes = (s.members || []).filter((m) => m.paymentStatus !== 'PAGADO');
-        const pedidosPendientes = (s.additionalOrders || []).filter((o) => !o.isPaid);
-        if (integrantesPendientes.length === 0 && pedidosPendientes.length === 0 && (s.remainingBalance ?? 0) <= 0) {
-          return false;
-        }
-        return true;
-      });
-      establecerEstadiasPendientes(pendientesValidos);
+      establecerEstadiasPendientes(datosPendientes);
       if (tarifarioVigente) {
         establecerTarifarioActivo(tarifarioVigente);
       }
@@ -387,53 +381,41 @@ export default function PaginaCaja() {
     cargarDatos();
   }, [cargarDatos]);
 
-  useEffect(() => {
-    if (pestanaActiva !== 'payments') return;
-
-    const cargarPagos = async () => {
-      try {
-        establecerCargandoHistorialPagos(true);
-        const parametros = new URLSearchParams({ limit: '100' });
-        if (esAdministrador) {
-          if (fechaFiltroPagos) parametros.set('date', fechaFiltroPagos);
-          if (turnoFiltroPagos !== 'TODOS') parametros.set('shiftType', turnoFiltroPagos);
-        }
-        const datos = await consultarApi<{ payments: PagoTurno[] }>(`/payments/history?${parametros.toString()}`);
-        establecerPagosConsultados(datos.payments || []);
-      } catch (errorCapturado) {
-        establecerMensajeError(obtenerMensajeError(errorCapturado, 'No se pudo cargar el historial de cobros'));
-        establecerPagosConsultados([]);
-      } finally {
-        establecerCargandoHistorialPagos(false);
-      }
-    };
-
-    cargarPagos();
-  }, [pestanaActiva, fechaFiltroPagos, turnoFiltroPagos, esAdministrador]);
+  const procesarAccesoAlCobro = useEffectEvent(() => {
+    const url = new URL(window.location.href);
+    const id = url.searchParams.get('cobrar');
+    if (!id) return;
+    url.searchParams.delete('cobrar');
+    window.history.replaceState(window.history.state, '', url.pathname + url.search);
+    const venta = estadiasPendientes.find(estadia => estadia.id === id && esVentaExterna(estadia));
+    if (venta && venta.paymentStatus !== 'PAGADO') void cobrarVentaExterna(venta);
+    else establecerMensajeError('La venta externa ya no está disponible para cobrar.');
+  });
 
   useEffect(() => {
-    if (pestanaActiva !== 'movements') return;
+    if (!cargando && turno) procesarAccesoAlCobro();
+  }, [cargando, turno]);
 
-    const cargarMovimientos = async () => {
+  // Mantener visible el avance del mesero mientras Caja tiene la lista abierta.
+  useEffect(() => {
+    if (cargando || !turno || pestanaActiva !== 'pending') return;
+    let vigente = true;
+    let consultando = false;
+    const intervalo = setInterval(async () => {
+      if (consultando) return;
+      consultando = true;
       try {
-        establecerCargandoMovimientos(true);
-        const parametros = new URLSearchParams({ limit: '200' });
-        if (esAdministrador) {
-          if (fechaFiltroMovimientos) parametros.set('date', fechaFiltroMovimientos);
-          if (turnoFiltroMovimientos !== 'TODOS') parametros.set('shiftType', turnoFiltroMovimientos);
-        }
-        const datos = await consultarApi<{ movements: DatosTurnoActual['movements'] }>(`/cash/movements/history?${parametros.toString()}`);
-        establecerListaMovimientos(datos.movements || []);
+        const pendientes = await consultarApi<EstadiaPendiente[]>('/payments/pending');
+        if (vigente) establecerEstadiasPendientes(pendientes);
       } catch {
-        // Si falla, mostrar los movimientos del turno actual como fallback
-        establecerListaMovimientos(turno?.movements || []);
+        // Conservar la última lista hasta el siguiente refresco.
       } finally {
-        establecerCargandoMovimientos(false);
+        consultando = false;
       }
-    };
+    }, 10000);
+    return () => { vigente = false; clearInterval(intervalo); };
+  }, [cargando, turno, pestanaActiva]);
 
-    cargarMovimientos();
-  }, [pestanaActiva, fechaFiltroMovimientos, turnoFiltroMovimientos, esAdministrador, turno]);
 
   const eliminarRegistro = async () => {
     if (!estadiaParaEliminar) return;
@@ -456,13 +438,10 @@ export default function PaginaCaja() {
     try {
       establecerCorrigiendoMedioPago(true);
       establecerErrorCorreccionPago(null);
-      const corregido = await consultarApi<Partial<PagoTurno>>(`/payments/${pagoParaCorregir.id}/method`, {
+      await consultarApi(`/payments/${pagoParaCorregir.id}/method`, {
         method: 'PATCH',
         body: JSON.stringify(distribucion),
       });
-      establecerPagosConsultados((pagos) => pagos.map((pago) =>
-        pago.id === pagoParaCorregir.id ? { ...pago, ...corregido } : pago,
-      ));
       establecerPagoParaCorregir(null);
       await cargarDatos();
     } catch (errorCapturado) {
@@ -546,6 +525,15 @@ export default function PaginaCaja() {
   const saldoTotalQr = turno
     ? (turno.qrBalance ?? ingresosEnQr - turno.totalQrOut)
     : 0;
+  const cantidadRegistros = (tipo: 'movements' | 'payments') => {
+    if (pestanaActiva === tipo) {
+      return (tipo === 'movements' ? historialMovimientos : historialPagos).registros.length;
+    }
+    const registros = turno?.[tipo] ?? [];
+    return esAdministrador ? registros.length : registros.filter(({ createdAt }) =>
+      obtenerFechaBolivia(new Date(createdAt).getTime()) === hoyBolivia,
+    ).length;
+  };
 
   // Mostrar las pestañas y los diálogos del turno.
   return (
@@ -638,28 +626,20 @@ export default function PaginaCaja() {
         </div>
       )}
 
-      {/* ══════════════════════════════════════════════════════════
-          CASO 1 – SIN TURNO ABIERTO
-      ═══════════════════════════════════════════════════════════ */}
-      {!turno ? (
-        <FormularioAperturaTurno
-          tipoTurnoApertura={tipoTurnoApertura}
-          establecerAbiertoTurnoTipo={establecerAbiertoTurnoTipo}
-          entradaEfectivoInicial={entradaEfectivoInicial}
-          establecerEntradaEfectivoInicial={establecerEntradaEfectivoInicial}
-          notasApertura={notasApertura}
-          establecerAbiertoNotas={establecerAbiertoNotas}
-          abriendoTurno={abriendoTurno}
-          sugerenciaApertura={sugerenciaApertura}
-          solicitarAperturaTurno={abrirTurno}
-        />
-      ) : (
-        /* ══════════════════════════════════════════════════════════
-            CASO 2 – TURNO ABIERTO
-        ═══════════════════════════════════════════════════════════ */
-        <div className="space-y-6">
-
-          {/* ── Turno header card ── */}
+      <div className="space-y-6">
+        {!turno ? (
+          <FormularioAperturaTurno
+            tipoTurnoApertura={tipoTurnoApertura}
+            establecerAbiertoTurnoTipo={establecerAbiertoTurnoTipo}
+            entradaEfectivoInicial={entradaEfectivoInicial}
+            establecerEntradaEfectivoInicial={establecerEntradaEfectivoInicial}
+            notasApertura={notasApertura}
+            establecerAbiertoNotas={establecerAbiertoNotas}
+            abriendoTurno={abriendoTurno}
+            sugerenciaApertura={sugerenciaApertura}
+            solicitarAperturaTurno={abrirTurno}
+          />
+        ) : (
           <ResumenTurno
             turno={turno}
             nombreUsuario={usuario?.username}
@@ -676,16 +656,17 @@ export default function PaginaCaja() {
             ingresosEnEfectivo={ingresosEnEfectivo}
             ingresosEnQr={ingresosEnQr}
           />
+        )}
 
           {/* ── Tabs ── */}
           <div className="flex gap-1.5 overflow-x-auto rounded-2xl border border-white/8 bg-[#111a2e]/90 p-1.5">
             {(
               [
                 { id: 'pending', icon: Clock3, label: 'Estadías en Curso y Cobros', count: estadiasPendientes.length },
-                { id: 'movements', icon: ArrowDownRight, label: 'Ingresos y Egresos', count: turno.movements.length },
-                { id: 'payments', icon: Receipt, label: 'Cobros Realizados', count: turno.payments.length },
+                { id: 'movements', icon: ArrowDownRight, label: 'Ingresos y Egresos', count: cantidadRegistros('movements') },
+                { id: 'payments', icon: Receipt, label: 'Cobros Realizados', count: cantidadRegistros('payments') },
               ] as const
-            ).map(({ id, icon: IconoComponente, label: etiqueta, count: cantidad }) => (
+            ).filter(({ id }) => id !== 'pending' || turno).map(({ id, icon: IconoComponente, label: etiqueta, count: cantidad }) => (
               <button
                 key={id}
                 type="button"
@@ -714,7 +695,7 @@ export default function PaginaCaja() {
           {/* ══════════════════════════════════
               TAB: CUENTAS POR COBRAR
           ══════════════════════════════════ */}
-          {pestanaActiva === 'pending' && (
+          {turno && pestanaActiva === 'pending' && (
             <div className="space-y-4">
               {estadiasPendientes.length === 0 ? (
                 <div className="flex flex-col items-center justify-center gap-3 rounded-[1.6rem] border border-white/8 bg-[#111a2e]/90 py-16">
@@ -814,6 +795,7 @@ export default function PaginaCaja() {
                             alternarIntegrante={alternarSeleccionIntegrante}
                             seleccionarIntegrantesImpagos={seleccionarIntegrantesPendientes}
                             cobrarSeleccion={cobrarIntegrantesSeleccionados}
+                            alAnadirTv={anadirTvAEstadia}
                             esAdministrador={esAdministrador}
                             alEliminarEstadia={establecerEstadiaParaEliminar}
                           />
@@ -831,24 +813,19 @@ export default function PaginaCaja() {
           ══════════════════════════════════ */}
           {pestanaActiva === 'movements' && (
             <PestanaMovimientos
-              movimientos={listaMovimientos.length > 0 || (fechaFiltroMovimientos || turnoFiltroMovimientos !== 'TODOS') ? listaMovimientos : (turno.movements || [])}
-              alCrearNuevo={() => {
+              movimientos={historialMovimientos.registros}
+              alCrearNuevo={turno ? () => {
                 establecerMovimientoParaEditar(null);
                 establecerModalMovimientoAbierto(true);
+              } : undefined}
+              alEditar={establecerMovimientoParaEditar}
+              puedeEditar={(movimiento) => !!turno?.movements.some(({ id }) => id === movimiento.id)}
+              filtros={{
+                esAdministrador, hoyBolivia, fecha: fechaFiltroMovimientos, establecerFecha: establecerFechaFiltroMovimientos,
+                filtroTurno: turnoFiltroMovimientos, establecerFiltroTurno: establecerTurnoFiltroMovimientos,
               }}
-              alEditar={(movimiento) => {
-                if (turno.movements.some(({ id }) => id === movimiento.id)) {
-                  establecerMovimientoParaEditar(movimiento);
-                } else {
-                  establecerMensajeError('Solo se pueden corregir movimientos del turno abierto.');
-                }
-              }}
-              esAdministrador={esAdministrador}
-              fechaMovimiento={fechaFiltroMovimientos}
-              establecerFechaMovimiento={establecerFechaFiltroMovimientos}
-              turnoMovimiento={turnoFiltroMovimientos}
-              establecerTurnoMovimiento={establecerTurnoFiltroMovimientos}
-              cargandoMovimientos={cargandoMovimientos}
+              cargandoMovimientos={historialMovimientos.cargando}
+              error={historialMovimientos.error}
             />
           )}
 
@@ -857,23 +834,22 @@ export default function PaginaCaja() {
           ══════════════════════════════════ */}
           {pestanaActiva === 'payments' && (
             <PestanaCobros
-              esAdministrador={esAdministrador}
+              filtros={{
+                esAdministrador, hoyBolivia, fecha: fechaFiltroPagos, establecerFecha: establecerFechaFiltroPagos,
+                filtroTurno: turnoFiltroPagos, establecerFiltroTurno: establecerTurnoFiltroPagos,
+              }}
               busquedaDePagos={busquedaPagos}
               establecerBusquedaDePagos={establecerBusquedaPagos}
-              fechaConsultaPagos={fechaFiltroPagos}
-              establecerFechaConsultaPagos={establecerFechaFiltroPagos}
-              turnoConsultaPagos={turnoFiltroPagos}
-              establecerTurnoConsultaPagos={establecerTurnoFiltroPagos}
-              cargandoHistorialPagos={cargandoHistorialPagos}
+              cargandoHistorialPagos={historialPagos.cargando}
+              error={historialPagos.error}
               cobrosFiltrados={pagosFiltrados}
-              cobrosVisibles={pagosMostrados}
+              cobrosVisibles={historialPagos.registros}
               correccionMedioPermitida={puedeCorregirMedioPago}
               alVerComprobante={establecerPagoDelComprobante}
               alCorregir={(pago) => { establecerErrorCorreccionPago(null); establecerPagoParaCorregir(pago); }}
             />
           )}
-        </div>
-      )}
+      </div>
 
       {/* ── Modals ── */}
       {turno && (modalMovimientoAbierto || movimientoParaEditar) && (
