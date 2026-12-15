@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useCallback, useState, useEffect, useMemo } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -24,14 +24,12 @@ import { obtenerMensajeError } from '@/lib/errores';
 import { ErrorApi } from '@/lib/cliente-api';
 import { TarjetaCargoCobro } from './tarjeta-cargo-cobro';
 
-export const MOTIVOS_MODIFICACION = [
+const MOTIVOS_MODIFICACION = [
   'Salida de horario',
   'Autorización superior',
   'Promoción jararankhu',
   'Cortesía autorizada',
 ] as const;
-
-export type MotivoModificacion = (typeof MOTIVOS_MODIFICACION)[number];
 
 export interface ProductoAdicionalPedido {
   id: string;
@@ -346,15 +344,21 @@ export function ModalCobro({
   const [enviandoFormulario, establecerEnviandoFormulario] = useState(false);
   const [error, establecerError] = useState<string | null>(null);
 
-  // Sincronizar monto automático cada vez que cambien el tiempo o los productos seleccionados
-  useEffect(() => {
+  // Al cambiar los cargos o restaurar el importe, se propone cobrar todo en
+  // efectivo y se descartan el reparto y la justificación del importe anterior.
+  const restablecerImporteCalculado = useCallback(() => {
     const formateado = totalCalculado.toFixed(2);
     establecerImporteTotal(formateado);
     establecerImporteEfectivo(formateado);
     establecerImporteQr('0.00');
     establecerMotivoModificacion('');
     establecerError(null);
-  }, [totalCalculado]);
+  }, [
+    totalCalculado, establecerImporteTotal, establecerImporteEfectivo,
+    establecerImporteQr, establecerMotivoModificacion, establecerError,
+  ]);
+
+  useEffect(restablecerImporteCalculado, [restablecerImporteCalculado]);
 
   // Números parseados
   const totalNumerico = parseFloat(importeTotal) || 0;
@@ -372,15 +376,6 @@ export function ModalCobro({
   const distribucionValida = totalNumerico >= 0 && Math.abs(diferenciaDivision) < 0.01;
 
   if (!abierto) return null;
-
-  const restablecerImporteCalculado = () => {
-    const formateado = totalCalculado.toFixed(2);
-    establecerImporteTotal(formateado);
-    establecerImporteEfectivo(formateado);
-    establecerImporteQr('0.00');
-    establecerMotivoModificacion('');
-    establecerError(null);
-  };
 
   const confirmarFormulario = async (e: React.FormEvent) => {
     e.preventDefault();

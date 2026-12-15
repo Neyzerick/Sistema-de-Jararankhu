@@ -30,7 +30,7 @@ function borrarActividadCompartida(idUsuario: string) {
 interface DatosContextoSesion {
   usuario: UsuarioSesion | null;
   cargando: boolean;
-  iniciarSesion: (nombreUsuario: string, clave: string) => Promise<void>;
+  iniciarSesion: (nombreUsuario: string, clave: string, captchaToken: string) => Promise<void>;
   cerrarSesion: () => void;
   tieneRol: (rol: string) => boolean;
   actualizarUsuario: (cambiosParciales: Partial<UsuarioSesion>) => void;
@@ -50,7 +50,7 @@ export function ProveedorSesion({ children: contenido }: { children: React.React
   const ultimoMovimientoPuntero = useRef(0);
   const renovacionEnCurso = useRef(false);
   const navegador = useRouter();
-  const rutaActual = usePathname();
+  const rutaActual = usePathname() ?? '';
   const esMenuPublico = rutaActual === '/menu' || rutaActual.startsWith('/menu/');
 
   // El menú de visitantes no requiere ni consulta una sesión. El resto de
@@ -242,10 +242,10 @@ export function ProveedorSesion({ children: contenido }: { children: React.React
     }
   }, [cargando, errorPerfil, usuario, rutaActual, navegador]);
 
-  const iniciarSesion = useCallback(async (nombreUsuario: string, clave: string) => {
+  const iniciarSesion = useCallback(async (nombreUsuario: string, clave: string, captchaToken: string) => {
     const respuesta = await consultarApi<{ user: UsuarioSesion }>('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ username: nombreUsuario, password: clave }),
+      body: JSON.stringify({ username: nombreUsuario, password: clave, captchaToken }),
     });
 
     ultimaActividadUsuario.current = Date.now();

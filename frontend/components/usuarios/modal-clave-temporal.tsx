@@ -1,4 +1,4 @@
-import { Copy, CheckCheck, KeyRound } from 'lucide-react';
+import { Copy, CheckCheck, KeyRound, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { CredencialTemporal } from './tipos-usuario';
 import { ModalUsuario } from './modal-usuario';
@@ -71,8 +71,9 @@ export function ModalClaveTemporal({ datos, cerrar }: { datos: CredencialTempora
         </div>
       </div>
       {fallo && <p role="alert" className="text-sm text-amber-300">Selecciona la contraseña y cópiala manualmente.</p>}
-      <p className="text-[11px] text-amber-300/80 bg-amber-400/10 border border-amber-400/20 rounded-xl p-2.5">
-        ⚠️ <strong>Aviso importante:</strong> Esta contraseña solo se muestra en esta pantalla. Cópiala y entrégala al empleado. El sistema le pedirá cambiarla obligatoriamente en cuanto ingrese.
+      <p className="flex gap-2 rounded-xl border border-amber-400/20 bg-amber-400/10 p-2.5 text-xs text-amber-300">
+        <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>Esta contraseña solo se muestra en esta pantalla. Cópiala y entrégala al empleado. El sistema le pedirá cambiarla al ingresar.</span>
       </p>
 
       <div className="flex justify-end border-t border-white/10 pt-3">

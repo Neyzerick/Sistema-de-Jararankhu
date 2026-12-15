@@ -1,3 +1,4 @@
+import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import {
   Controller,
   Get,
@@ -21,6 +22,8 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { CatalogPhotoUpload, type CatalogImageFile } from './catalog-product-photo.js';
 
 @Controller('settings')
+@ApiTags('Configuración')
+@ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class SettingsController {
   constructor(private readonly settingsService: SettingsService) {}
@@ -28,6 +31,10 @@ export class SettingsController {
   // ─── CATÁLOGO ─────────────────────────────────────────────────────────────
 
   @Get('catalog')
+  @ApiQuery({ name: 'search', required: false, type: String })
+  @ApiQuery({ name: 'category', required: false, type: String })
+  @ApiQuery({ name: 'type', required: false, enum: ['all', 'complimentary', 'additional', 'yapa'] })
+  @ApiQuery({ name: 'includeArchived', required: false, enum: ['true', 'false', '1', '0'] })
   @Roles('ADMINISTRADOR')
   getCatalog(
     @Query('search') search?: string,
@@ -45,6 +52,7 @@ export class SettingsController {
 
 
   @Post('catalog')
+  @ApiOperation({ summary: 'Crear un producto', description: 'Envía el producto como JSON. Para incluir una foto, usa multipart/form-data con el JSON en el campo product y el archivo en image.' })
   @Roles('ADMINISTRADOR')
   @CatalogPhotoUpload()
   createMenuItem(
@@ -65,6 +73,7 @@ export class SettingsController {
   }
 
   @Patch('catalog/:id')
+  @ApiOperation({ summary: 'Editar un producto', description: 'Envía los cambios como JSON. Para reemplazar la foto, usa multipart/form-data con el JSON en product y el archivo en image.' })
   @Roles('ADMINISTRADOR')
   @CatalogPhotoUpload()
   updateMenuItem(

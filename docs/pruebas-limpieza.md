@@ -107,6 +107,30 @@ Desde `backend/`, la suite `npm run test:e2e -- test/auth.e2e-spec.ts` verifica
 el acceso con clave temporal, el cambio obligatorio, los roles y la protección
 de cuentas propias o con historial. Ejecutarla en una base exclusiva de pruebas.
 
+### Limpieza de cuentas creadas por las pruebas de Usuarios
+
+Desde `backend/`, revisa la lista de cuentas y turnos de la base configurada
+mediante `DATABASE_URL`. La vista previa solo consulta la base.
+
+```powershell
+npm run db:limpiar-pruebas
+```
+
+Para aplicar la limpieza revisada, con las pruebas detenidas:
+
+```powershell
+npm run db:limpiar-pruebas -- --aplicar
+```
+
+El comando comprueba el usuario, nombre, apellido y correo generados por
+`test/auth.e2e-spec.ts`. Conserva las cuentas iniciales de la semilla y las
+cuentas que tengan vínculos operativos, salvo el turno cerrado que la prueba
+de eliminación registra con Bs 100 de apertura y cierre, sin fondo para el
+siguiente turno, pagos ni movimientos. La eliminación de las cuentas y de
+esos turnos se registra en auditoría dentro de la misma transacción. Los
+eventos anteriores de auditoría se conservan. Repetir el comando sin cuentas
+pendientes no genera cambios.
+
 ## Recorrido manual con datos de prueba
 
 Con backend y frontend en ejecución, realizar este recorrido en un entorno de

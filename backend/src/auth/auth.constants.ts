@@ -30,5 +30,5 @@ export const AUTH_CONSTANTS = {
   /**
    * Duration of the temporary account lock in minutes after exceeding failed attempts.
    */
-  ACCOUNT_LOCK_DURATION_MINUTES: 15,
+  ACCOUNT_LOCK_DURATION_MINUTES: 5,
 };

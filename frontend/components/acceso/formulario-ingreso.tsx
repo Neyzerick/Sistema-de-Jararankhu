@@ -1,10 +1,12 @@
 'use client';
 
 import Image from 'next/image';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useSesion } from '@/components/proveedor-sesion';
+import { ErrorApi } from '@/lib/cliente-api';
 import logo from '../../public/img/logo-jararankhu-transparente.png';
 import { ModalAyudaAcceso } from './modal-ayuda-acceso';
+import { CaptchaIngreso } from './captcha-ingreso';
 
 function IconoUsuario() {
   return <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="h-5 w-5">
@@ -32,38 +34,78 @@ function IconoAlerta() {
   return <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0"><path d="M12 3.5L21 20H3L12 3.5z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /><path d="M12 9v4.5M12 16.8v.1" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>;
 }
 
+function TiempoDeBloqueo({ hasta }: { hasta: number }) {
+  const calcularSegundos = () => Math.max(0, Math.ceil((hasta - performance.now()) / 1000));
+  const [segundos, establecerSegundos] = useState(calcularSegundos);
+
+  useEffect(() => {
+    const intervalo = window.setInterval(() => {
+      const restantes = Math.max(0, Math.ceil((hasta - performance.now()) / 1000));
+      establecerSegundos(restantes);
+      if (restantes === 0) window.clearInterval(intervalo);
+    }, 250);
+    return () => window.clearInterval(intervalo);
+  }, [hasta]);
+
+  const minutos = Math.floor(segundos / 60);
+  const resto = String(segundos % 60).padStart(2, '0');
+  return segundos > 0
+    ? <span>Cuenta bloqueada temporalmente. Vuelve a intentarlo en <span role="timer" aria-label="Tiempo restante" className="tabular-nums">{minutos}:{resto}</span>.</span>
+    : <span>Ya puedes volver a intentar iniciar sesión.</span>;
+}
+
 export function FormularioIngreso() {
   const { iniciarSesion } = useSesion();
   const [nombreUsuario, establecerNombreUsuario] = useState('');
   const [clave, establecerClave] = useState('');
   const [mostrarClave, establecerMostrarClave] = useState(false);
   const [error, establecerError] = useState<string | null>(null);
+  const [bloqueoHasta, establecerBloqueoHasta] = useState<number | null>(null);
   const [enviandoFormulario, establecerEnviandoFormulario] = useState(false);
   const [mostrarAyudaAcceso, establecerMostrarAyudaAcceso] = useState(false);
+  const [captchaToken, establecerCaptchaToken] = useState('');
+  const [captcha, establecerCaptcha] = useState<{ version: number; reemplazar?: string }>({ version: 0 });
+  const ingresoEnCurso = useRef(false);
+
+  // Se renueva el código para conservar el usuario y la contraseña.
+  const renovarCaptcha = (reemplazar?: string) => {
+    establecerCaptchaToken('');
+    establecerCaptcha(anterior => ({ version: anterior.version + 1, reemplazar }));
+  };
 
   // El formulario comprueba que los campos estén completos y delega la autenticación al proveedor de sesión.
   const confirmarFormulario = async (evento: FormEvent<HTMLFormElement>) => {
     evento.preventDefault();
+    if (!captchaToken || ingresoEnCurso.current) return;
     establecerError(null);
     if (!nombreUsuario.trim() || !clave) {
       establecerError('Completa tu usuario y contraseña para continuar.');
       return;
     }
+    ingresoEnCurso.current = true;
     establecerEnviandoFormulario(true);
     try {
-      await iniciarSesion(nombreUsuario.trim(), clave);
+      await iniciarSesion(nombreUsuario.trim(), clave, captchaToken);
     } catch (errorCapturado: unknown) {
-      const textoError = errorCapturado instanceof Error ? errorCapturado.message : '';
-
-      // Verificamos si el error indica demasiados intentos (por código 429 o texto)
-      if (textoError.includes('429') || textoError.toLowerCase().includes('too many requests')) {
+      renovarCaptcha();
+      const respuesta = errorCapturado instanceof ErrorApi ? errorCapturado : null;
+      if (respuesta?.code === 'LOGIN_CAPTCHA_INVALID') {
+        establecerError('El código de verificación es incorrecto o venció. Escribe el nuevo código.');
+      } else if (respuesta?.status === 429) {
         establecerError('Demasiados intentos fallidos. Por seguridad, espera unos minutos y vuelve a intentarlo.');
-      } else if (textoError.includes('401') || textoError.toLowerCase().includes('unauthorized')) {
-        establecerError('Usuario o contraseña incorrectos. Verifica tus datos.');
+      } else if (respuesta?.code === 'LOGIN_ACCOUNT_LOCKED' && respuesta.retryAfterMs !== undefined) {
+        establecerBloqueoHasta(performance.now() + respuesta.retryAfterMs);
+      } else if (respuesta?.code === 'LOGIN_ATTEMPTS_REMAINING' || respuesta?.code === 'LOGIN_ACCOUNT_LOCKED') {
+        establecerBloqueoHasta(null);
+        establecerError(respuesta.message);
+      } else if (respuesta?.status === 401) {
+        establecerBloqueoHasta(null);
+        establecerError('Código de verificación aceptado. Revisa tu usuario o contraseña y escribe el nuevo código.');
       } else {
-        establecerError(textoError || 'No pudimos iniciar sesión. Revisa tus datos e intenta nuevamente.');
+        establecerError(respuesta?.status === 400 ? respuesta.message : 'No pudimos iniciar sesión. Intenta nuevamente.');
       }
     } finally {
+      ingresoEnCurso.current = false;
       establecerEnviandoFormulario(false);
     }
   };
@@ -72,7 +114,7 @@ export function FormularioIngreso() {
     <>
       <section className="relative flex min-h-screen items-center justify-center px-5 py-10 sm:px-10 lg:px-14">
         <div className="w-full max-w-md">
-          <div className="jar-enter rounded-[2rem] border border-white/10 bg-[#121a2e]/95 p-10 shadow-[0_30px_80px_rgba(0,0,0,.5)] backdrop-blur-xl sm:p-10">
+          <div className="jar-enter rounded-[2rem] border border-white/10 bg-[#121a2e]/95 p-5 shadow-[0_30px_80px_rgba(0,0,0,.5)] backdrop-blur-xl sm:p-10">
             <div className="mb-4 text-center">
               <Image src={logo} alt="Jararankhu Anticafé" priority className="mx-auto mb-6 h-auto w-full max-w-[12rem] lg:hidden" />
 
@@ -82,13 +124,16 @@ export function FormularioIngreso() {
               <p className="mt-2 text-sm text-slate-400">Ingresa tus credenciales para continuar</p>
             </div>
 
-            {error && (
+            {(error || bloqueoHasta !== null) && (
               <div
                 role="alert"
                 className="mb-6 flex items-start gap-3 rounded-xl border border-[#fb7185]/35 bg-[#F86A7B]/10 p-4 text-sm leading-5 text-[#fda4af]"
               >
                 <IconoAlerta />
-                <span>{error}</span>
+                <div>
+                  {error && <p>{error}</p>}
+                  {bloqueoHasta !== null && <TiempoDeBloqueo key={bloqueoHasta} hasta={bloqueoHasta} />}
+                </div>
               </div>
             )}
 
@@ -104,9 +149,14 @@ export function FormularioIngreso() {
                     id="username"
                     type="text"
                     value={nombreUsuario}
-                    onChange={(evento) => establecerNombreUsuario(evento.target.value)}
+                    onChange={(evento) => {
+                      establecerNombreUsuario(evento.target.value);
+                      establecerError(null);
+                      establecerBloqueoHasta(null);
+                    }}
                     autoComplete="username"
                     autoFocus
+                    disabled={enviandoFormulario}
                     required
                     placeholder="Ingresa tu usuario"
                     className="min-w-0 flex-1 bg-transparent py-3 pr-4 text-sm text-white !outline-none !ring-0 placeholder:text-slate-500 focus:outline-none focus:ring-0"
@@ -149,14 +199,16 @@ export function FormularioIngreso() {
                   </button>
                 </div>
               </div>
-              <div className="mt-4 mb-4 flex items-center gap-2">
-                <span className="h-px flex-1 bg-white/10" />
-                <span className="h-2 w-2 rounded-full bg-[#EBB744]" />
-                <span className="h-px flex-1 bg-white/10" />
-              </div>
+              <CaptchaIngreso
+                key={captcha.version}
+                reemplazar={captcha.reemplazar}
+                enviando={enviandoFormulario}
+                alVerificar={establecerCaptchaToken}
+                alReintentar={renovarCaptcha}
+              />
               <button
                 type="submit"
-                disabled={enviandoFormulario}
+                disabled={enviandoFormulario || !captchaToken}
                 className="group flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#C659A2] via-[#F86A7B] to-[#7c5cff] px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-[#C659A2]/25 transition hover:brightness-110 focus:outline-none focus:ring-4 focus:ring-[#7c5cff]/40 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {enviandoFormulario ? (

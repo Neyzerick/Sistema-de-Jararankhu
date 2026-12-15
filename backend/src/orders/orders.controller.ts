@@ -1,3 +1,4 @@
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   Controller,
   Get,
@@ -22,6 +23,8 @@ import { Roles } from '../auth/decorators/roles.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 
 @Controller('orders')
+@ApiTags('Pedidos')
+@ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class OrdersController {
   constructor(

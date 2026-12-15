@@ -1,18 +1,31 @@
-import { Sparkles, X, AlertCircle } from 'lucide-react';
+import { Sparkles, X, AlertCircle, KeyRound, UserPen, UserPlus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import type { AltaUsuario } from './tipos-usuario';
+import type { AltaUsuario, Usuario } from './tipos-usuario';
 import { ModalUsuario } from './modal-usuario';
 import { SelectorRoles } from './selector-roles';
 
-interface PropiedadesFormularioUsuario {
+type PropiedadesFormularioUsuario = {
   guardando: boolean;
   error: string | null;
   cerrar: () => void;
-  crear: (datos: AltaUsuario) => Promise<void>;
-}
+} & (
+  | { modo: 'crear'; guardar: (datos: AltaUsuario) => Promise<void> }
+  | { modo: 'editar'; usuario: Usuario; guardar: (datos: Partial<AltaUsuario>) => Promise<void> }
+);
 
-export function FormularioUsuario({ guardando, error, cerrar, crear }: PropiedadesFormularioUsuario) {
-  const [datosFormulario, establecerFormularioDatos] = useState<AltaUsuario>({ firstName: '', lastName: '', username: '', roles: [] });
+const claseCampo = 'w-full rounded-xl border px-3 py-2.5 text-sm text-slate-100 outline-none transition-colors';
+const claseEtiqueta = 'mb-1.5 block text-sm font-semibold text-slate-200';
+
+export function FormularioUsuario(propiedades: PropiedadesFormularioUsuario) {
+  const { guardando, error, cerrar } = propiedades;
+  const usuario = propiedades.modo === 'editar' ? propiedades.usuario : null;
+  const IconoTitulo = usuario ? UserPen : UserPlus;
+  const [datosFormulario, establecerFormularioDatos] = useState<AltaUsuario>(() => ({
+    firstName: usuario?.firstName ?? '',
+    lastName: usuario?.lastName ?? '',
+    username: usuario?.username ?? '',
+    roles: usuario?.roles ?? [],
+  }));
   const [errorNombreUsuario, establecerErrorNombreUsuario] = useState<string | null>(null);
   const [validacion, establecerValidacion] = useState<string | null>(null);
   const cambiarNombreUsuario = (valor: string) => {
@@ -37,121 +50,154 @@ export function FormularioUsuario({ guardando, error, cerrar, crear }: Propiedad
     establecerErrorNombreUsuario(null);
   };
 
-  function crearUsuario(e: FormEvent) {
+  const { firstName, lastName, username, roles } = datosFormulario;
+  const nombre = firstName.trim();
+  const apellido = lastName.trim();
+  const cambioNombre = usuario === null || firstName !== (usuario.firstName ?? '');
+  const cambioApellido = usuario === null || lastName !== (usuario.lastName ?? '');
+  const cambioUsuario = username !== usuario?.username;
+  const cambioRoles = !usuario || roles.length !== usuario.roles.length || roles.some(rol => !usuario.roles.includes(rol));
+
+  function enviarFormulario(e: FormEvent) {
     e.preventDefault();
-    const nombre = datosFormulario.firstName.trim();
-    const apellido = datosFormulario.lastName.trim();
-    if (!nombre || !apellido) return establecerValidacion('El nombre y apellido son obligatorios.');
-    if (!/^[a-z0-9._-]{3,30}$/.test(datosFormulario.username)) return establecerValidacion('Revisa el nombre de usuario.');
-    if (!datosFormulario.roles.length) return establecerValidacion('Debes asignar al menos un rol al usuario.');
+    if ((cambioNombre && nombre.length < 2) || (cambioApellido && apellido.length < 2)) {
+      return establecerValidacion('El nombre y el apellido deben tener al menos 2 caracteres.');
+    }
+    if (cambioUsuario && !/^[a-z0-9._-]{3,30}$/.test(username)) return establecerValidacion('Revisa el nombre de usuario.');
+    if (cambioRoles && !roles.length) return establecerValidacion('Debes asignar al menos un rol al usuario.');
     establecerValidacion(null);
-    void crear({ ...datosFormulario, firstName: nombre, lastName: apellido });
+    if (propiedades.modo === 'crear') {
+      void propiedades.guardar({ firstName: nombre, lastName: apellido, username, roles });
+      return;
+    }
+    void propiedades.guardar({
+      firstName: cambioNombre ? nombre : undefined,
+      lastName: cambioApellido ? apellido : undefined,
+      username: cambioUsuario ? username : undefined,
+      roles: cambioRoles ? roles : undefined,
+    });
   }
 
   return (
-    <ModalUsuario idTitulo="create-user-title">
-      <div className="flex items-center justify-between border-b border-white/10 pb-3">
-        <div>
-          <h3 id="create-user-title" className="text-lg font-extrabold text-white">Registrar nuevo usuario</h3>
-          <p className="mt-0.5 text-xs text-slate-400">
-            Se generará automáticamente una contraseña temporal de un solo uso.
-          </p>
+    <ModalUsuario idTitulo="formulario-usuario-titulo">
+      <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#7c5cff]/20 text-violet-200">
+            <IconoTitulo className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h3 id="formulario-usuario-titulo" className="text-lg font-bold text-white">
+              {usuario ? 'Editar usuario' : 'Registrar nuevo usuario'}
+            </h3>
+            {usuario && <p className="break-all text-sm text-slate-400">@{usuario.username}</p>}
+          </div>
         </div>
         <button type="button" onClick={cerrar} disabled={guardando} className="text-slate-400 hover:text-white" aria-label="Cerrar">
           <X className="h-5 w-5" />
         </button>
       </div>
 
-      <form onSubmit={crearUsuario} className="space-y-4">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-300">
-              Primer Nombre <span className="text-[#F86A7B]">*</span>
-            </label>
-            <input
-              type="text"
-              required
-              value={datosFormulario.firstName}
-              onChange={(e) => establecerFormularioDatos({ ...datosFormulario, firstName: e.target.value })}
-              placeholder="ej. Carlos"
-              className="w-full rounded-xl border border-white/10 bg-[#0b1220] px-3.5 py-2.5 text-sm text-white outline-none placeholder:text-slate-500 focus:border-[#7c5cff] focus:ring-2 focus:ring-[#7c5cff]/25"
-            />
+      <form onSubmit={enviarFormulario} className="space-y-4">
+        <fieldset disabled={guardando} className="min-w-0 space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="usuario-nombre" className={claseEtiqueta}>
+                Primer nombre <span className="text-[#F86A7B]">*</span>
+              </label>
+              <input
+                type="text"
+                id="usuario-nombre"
+                required={cambioNombre}
+                maxLength={50}
+                value={datosFormulario.firstName}
+                onChange={(e) => establecerFormularioDatos({ ...datosFormulario, firstName: e.target.value })}
+                placeholder="ej. Carlos"
+                className={`${claseCampo} border-white/10`}
+              />
+            </div>
+            <div>
+              <label htmlFor="usuario-apellido" className={claseEtiqueta}>
+                Primer apellido <span className="text-[#F86A7B]">*</span>
+              </label>
+              <input
+                type="text"
+                id="usuario-apellido"
+                required={cambioApellido}
+                maxLength={50}
+                value={datosFormulario.lastName}
+                onChange={(e) => establecerFormularioDatos({ ...datosFormulario, lastName: e.target.value })}
+                placeholder="ej. Pérez"
+                className={`${claseCampo} border-white/10`}
+              />
+            </div>
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-300">
-              Primer Apellido <span className="text-[#F86A7B]">*</span>
-            </label>
-            <input
-              type="text"
-              required
-              value={datosFormulario.lastName}
-              onChange={(e) => establecerFormularioDatos({ ...datosFormulario, lastName: e.target.value })}
-              placeholder="ej. Pérez"
-              className="w-full rounded-xl border border-white/10 bg-[#0b1220] px-3.5 py-2.5 text-sm text-white outline-none placeholder:text-slate-500 focus:border-[#7c5cff] focus:ring-2 focus:ring-[#7c5cff]/25"
-            />
-          </div>
-        </div>
 
-        <div>
-          <div className="flex items-center justify-between mb-1">
-            <label className="block text-xs font-semibold text-slate-300">
-              Nombre de Usuario (Login) <span className="text-[#F86A7B]">*</span>
-            </label>
-            {(datosFormulario.firstName || datosFormulario.lastName) && (
-              <button
-                type="button"
-                onClick={sugerirNombreUsuario}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#c4b5fd] hover:text-white transition"
-              >
-                <Sparkles className="h-3 w-3" />
-                Sugerir
-              </button>
+          <div>
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+              <label htmlFor="usuario-login" className="block text-sm font-semibold text-slate-200">
+                Nombre de usuario <span className="text-[#F86A7B]">*</span>
+              </label>
+              {(datosFormulario.firstName || datosFormulario.lastName) && (
+                <button
+                  type="button"
+                  onClick={sugerirNombreUsuario}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-violet-200 transition hover:text-white"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  Sugerir
+                </button>
+              )}
+            </div>
+            <input
+              type="text"
+              id="usuario-login"
+              aria-describedby="usuario-login-ayuda"
+              required={cambioUsuario}
+              minLength={cambioUsuario ? 3 : undefined}
+              maxLength={30}
+              value={datosFormulario.username}
+              onChange={(e) => cambiarNombreUsuario(e.target.value)}
+              placeholder="ej. carlos.perez (sin espacios)"
+              className={`${claseCampo} ${errorNombreUsuario ? 'border-rose-400/60' : 'border-white/10'}`}
+            />
+            {errorNombreUsuario ? (
+              <p id="usuario-login-ayuda" className="mt-1 flex items-center gap-1 text-xs text-rose-300">
+                <AlertCircle className="h-3 w-3 shrink-0" />
+                {errorNombreUsuario}
+              </p>
+            ) : (
+              <p id="usuario-login-ayuda" className="mt-1 text-xs text-slate-400">
+                Usa letras, números, puntos, guiones o guiones bajos.
+              </p>
             )}
           </div>
-          <input
-            type="text"
-            required
-            minLength={3}
-            maxLength={30}
-            value={datosFormulario.username}
-            onChange={(e) => cambiarNombreUsuario(e.target.value)}
-            placeholder="ej. carlos.perez (sin espacios)"
-            className={`w-full rounded-xl border bg-[#0b1220] px-3.5 py-2.5 font-mono text-sm text-white outline-none placeholder:text-slate-500 focus:ring-2 ${
-              errorNombreUsuario
-                ? 'border-[#fb7185]/60 focus:border-[#fb7185] focus:ring-[#fb7185]/20'
-                : 'border-white/10 focus:border-[#7c5cff] focus:ring-[#7c5cff]/25'
-            }`}
-          />
-          {errorNombreUsuario ? (
-            <p className="mt-1 flex items-center gap-1 text-[11px] text-[#fda4af]">
-              <AlertCircle className="h-3 w-3 shrink-0" />
-              {errorNombreUsuario}
-            </p>
-          ) : (
-            <p className="mt-1 text-[11px] text-slate-500">
-              Una sola palabra sin espacios. Solo letras, números, puntos o guiones.
-            </p>
-          )}
-        </div>
 
-        <div>
-          <label className="mb-2 block text-xs font-semibold text-slate-300">
-            Roles asignados <span className="text-[#F86A7B]">*</span>
-          </label>
-          <SelectorRoles compacto seleccion={datosFormulario.roles} alCambiar={roles => establecerFormularioDatos(anterior => ({ ...anterior, roles }))} />
-        </div>
+          <fieldset>
+            <legend className="mb-2 text-sm font-semibold text-slate-200">
+              Roles asignados <span className="text-[#F86A7B]">*</span>
+            </legend>
+            <SelectorRoles seleccion={datosFormulario.roles} alCambiar={roles => establecerFormularioDatos(anterior => ({ ...anterior, roles }))} />
+          </fieldset>
+        </fieldset>
 
-        <div className="rounded-xl border border-white/5 bg-[#0b1220]/60 p-3 text-[11px] text-slate-400">
-          <p className="font-semibold text-slate-300 mb-0.5">🔑 Contraseña Temporal Automática</p>
-          El sistema generará una contraseña aleatoria y segura. Podrás verla y copiarla inmediatamente para entregársela al empleado.
-        </div>
+        {!usuario && (
+          <div className="flex gap-2.5 rounded-xl border border-violet-400/20 bg-[#0b1220] p-3 text-xs text-slate-400">
+            <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-violet-200" aria-hidden="true" />
+            <div>
+              <p className="mb-0.5 font-semibold text-slate-200">Contraseña temporal automática</p>
+              Podrás copiarla después de crear la cuenta. El empleado deberá cambiarla al ingresar.
+            </div>
+          </div>
+        )}
         {(validacion || error) && <p role="alert" className="text-sm text-rose-300">{validacion || error}</p>}
         <div className="flex items-center justify-end gap-2 border-t border-white/10 pt-3">
           <button type="button" onClick={cerrar} disabled={guardando} className="rounded-xl border border-white/10 px-4 py-2 text-sm font-bold text-slate-300 hover:bg-white/5">
             Cancelar
           </button>
-          <button type="submit" disabled={guardando} className="rounded-xl bg-gradient-to-r from-[#C659A2] to-[#7c5cff] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
-            {guardando ? 'Creando...' : 'Crear usuario'}
+          <button type="submit" disabled={guardando || !(cambioNombre || cambioApellido || cambioUsuario || cambioRoles)} className="rounded-xl bg-gradient-to-r from-[#a63d88] to-[#6845dc] px-4 py-2 text-sm font-bold text-white hover:brightness-110 disabled:opacity-50">
+            {usuario
+              ? (guardando ? 'Guardando...' : 'Guardar cambios')
+              : (guardando ? 'Creando...' : 'Crear usuario')}
           </button>
         </div>
       </form>

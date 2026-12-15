@@ -67,14 +67,15 @@ export class PricingService {
    * 3. Cada tramo debe cumplir fromMinutes < toMinutes.
    * 4. Precios no negativos.
    * 5. Contigüidad estricta: tiers[i].fromMinutes === tiers[i-1].toMinutes (sin huecos ni solapamientos).
-   * 6. El tramo final debe alcanzar o cubrir hasta la tarifa de día completo (>= 480 min o 1440 min).
+   * 6. El último tramo debe cubrir al menos 480 minutos (8 horas).
    */
-  validateTiers(tiers: TierInput[], _allDayRate?: number): void {
+  validateTiers(tiers: TierInput[]): void {
     if (!tiers || tiers.length === 0) {
       throw new BadRequestException('El tarifario debe incluir al menos un tramo de tiempo.');
     }
 
-    // Ordenar una copia por fromMinutes ascendente
+    // El primer inicio debe ser cero. Una vez ordenados, esa comprobación también
+    // detecta cualquier inicio negativo, aunque el formulario lo haya enviado al final.
     const sorted = [...tiers].sort((a, b) => a.fromMinutes - b.fromMinutes);
 
     if (sorted[0].fromMinutes !== 0) {
@@ -85,12 +86,6 @@ export class PricingService {
 
     for (let i = 0; i < sorted.length; i++) {
       const current = sorted[i];
-
-      if (current.fromMinutes < 0) {
-        throw new BadRequestException(
-          `El tramo #${i + 1} tiene un valor de inicio negativo (${current.fromMinutes} min).`,
-        );
-      }
 
       if (current.fromMinutes >= current.toMinutes) {
         throw new BadRequestException(
@@ -220,16 +215,11 @@ export class PricingService {
       }
     }
 
-    // Si alcanza o supera el inicio del último tramo (tarifa de día completo)
-    if (minutes >= lastTier.fromMinutes) {
-      // Si está dentro de la cobertura del último tramo o es día completo
-      if (minutes <= lastTier.toMinutes) {
-        return lastTier.price;
-      }
-      // Si supera el toMinutes del último tramo pero el precio ya es la tarifa de día completo
-      if (lastTier.price >= scheme.allDayRate) {
-        return lastTier.price;
-      }
+    // El minuto exacto de cierre conserva el último precio. Más allá de ese
+    // límite solo se prolonga un tramo que ya alcanzó la tarifa de día completo.
+    if (minutes >= lastTier.fromMinutes &&
+        (minutes <= lastTier.toMinutes || lastTier.price >= scheme.allDayRate)) {
+      return lastTier.price;
     }
 
     throw new BadRequestException(

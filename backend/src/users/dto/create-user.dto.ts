@@ -10,14 +10,20 @@ import {
   IsOptional,
   IsEmail,
 } from 'class-validator';
+import { Transform } from 'class-transformer';
+
+const trimText = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
 
 export class CreateUserDto {
+  @Transform(trimText)
   @IsString({ message: 'El primer nombre debe ser texto' })
   @IsNotEmpty({ message: 'El primer nombre es obligatorio' })
   @MinLength(2, { message: 'El primer nombre debe tener al menos 2 caracteres' })
   @MaxLength(50, { message: 'El primer nombre no puede exceder 50 caracteres' })
   firstName: string;
 
+  @Transform(trimText)
   @IsString({ message: 'El primer apellido debe ser texto' })
   @IsNotEmpty({ message: 'El primer apellido es obligatorio' })
   @MinLength(2, { message: 'El primer apellido debe tener al menos 2 caracteres' })

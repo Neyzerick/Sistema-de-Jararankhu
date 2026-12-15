@@ -12,6 +12,27 @@ import { CreatePricingSchemeDto } from './dto/pricing.dto.js';
 import { MenuItem, Prisma } from '@prisma/client';
 import { prepareProductPhoto, type CatalogImageFile } from './catalog-product-photo.js';
 
+const pricingDetails = {
+  tiers: { orderBy: { orderIndex: 'asc' } },
+  perks: { orderBy: { afterMinutes: 'asc' } },
+} satisfies Prisma.PricingSchemeInclude;
+
+type PricingVersion = Prisma.PricingSchemeGetPayload<{ include: typeof pricingDetails }>;
+
+function presentPricingVersion<T extends PricingVersion>({ allDayRate, upsizePrice, tiers, ...version }: T) {
+  return {
+    ...version,
+    allDayRate: Number(allDayRate),
+    upsizePrice: Number(upsizePrice),
+    tiers: tiers.map((tier) => ({ ...tier, price: Number(tier.price) })),
+  };
+}
+
+// Administración cierra la versión vigente en el mismo instante en que activa la siguiente.
+function endActivePricing(tx: Prisma.TransactionClient, endDate: Date) {
+  return tx.pricingScheme.updateMany({ where: { isActive: true }, data: { isActive: false, endDate } });
+}
+
 const catalogDetails = {
   menuCategory: { select: { name: true } },
   _count: { select: { orderItems: true } },
@@ -327,12 +348,7 @@ export class SettingsService {
         createdBy: {
           select: { id: true, username: true, firstName: true, lastName: true },
         },
-        tiers: {
-          orderBy: { orderIndex: 'asc' },
-        },
-        perks: {
-          orderBy: { afterMinutes: 'asc' },
-        },
+        ...pricingDetails,
         _count: {
           select: { payments: true },
         },
@@ -341,13 +357,7 @@ export class SettingsService {
     });
 
     return schemes.map((s) => ({
-      ...s,
-      allDayRate: Number(s.allDayRate),
-      upsizePrice: Number(s.upsizePrice),
-      tiers: s.tiers.map((t) => ({
-        ...t,
-        price: Number(t.price),
-      })),
+      ...presentPricingVersion(s),
       paymentsCount: s._count.payments,
     }));
   }
@@ -356,175 +366,144 @@ export class SettingsService {
     return this.pricingService.getActivePricingScheme();
   }
 
+  // Dos administradores pueden activar versiones simultáneamente, incluso cuando
+  // todavía no hay una vigente. El bloqueo ordena las escrituras y permite las
+  // consultas de Caja. Un fallo revierte tanto la vigencia como su auditoría.
+  private changePricing<T>(change: (tx: Prisma.TransactionClient) => Promise<T>) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`LOCK TABLE "tarifarios" IN SHARE ROW EXCLUSIVE MODE`;
+      return change(tx);
+    });
+  }
+
   async createPricingScheme(dto: CreatePricingSchemeDto, userId: string) {
     // 1. Validar estrictamente los tramos del tarifario antes de guardar
-    this.pricingService.validateTiers(dto.tiers, dto.allDayRate);
+    this.pricingService.validateTiers(dto.tiers);
 
     const shouldActivate = dto.isActive ?? true;
 
-    // Si se activa inmediatamente, cerrar la vigencia del anterior
-    if (shouldActivate) {
-      await this.prisma.pricingScheme.updateMany({
-        where: { isActive: true },
-        data: { isActive: false, endDate: new Date() },
-      });
-    }
+    return this.changePricing(async (tx) => {
+      const now = new Date();
+      if (shouldActivate) await endActivePricing(tx, now);
 
-    const created = await this.prisma.pricingScheme.create({
-      data: {
-        name: dto.name.trim(),
-        description: dto.description?.trim() || null,
-        isActive: shouldActivate,
-        startDate: new Date(),
-        allDayRate: dto.allDayRate ?? 30.0,
-        drinksPerPerson: dto.drinksPerPerson ?? 1,
-        upsizePrice: dto.upsizePrice ?? 4,
-        createdById: userId,
-        tiers: {
-          create: dto.tiers.map((t, index) => ({
-            fromMinutes: t.fromMinutes,
-            toMinutes: t.toMinutes,
-            price: t.price,
-            orderIndex: t.orderIndex ?? index + 1,
-          })),
-        },
-        perks: dto.perks
-          ? {
-            create: dto.perks.map((p) => ({
-              afterMinutes: p.afterMinutes,
-              description: p.description.trim(),
+      const created = await tx.pricingScheme.create({
+        data: {
+          name: dto.name.trim(),
+          description: dto.description?.trim() || null,
+          isActive: shouldActivate,
+          startDate: now,
+          allDayRate: dto.allDayRate ?? 30.0,
+          drinksPerPerson: dto.drinksPerPerson ?? 1,
+          upsizePrice: dto.upsizePrice ?? 4,
+          createdById: userId,
+          tiers: {
+            create: dto.tiers.map((t, index) => ({
+              fromMinutes: t.fromMinutes,
+              toMinutes: t.toMinutes,
+              price: t.price,
+              orderIndex: t.orderIndex ?? index + 1,
             })),
-          }
-          : undefined,
-      },
-      include: {
-        tiers: { orderBy: { orderIndex: 'asc' } },
-        perks: { orderBy: { afterMinutes: 'asc' } },
-      },
-    });
+          },
+          perks: dto.perks
+            ? {
+              create: dto.perks.map((p) => ({
+                afterMinutes: p.afterMinutes,
+                description: p.description.trim(),
+              })),
+            }
+            : undefined,
+        },
+        include: pricingDetails,
+      });
 
-    await this.auditService.log({
-      action: 'CREAR_VERSION_TARIFARIO',
-      entity: 'tarifarios',
-      entityId: created.id,
-      userId,
-      details: {
-        name: created.name,
-        isActive: created.isActive,
-        allDayRate: created.allDayRate,
-        upsizePrice: created.upsizePrice,
-        tiersCount: created.tiers.length,
-      },
-    });
+      await this.auditService.log({
+        action: 'CREAR_VERSION_TARIFARIO',
+        entity: 'tarifarios',
+        entityId: created.id,
+        userId,
+        details: {
+          name: created.name,
+          isActive: created.isActive,
+          allDayRate: created.allDayRate,
+          upsizePrice: created.upsizePrice,
+          tiersCount: created.tiers.length,
+        },
+      }, tx);
 
-    return {
-      ...created,
-      allDayRate: Number(created.allDayRate),
-      upsizePrice: Number(created.upsizePrice),
-      tiers: created.tiers.map((t) => ({
-        ...t,
-        price: Number(t.price),
-      })),
-    };
+      return presentPricingVersion(created);
+    });
   }
 
   async activatePricingScheme(id: string, userId: string) {
-    const target = await this.prisma.pricingScheme.findUnique({
-      where: { id },
-      include: {
-        tiers: { orderBy: { orderIndex: 'asc' } },
-        perks: { orderBy: { afterMinutes: 'asc' } },
-      },
+    return this.changePricing(async (tx) => {
+      const target = await tx.pricingScheme.findUnique({
+        where: { id },
+        include: pricingDetails,
+      });
+
+      if (!target) throw new NotFoundException('Tarifario no encontrado');
+
+      const version = presentPricingVersion(target);
+      this.pricingService.validateTiers(version.tiers);
+      if (target.isActive) return version;
+
+      const now = new Date();
+      await endActivePricing(tx, now);
+      const updated = await tx.pricingScheme.update({
+        where: { id },
+        data: { isActive: true, startDate: now, endDate: null },
+        include: pricingDetails,
+      });
+
+      await this.auditService.log({
+        action: 'ACTIVAR_VERSION_TARIFARIO',
+        entity: 'tarifarios',
+        entityId: id,
+        userId,
+        details: { name: updated.name },
+      }, tx);
+
+      return presentPricingVersion(updated);
     });
-
-    if (!target) throw new NotFoundException('Tarifario no encontrado');
-
-    // Validar estrictamente los tramos del tarifario antes de permitir su activación
-    this.pricingService.validateTiers(
-      target.tiers.map((t) => ({
-        fromMinutes: t.fromMinutes,
-        toMinutes: t.toMinutes,
-        price: Number(t.price),
-        orderIndex: t.orderIndex,
-      })),
-      Number(target.allDayRate),
-    );
-
-    const now = new Date();
-
-    // Desactivar cualquier otro tarifario activo
-    await this.prisma.pricingScheme.updateMany({
-      where: { isActive: true },
-      data: { isActive: false, endDate: now },
-    });
-
-    const updated = await this.prisma.pricingScheme.update({
-      where: { id },
-      data: { isActive: true, startDate: now, endDate: null },
-      include: {
-        tiers: { orderBy: { orderIndex: 'asc' } },
-        perks: { orderBy: { afterMinutes: 'asc' } },
-      },
-    });
-
-    await this.auditService.log({
-      action: 'ACTIVAR_VERSION_TARIFARIO',
-      entity: 'tarifarios',
-      entityId: id,
-      userId,
-      details: { name: updated.name },
-    });
-
-    return {
-      ...updated,
-      allDayRate: Number(updated.allDayRate),
-      upsizePrice: Number(updated.upsizePrice),
-      tiers: updated.tiers.map((t) => ({
-        ...t,
-        price: Number(t.price),
-      })),
-    };
   }
 
   async deletePricingScheme(id: string, userId: string) {
-    const target = await this.prisma.pricingScheme.findUnique({
-      where: { id },
-      include: {
-        _count: {
-          select: { payments: true },
+    return this.changePricing(async (tx) => {
+      const target = await tx.pricingScheme.findUnique({
+        where: { id },
+        include: {
+          _count: {
+            select: { payments: true },
+          },
         },
-      },
+      });
+
+      if (!target) throw new NotFoundException('Tarifario no encontrado');
+
+      if (target.isActive) {
+        throw new BadRequestException(
+          'No se puede eliminar un tarifario que está actualmente activo. Debe activar otra versión primero.',
+        );
+      }
+
+      if (target._count.payments > 0) {
+        throw new BadRequestException(
+          `Este tarifario ya fue utilizado en ${target._count.payments} cobros de caja. Para garantizar la integridad histórica y de auditoría financiera, no puede eliminarse.`,
+        );
+      }
+
+      // Las relaciones en PostgreSQL eliminan los tramos y beneficios por cascada.
+      await tx.pricingScheme.delete({ where: { id } });
+
+      await this.auditService.log({
+        action: 'ELIMINAR_VERSION_TARIFARIO',
+        entity: 'tarifarios',
+        entityId: id,
+        userId,
+        details: { name: target.name },
+      }, tx);
+
+      return { message: 'Tarifario eliminado exitosamente', id };
     });
-
-    if (!target) throw new NotFoundException('Tarifario no encontrado');
-
-    if (target.isActive) {
-      throw new BadRequestException(
-        'No se puede eliminar un tarifario que está actualmente activo. Debe activar otra versión primero.',
-      );
-    }
-
-    if (target._count.payments > 0) {
-      throw new BadRequestException(
-        `Este tarifario ya fue utilizado en ${target._count.payments} cobros de caja. Para garantizar la integridad histórica y de auditoría financiera, no puede eliminarse.`,
-      );
-    }
-
-    // Eliminar tramos y cortesías asociados y luego el tarifario
-    await this.prisma.$transaction([
-      this.prisma.pricingTier.deleteMany({ where: { pricingSchemeId: id } }),
-      this.prisma.pricingPerk.deleteMany({ where: { pricingSchemeId: id } }),
-      this.prisma.pricingScheme.delete({ where: { id } }),
-    ]);
-
-    await this.auditService.log({
-      action: 'ELIMINAR_VERSION_TARIFARIO',
-      entity: 'tarifarios',
-      entityId: id,
-      userId,
-      details: { name: target.name },
-    });
-
-    return { message: 'Tarifario eliminado exitosamente', id };
   }
 }

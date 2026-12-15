@@ -80,6 +80,8 @@ export function calculateBalances(
     }
   }
 
+  // El arqueo compara el dinero físico con el fondo inicial, las ventas en efectivo
+  // y los movimientos de ese medio. El saldo QR se calcula por separado.
   const expectedCash = Number((initialCash + totalCashSales + totalCashIn - totalCashOut).toFixed(2));
   const qrBalance = Number((totalQrSales + totalQrIn - totalQrOut).toFixed(2));
   return {

@@ -10,4 +10,9 @@ export class LoginDto {
   @IsNotEmpty({ message: 'La contraseña es obligatoria' })
   @MaxLength(128, { message: 'La contraseña no puede exceder 128 caracteres' })
   password: string;
+
+  @IsString()
+  @IsNotEmpty({ message: 'Completa la verificación de acceso' })
+  @MaxLength(2048, { message: 'La verificación de acceso no es válida' })
+  captchaToken: string;
 }

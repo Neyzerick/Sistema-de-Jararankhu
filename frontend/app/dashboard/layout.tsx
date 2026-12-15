@@ -53,7 +53,7 @@ function MarcaRompecabezas({ claseCss, idDegradado }: { claseCss?: string; idDeg
 
 export default function DisenoPanel({ children: contenido }: { children: React.ReactNode }) {
   const { usuario, cerrarSesion, tieneRol, cargando } = useSesion();
-  const rutaActual = usePathname();
+  const rutaActual = usePathname() ?? '';
   const navegador = useRouter();
   const [menuMovilAbierto, establecerMenuMovilAbierto] = useState(false);
   const usaFondoOscuro =

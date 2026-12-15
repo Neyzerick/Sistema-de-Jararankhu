@@ -44,19 +44,16 @@ describe('PricingService', () => {
   describe('validateTiers', () => {
     it('acepta el tarifario oficial que se crea en una base reseteada', () => {
       expect(() =>
-        pricingService.validateTiers(
-          [...DEFAULT_PRICING_SCHEME.tiers],
-          DEFAULT_PRICING_SCHEME.allDayRate,
-        ),
+        pricingService.validateTiers([...DEFAULT_PRICING_SCHEME.tiers]),
       ).not.toThrow();
     });
 
     it('debe aceptar tramos válidos, ordenados, contiguos y que inicien en 0', () => {
-      expect(() => pricingService.validateTiers(validTiers, 30)).not.toThrow();
+      expect(() => pricingService.validateTiers(validTiers)).not.toThrow();
     });
 
     it('debe rechazar si la lista de tramos está vacía', () => {
-      expect(() => pricingService.validateTiers([], 30)).toThrow(BadRequestException);
+      expect(() => pricingService.validateTiers([])).toThrow(BadRequestException);
     });
 
     it('debe rechazar si el primer tramo no inicia en 0 minutos', () => {
@@ -64,7 +61,7 @@ describe('PricingService', () => {
         { fromMinutes: 10, toMinutes: 66, price: 6, orderIndex: 1 },
         { fromMinutes: 66, toMinutes: 500, price: 30, orderIndex: 2 },
       ];
-      expect(() => pricingService.validateTiers(invalid, 30)).toThrow(
+      expect(() => pricingService.validateTiers(invalid)).toThrow(
         /primer tramo debe iniciar exactamente en 0 minutos/,
       );
     });
@@ -75,7 +72,7 @@ describe('PricingService', () => {
         { fromMinutes: 60, toMinutes: 50, price: 10, orderIndex: 2 },
         { fromMinutes: 60, toMinutes: 500, price: 30, orderIndex: 3 },
       ];
-      expect(() => pricingService.validateTiers(invalid, 30)).toThrow(
+      expect(() => pricingService.validateTiers(invalid)).toThrow(
         /minuto inicial debe ser estrictamente menor/,
       );
     });
@@ -85,7 +82,7 @@ describe('PricingService', () => {
         { fromMinutes: 0, toMinutes: 60, price: -5, orderIndex: 1 },
         { fromMinutes: 60, toMinutes: 500, price: 30, orderIndex: 2 },
       ];
-      expect(() => pricingService.validateTiers(invalid, 30)).toThrow(/precio negativo/);
+      expect(() => pricingService.validateTiers(invalid)).toThrow(/precio negativo/);
     });
 
     it('debe rechazar si hay un hueco sin cubrir entre tramos', () => {
@@ -94,7 +91,7 @@ describe('PricingService', () => {
         // Hueco entre 60 y 70
         { fromMinutes: 70, toMinutes: 500, price: 30, orderIndex: 2 },
       ];
-      expect(() => pricingService.validateTiers(invalidWithGap, 30)).toThrow(
+      expect(() => pricingService.validateTiers(invalidWithGap)).toThrow(
         /Hueco detectado en el tarifario/,
       );
     });
@@ -105,7 +102,7 @@ describe('PricingService', () => {
         // Solapamiento: inicia en 50 cuando el anterior termina en 60
         { fromMinutes: 50, toMinutes: 500, price: 30, orderIndex: 2 },
       ];
-      expect(() => pricingService.validateTiers(invalidWithOverlap, 30)).toThrow(
+      expect(() => pricingService.validateTiers(invalidWithOverlap)).toThrow(
         /Solapamiento detectado/,
       );
     });
@@ -115,7 +112,7 @@ describe('PricingService', () => {
         { fromMinutes: 0, toMinutes: 60, price: 6, orderIndex: 1 },
         { fromMinutes: 60, toMinutes: 120, price: 12, orderIndex: 2 },
       ];
-      expect(() => pricingService.validateTiers(shortScheme, 30)).toThrow(
+      expect(() => pricingService.validateTiers(shortScheme)).toThrow(
         /cubrir hasta la jornada completa/,
       );
     });
@@ -159,7 +156,8 @@ describe('PricingService', () => {
           { id: '2', fromMinutes: 60, toMinutes: 120, price: 12, orderIndex: 2 },
         ],
       };
-      expect(() => pricingService.getPriceForMinutes(130, incompleteScheme)).toThrow(
+      expect(pricingService.getPriceForMinutes(120, incompleteScheme)).toBe(12);
+      expect(() => pricingService.getPriceForMinutes(121, incompleteScheme)).toThrow(
         /No existe una tarifa configurada en el tarifario activo/,
       );
     });

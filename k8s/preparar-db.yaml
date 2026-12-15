@@ -1,0 +1,22 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: preparar-db
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: prisma
+          image: jararankhu-backend:k8s
+          imagePullPolicy: Never
+          envFrom:
+            - secretRef:
+                name: db-credenciales
+            - secretRef:
+                name: seed-credenciales
+          env:
+            - name: DATABASE_URL
+              value: "postgresql://jararankhu:$(POSTGRES_PASSWORD)@db:5432/jararankhu_demo?schema=public"
+          command: ["sh", "-c", "npx prisma migrate deploy && npx prisma db seed"]

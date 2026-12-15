@@ -1,7 +1,6 @@
-import { Test, TestingModule } from '@nestjs/testing';
+import { crearModuloConCaptchaDePrueba, captchaToken } from './helpers/captcha.js';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
-import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { PricingService } from '../src/settings/pricing.service.js';
 import { E2E_ADMIN_PASSWORD, prepareAdminForE2E } from './helpers/e2e-admin.js';
@@ -11,14 +10,20 @@ describe('Cash & Payments Module (e2e)', () => {
   let adminToken: string;
   let activeShiftId: string;
   let stayId: string;
+  let memberIds: string[];
   let stayAmount: number;
   let receiptId: string;
   let restoreAdmin: (() => Promise<void>) | undefined;
 
+  function abrirCorte(idEstadia: string, integrantes: string[]) {
+    return request(app.getHttpServer())
+      .post('/payments/checkouts')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ stayId: idEstadia, stayMemberIds: integrantes });
+  }
+
   beforeAll(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
+    const moduleFixture = await crearModuloConCaptchaDePrueba();
 
     app = moduleFixture.createNestApplication();
     app.useGlobalPipes(
@@ -36,7 +41,7 @@ describe('Cash & Payments Module (e2e)', () => {
     // Login as admin
     const loginRes = await request(app.getHttpServer())
       .post('/auth/login')
-      .send({ username: 'admin', password: E2E_ADMIN_PASSWORD })
+      .send({ captchaToken, username: 'admin', password: E2E_ADMIN_PASSWORD })
       .expect(201);
 
     adminToken = loginRes.body.access_token;
@@ -188,6 +193,7 @@ describe('Cash & Payments Module (e2e)', () => {
       const scheme = await pricing.getActivePricingScheme();
       stayAmount = pricing.getPriceForMinutes(1, scheme) * 2;
       expect(startRes.body.stay.status).toBe('ACTIVA');
+      memberIds = startRes.body.stay.members.map(({ id }: { id: string }) => id);
       expect(startRes.body.stay.paymentStatus).toBe('PENDIENTE');
     });
 
@@ -203,6 +209,7 @@ describe('Cash & Payments Module (e2e)', () => {
     });
 
     it('debe rechazar pago en efectivo si el monto recibido es menor al total', async () => {
+      const corte = await abrirCorte(stayId, memberIds).expect(201);
       const res = await request(app.getHttpServer())
         .post('/payments')
         .set('Authorization', `Bearer ${adminToken}`)
@@ -211,6 +218,8 @@ describe('Cash & Payments Module (e2e)', () => {
           method: 'EFECTIVO',
           amount: stayAmount,
           amountReceived: stayAmount - 5,
+          stayMemberIds: memberIds,
+          checkoutToken: corte.body.checkoutToken,
         })
         .expect(400);
 
@@ -218,6 +227,7 @@ describe('Cash & Payments Module (e2e)', () => {
     });
 
     it('debe procesar el pago en efectivo y calcular el cambio correctamente', async () => {
+      const corte = await abrirCorte(stayId, memberIds).expect(201);
       const amountReceived = stayAmount + 20; // Paga con 20 Bs más
       const res = await request(app.getHttpServer())
         .post('/payments')
@@ -228,6 +238,8 @@ describe('Cash & Payments Module (e2e)', () => {
           amount: stayAmount,
           amountReceived,
           notes: 'Pago en efectivo test',
+          stayMemberIds: memberIds,
+          checkoutToken: corte.body.checkoutToken,
         })
         .expect(201);
 
@@ -244,18 +256,8 @@ describe('Cash & Payments Module (e2e)', () => {
     });
 
     it('debe rechazar cobrar nuevamente una estadía ya pagada', async () => {
-      const res = await request(app.getHttpServer())
-        .post('/payments')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          stayId,
-          method: 'EFECTIVO',
-          amount: stayAmount,
-          amountReceived: stayAmount,
-        })
-        .expect(400);
-
-      expect(JSON.stringify(res.body.message)).toContain('pagada');
+      const res = await abrirCorte(stayId, memberIds).expect(404);
+      expect(res.body.message).toContain('ya no está disponible para cobrar');
     });
 
     it('debe permitir cobro digital con QR sin requerir cálculo de cambio', async () => {
@@ -407,7 +409,8 @@ describe('Cash & Payments Module (e2e)', () => {
       const [primera, segunda] = grupo.members;
       precioPersona = stayAmount / 2;
 
-      // Cada solicitud identifica al integrante, igual que el formulario de Caja.
+      // Cada persona abre su propio corte, igual que en la ventana de Caja.
+      const cortePrimera = await abrirCorte(splitStayId, [primera.id]).expect(201);
       const pay1 = await request(app.getHttpServer())
         .post('/payments')
         .set('Authorization', `Bearer ${adminToken}`)
@@ -415,6 +418,7 @@ describe('Cash & Payments Module (e2e)', () => {
           stayId: splitStayId,
           method: 'EFECTIVO',
           stayMemberIds: [primera.id],
+          checkoutToken: cortePrimera.body.checkoutToken,
           amount: precioPersona,
           amountCash: precioPersona,
           amountQr: 0,
@@ -437,11 +441,12 @@ describe('Cash & Payments Module (e2e)', () => {
       expect(pendingStay.paidAmount).toBe(precioPersona);
       expect(pendingStay.remainingBalance).toBe(precioPersona);
       expect(pendingStay.members).toEqual(expect.arrayContaining([
-        expect.objectContaining({ id: primera.id, paymentStatus: 'PAGADO' }),
-        expect.objectContaining({ id: segunda.id, paymentStatus: 'PENDIENTE' }),
+        expect.objectContaining({ id: primera.id, status: 'FINALIZADO', paymentStatus: 'PAGADO' }),
+        expect.objectContaining({ id: segunda.id, status: 'ACTIVO', paymentStatus: 'PENDIENTE' }),
       ]));
 
       // La segunda persona paga por QR y liquida el grupo.
+      const corteSegunda = await abrirCorte(splitStayId, [segunda.id]).expect(201);
       const pay2 = await request(app.getHttpServer())
         .post('/payments')
         .set('Authorization', `Bearer ${adminToken}`)
@@ -449,6 +454,7 @@ describe('Cash & Payments Module (e2e)', () => {
           stayId: splitStayId,
           method: 'QR',
           stayMemberIds: [segunda.id],
+          checkoutToken: corteSegunda.body.checkoutToken,
           amount: precioPersona,
           amountCash: 0,
           amountQr: precioPersona,
@@ -502,6 +508,15 @@ describe('Cash & Payments Module (e2e)', () => {
       expect(closeRes.body.expectedCash).toBe(efectivoContado);
       expect(closeRes.body.difference).toBe(0);
       expect(closeRes.body.cashCountDetails).toEqual(cashCountDetails);
+
+      const report = await request(app.getHttpServer())
+        .get(`/cash/${secondShiftId}/report/data`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200);
+      expect(report.body.summary).toMatchObject({
+        groups: 1, people: 2, stayIncome: 2 * precioPersona,
+        totalCash: precioPersona, totalQr: precioPersona, totalIncome: 2 * precioPersona,
+      });
     });
   });
 });

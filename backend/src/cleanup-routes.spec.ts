@@ -13,6 +13,7 @@ import { SettingsService } from './settings/settings.service.js';
 import { MenuCategoriesController } from './settings/menu-categories.controller.js';
 import { MenuCategoriesService } from './settings/menu-categories.service.js';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard.js';
+import { AuditService } from './audit/audit.service.js';
 
 // Contrato HTTP de la limpieza. Sin Prisma ni conexión a base de datos.
 // Las reglas de negocio se verifican además en las pruebas de cada servicio.
@@ -26,7 +27,8 @@ describe('Limpieza de rutas sin consumidores de la interfaz', () => {
   const stays = stubs(['registerStay', 'startStay', 'cancelPendingStay', 'renameMember', 'getActiveStays', 'getHistory', 'findOne']);
   const orders = stubs(['getMenuItems', 'getActiveGroupsWithOrders', 'getOrCreateOrder', 'getOrderById', 'addItem', 'updateItem', 'removeItem', 'sendToKitchen']);
   const fulfillment = stubs(['getKitchenOrders', 'updateItemFulfillment']);
-  const users = stubs(['create', 'findAll', 'findOne', 'toggleActive', 'assignRoles', 'resetAccessByAdmin', 'remove']);
+  const users = stubs(['create', 'findAll', 'findOne', 'toggleActive', 'update', 'resetAccessByAdmin', 'remove']);
+  const audit = stubs(['findAccessLogs']);
   const settings = stubs(['getCatalog', 'createMenuItem', 'updateMenuItem', 'reorderMenu', 'archiveMenuItem', 'unarchiveMenuItem', 'deleteMenuItem', 'getPricingSchemes', 'getActivePricingScheme', 'createPricingScheme', 'activatePricingScheme', 'deletePricingScheme']);
   const categories = stubs(['list', 'save', 'archive', 'restore', 'remove']);
 
@@ -38,6 +40,7 @@ describe('Limpieza de rutas sin consumidores de la interfaz', () => {
         { provide: OrdersService, useValue: orders },
         { provide: OrderFulfillmentService, useValue: fulfillment },
         { provide: UsersService, useValue: users },
+        { provide: AuditService, useValue: audit },
         { provide: SettingsService, useValue: settings },
         { provide: MenuCategoriesService, useValue: categories },
       ],
@@ -60,6 +63,19 @@ describe('Limpieza de rutas sin consumidores de la interfaz', () => {
 
   afterAll(async () => { await app.close(); });
   beforeEach(() => { vi.clearAllMocks(); });
+
+  it('reserva el registro de accesos para administradores y valida el cursor', async () => {
+    const url = '/api/users/access-logs';
+    const server = request(app.getHttpServer());
+    await server.get(url).expect(401);
+    await server.get(url).set('x-test-role', 'MESERO').expect(403);
+    await server.get(url).set('x-test-role', 'ADMINISTRADOR').query({ cursor: 'inválido' }).expect(400);
+    expect(audit.findAccessLogs).not.toHaveBeenCalled();
+
+    await server.get(url).set('x-test-role', 'ADMINISTRADOR').query({ cursor: id })
+      .expect('Cache-Control', 'no-store').expect(200, { handledBy: 'findAccessLogs' });
+    expect(audit.findAccessLogs).toHaveBeenCalledWith(id);
+  });
 
   it('recibe el archivo y los datos del catálogo en la misma solicitud de administrador', async () => {
     const bytes = Buffer.from('imagen de prueba');
@@ -87,6 +103,7 @@ describe('Limpieza de rutas sin consumidores de la interfaz', () => {
     ['patch', `/orders/${id}/items/batch-ready`, 400],
     ['patch', `/orders/${id}/notes`, 404],
     ['patch', `/users/${id}`, 404],
+    ['patch', `/users/${id}/roles`, 404],
     ['get', '/users/roles', 400],
     ['get', '/settings/catalog/categories', 404],
     ['patch', '/settings/catalog/1/toggle-active', 404],
@@ -120,7 +137,7 @@ describe('Limpieza de rutas sin consumidores de la interfaz', () => {
     ['patch', `/orders/${id}/items/${memberId}/fulfillment`, 'updateItemFulfillment'],
     ['post', `/orders/${id}/send-to-kitchen`, 'sendToKitchen'],
     ['post', '/users', 'create'],
-    ['patch', `/users/${id}/roles`, 'assignRoles'],
+    ['patch', `/users/${id}/profile`, 'update'],
     ['patch', `/users/${id}/toggle-active`, 'toggleActive'],
     ['post', `/users/${id}/reset-password`, 'resetAccessByAdmin'],
     ['get', '/settings/catalog', 'getCatalog'],

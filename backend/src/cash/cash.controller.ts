@@ -1,3 +1,4 @@
+import { ApiBearerAuth, ApiOkResponse, ApiQuery, ApiTags } from '@nestjs/swagger';
 import {
   Controller,
   Get,
@@ -26,11 +27,16 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { ShiftReportService } from './shift-report.service.js';
 
 @Controller('cash')
+@ApiTags('Caja')
+@ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class CashController {
   constructor(private readonly cashService: CashService, private readonly shiftReportService: ShiftReportService) {}
 
   @Get('analytics')
+  @ApiQuery({ name: 'period', required: false, enum: ['day', 'week', 'month'] })
+  @ApiQuery({ name: 'from', required: false, type: String })
+  @ApiQuery({ name: 'to', required: false, type: String })
   @Roles('ADMINISTRADOR')
   getAnalytics(
     @Query('period') period?: 'day' | 'week' | 'month',
@@ -47,6 +53,11 @@ export class CashController {
   }
 
   @Get(':id/report')
+  @ApiQuery({ name: 'format', required: false, enum: ['xlsx', 'pdf'] })
+  @ApiOkResponse({ content: {
+    'application/pdf': { schema: { type: 'string', format: 'binary' } },
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': { schema: { type: 'string', format: 'binary' } },
+  } })
   @Roles('ADMINISTRADOR')
   async exportShiftReport(
     @Param('id', ParseUUIDPipe) id: string,
@@ -123,6 +134,10 @@ export class CashController {
   }
 
   @Get('movements/history')
+  @ApiQuery({ name: 'limit', required: false, type: Number })
+  @ApiQuery({ name: 'offset', required: false, type: Number })
+  @ApiQuery({ name: 'date', required: false, type: String })
+  @ApiQuery({ name: 'shiftType', required: false, type: String })
   @Roles('ADMINISTRADOR', 'CAJERO')
   getMovementsHistory(
     @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit?: number,
@@ -142,6 +157,8 @@ export class CashController {
   }
 
   @Get('history')
+  @ApiQuery({ name: 'limit', required: false, type: Number })
+  @ApiQuery({ name: 'offset', required: false, type: Number })
   @Roles('ADMINISTRADOR')
   getShiftsHistory(
     @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit?: number,

@@ -8,7 +8,7 @@ import bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
-import { AssignRolesDto } from './dto/assign-roles.dto.js';
+import { UpdateUserDto } from './dto/update-user.dto.js';
 import { generateTemporaryPassword } from '../auth/utils/temporary-password.js';
 import { AUTH_CONSTANTS } from '../auth/auth.constants.js';
 import { Prisma, RoleName } from '@prisma/client';
@@ -56,15 +56,7 @@ export class UsersService {
       }
     }
 
-    const roleNames = parseRoleNames(createUserDto.roles);
-
-    const rolesInDb = await this.prisma.role.findMany({
-      where: { name: { in: roleNames } },
-    });
-
-    if (rolesInDb.length !== createUserDto.roles.length) {
-      throw new BadRequestException('Uno o más roles seleccionados no existen en la base de datos');
-    }
+    const rolesInDb = await this.findRoles(createUserDto.roles, this.prisma);
 
     // Generar contraseña temporal aleatoria
     const tempPassword = generateTemporaryPassword();
@@ -147,13 +139,7 @@ export class UsersService {
     const isCurrentAdmin = user.userRoles.some((ur) => ur.role.name === 'ADMINISTRADOR');
 
     if (user.accessStatus === 'ACTIVE' && isCurrentAdmin) {
-      const otherActiveAdminsCount = await this.prisma.user.count({
-        where: {
-          id: { not: id },
-          accessStatus: 'ACTIVE',
-          userRoles: { some: { role: { name: 'ADMINISTRADOR' } } },
-        },
-      });
+      const otherActiveAdminsCount = await this.countOtherActiveAdmins(id);
 
       if (otherActiveAdminsCount === 0) {
         throw new BadRequestException(
@@ -221,48 +207,72 @@ export class UsersService {
     };
   }
 
-  async assignRoles(id: string, assignRolesDto: AssignRolesDto, currentUserId?: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id },
-      include: { userRoles: { include: { role: true } } },
-    });
+  async update(id: string, datos: UpdateUserDto, currentUserId?: string) {
+    const { firstName, lastName, username, roles } = datos;
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const include = { userRoles: { include: { role: true } } } as const;
+        const user = await tx.user.findUnique({ where: { id }, include });
+        if (!user) throw new NotFoundException('Usuario no encontrado');
 
-    if (!user) throw new NotFoundException('Usuario no encontrado');
+        const previous = this.mapUser(user);
+        if (
+          roles && !roles.includes('ADMINISTRADOR') &&
+          previous.roles.includes('ADMINISTRADOR') && user.accessStatus === 'ACTIVE' &&
+          await this.countOtherActiveAdmins(id, tx) === 0
+        ) {
+          throw new BadRequestException('El sistema debe conservar al menos un administrador activo');
+        }
 
-    const roleNames = parseRoleNames(assignRolesDto.roles);
+        const rolesInDb = roles && await this.findRoles(roles, tx);
+        const updated = this.mapUser(await tx.user.update({
+          where: { id },
+          data: {
+            firstName,
+            lastName,
+            username: username?.toLowerCase(),
+            userRoles: rolesInDb && {
+              deleteMany: { roleId: { notIn: rolesInDb.map((role) => role.id) } },
+              create: rolesInDb.filter((role) => !previous.roles.includes(role.name))
+                .map((role) => ({ roleId: role.id })),
+            },
+          },
+          include,
+        }));
 
-    const rolesInDb = await this.prisma.role.findMany({
-      where: { name: { in: roleNames } },
-    });
-
-    if (rolesInDb.length !== assignRolesDto.roles.length) {
-      throw new BadRequestException('Uno o más roles seleccionados no existen en la base de datos');
+        const profile = ({ firstName, lastName, username, roles }: ReturnType<UsersService['mapUser']>) =>
+          ({ firstName, lastName, username, roles });
+        await this.auditService.log({
+          action: 'USER_UPDATED',
+          entity: 'User',
+          entityId: id,
+          userId: currentUserId,
+          details: { roles: updated.roles, previous: profile(previous), updated: profile(updated) },
+        }, tx);
+        return updated;
+      }, { isolationLevel: 'Serializable' });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2002') {
+          throw new ConflictException('El nombre de usuario ya está en uso');
+        }
+        if (error.code === 'P2034') {
+          throw new ConflictException('Se modificaron datos al mismo tiempo. Vuelve a guardar los cambios.');
+        }
+      }
+      throw error;
     }
-
-    // Eliminar roles actuales y asignar nuevos
-    await this.prisma.$transaction([
-      this.prisma.userRole.deleteMany({ where: { userId: id } }),
-      this.prisma.userRole.createMany({
-        data: rolesInDb.map((role) => ({ userId: id, roleId: role.id })),
-      }),
-    ]);
-
-    await this.auditService.log({
-      action: 'ROLES_UPDATED',
-      entity: 'User',
-      entityId: id,
-      userId: currentUserId,
-      details: { roles: assignRolesDto.roles },
-    });
-
-    const updated = await this.prisma.user.findUnique({
-      where: { id },
-      include: { userRoles: { include: { role: true } } },
-    });
-
-    return this.mapUser(updated!);
   }
 
+  private async findRoles(roles: string[], db: Prisma.TransactionClient) {
+    const rolesInDb = await db.role.findMany({
+      where: { name: { in: parseRoleNames(roles) } },
+    });
+    if (rolesInDb.length !== roles.length) {
+      throw new BadRequestException('Uno o más roles seleccionados no existen en la base de datos');
+    }
+    return rolesInDb;
+  }
 
   async remove(id: string, currentUserId?: string) {
     const user = await this.prisma.user.findUnique({
@@ -289,13 +299,7 @@ export class UsersService {
     const isAdmin = user.userRoles.some((ur) => ur.role.name === 'ADMINISTRADOR');
 
     if (isAdmin) {
-      const otherActiveAdminsCount = await this.prisma.user.count({
-        where: {
-          id: { not: id },
-          accessStatus: 'ACTIVE',
-          userRoles: { some: { role: { name: 'ADMINISTRADOR' } } },
-        },
-      });
+      const otherActiveAdminsCount = await this.countOtherActiveAdmins(id);
 
       if (otherActiveAdminsCount === 0) {
         throw new BadRequestException(
@@ -327,6 +331,18 @@ export class UsersService {
     });
 
     return { message: `Usuario @${user.username} eliminado exitosamente del sistema` };
+  }
+
+  // Antes de desactivar o eliminar un administrador se comprueba si otra
+  // cuenta activa conservaría el acceso a la administración del sistema.
+  private countOtherActiveAdmins(id: string, db: Prisma.TransactionClient = this.prisma) {
+    return db.user.count({
+      where: {
+        id: { not: id },
+        accessStatus: 'ACTIVE',
+        userRoles: { some: { role: { name: 'ADMINISTRADOR' } } },
+      },
+    });
   }
 
   private mapUser(user: UserWithRoles) {

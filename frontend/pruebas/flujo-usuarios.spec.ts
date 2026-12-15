@@ -32,8 +32,13 @@ async function abrirDirectorio(page: Page, rol = 'ADMINISTRADOR') {
     }
     const usuario = usuarios.find(u => u.id === path.split('/')[3]);
     if (!usuario) throw new Error('Ruta inesperada: ' + path);
-    if (req.method() === 'PATCH' && path.endsWith('/roles')) usuario.roles = req.postDataJSON().roles;
-    else if (req.method() === 'PATCH' && path.endsWith('/toggle-active')) {
+    if (req.method() === 'PATCH' && path.endsWith('/profile')) {
+      const datos = req.postDataJSON();
+      if (usuarios.some(cuenta => cuenta.id !== usuario.id && cuenta.username === datos.username)) {
+        return route.fulfill({ status: 409, json: { message: 'El nombre de usuario ya está en uso' } });
+      }
+      Object.assign(usuario, datos);
+    } else if (req.method() === 'PATCH' && path.endsWith('/toggle-active')) {
       usuario.accessStatus = usuario.accessStatus === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
     } else if (req.method() === 'POST' && path.endsWith('/reset-password')) {
       usuario.mustChangePassword = true;
@@ -48,6 +53,48 @@ async function abrirDirectorio(page: Page, rol = 'ADMINISTRADOR') {
   await page.goto('/dashboard/users');
   return { operaciones, consultas: () => consultas };
 }
+
+test('muestra el registro de accesos en una sección separada y permite paginar', async ({ page }) => {
+  await abrirDirectorio(page);
+  const chrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36';
+  await page.route('**/api/users/access-logs*', route => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor');
+    return route.fulfill({ json: cursor ? {
+      entries: [
+        { id: '1', username: 'empleado.1', action: 'LOGIN', clientIp: null, browser: null, createdAt: '2026-12-11T20:01:02Z' },
+        { id: '0', username: 'empleado.2', action: 'LOGOUT', clientIp: '192.0.2.10', browser: `${chrome} Edg/159.0.0.0`, createdAt: '2026-12-11T19:50:00Z' },
+        { id: '3', username: 'empleado.3', action: 'LOGOUT', clientIp: '2001:db8::10', browser: chrome, createdAt: '2026-12-11T19:45:00Z' },
+        { id: '4', username: 'empleado.4', action: 'LOGOUT', clientIp: '::ffff:192.0.2.20', browser: chrome, createdAt: '2026-12-11T19:40:00Z' },
+      ],
+      nextCursor: null,
+    } : {
+      entries: [{ id: '2', username: 'empleado.1', action: 'LOGOUT', clientIp: '::1', browser: chrome, createdAt: '2026-12-11T21:14:15Z' }],
+      nextCursor: '2',
+    } });
+  });
+  await page.getByRole('button', { name: 'Registro de accesos' }).click();
+  const registro = page.getByRole('region', { name: 'Registro de accesos' });
+  await expect(page.getByRole('button', { name: 'Agregar nuevo usuario' })).toBeHidden();
+  for (const valor of ['@empleado.1', 'Salida', 'Conexión local', '127.0.0.1', 'Chrome · Windows', '11/12/2026', '17:14:15']) {
+    await expect(registro.getByText(valor, { exact: true })).toBeVisible();
+  }
+  await expect(registro.getByText('::1', { exact: true })).toHaveCount(0);
+  await expect(registro.getByText(chrome, { exact: true })).toBeHidden();
+  await registro.getByText('Chrome · Windows', { exact: true }).click();
+  await expect(registro.getByText(chrome, { exact: true })).toBeVisible();
+  await registro.getByRole('button', { name: 'Siguiente' }).click();
+  await expect(registro.getByText('Ingreso', { exact: true })).toBeVisible();
+  await expect(registro.getByText('Edge · Windows', { exact: true })).toBeVisible();
+  await expect(registro.getByText('192.0.2.10', { exact: true })).toBeVisible();
+  await expect(registro.getByText('192.0.2.20', { exact: true })).toBeVisible();
+  await expect(registro.getByText('IPv4 no disponible', { exact: true })).toBeVisible();
+  await expect(registro.getByText('2001:db8::10', { exact: true })).toHaveCount(0);
+  await expect(registro.getByText('Sin registro')).toHaveCount(2);
+  await registro.getByRole('button', { name: 'Actualizar' }).click();
+  await expect(registro.getByText('Salida', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Directorio' }).click();
+  await expect(page.getByRole('button', { name: 'Agregar nuevo usuario' })).toBeVisible();
+});
 
 test('registra al empleado, ajusta sus roles, restablece la clave y elimina su cuenta de prueba', async ({ page }) => {
   const { operaciones } = await abrirDirectorio(page);
@@ -74,9 +121,11 @@ test('registra al empleado, ajusta sus roles, restablece la clave y elimina su c
   await boton('Entendido, ya la copié').click();
   const buscar = page.getByPlaceholder(/Buscar por nombre/);
   await buscar.fill('maria.leon');
-  await boton('Cambiar roles').click();
+  await expect(boton('Cambiar roles')).toHaveCount(0);
+  await boton('Editar usuario').click();
   await boton('Mesero').click();
-  await expect(boton('Guardar cambios')).toBeDisabled();
+  await boton('Guardar cambios').click();
+  await expect(modal.getByRole('alert')).toContainText('al menos un rol');
   await boton('Cajero').click();
   await boton('Guardar cambios').click();
   await expect(page.getByText('Cajero', { exact: true }).filter({ visible: true }).last()).toBeVisible();
@@ -95,7 +144,7 @@ test('registra al empleado, ajusta sus roles, restablece la clave y elimina su c
   await boton('Eliminar usuario').click();
   await boton('Sí, eliminar usuario').click();
   await expect(page.getByText('No se encontraron usuarios con esos filtros.')).toBeVisible();
-  expect(operaciones).toEqual(['POST /api/users', 'PATCH /api/users/10/roles',
+  expect(operaciones).toEqual(['POST /api/users', 'PATCH /api/users/10/profile',
     'PATCH /api/users/10/toggle-active', 'PATCH /api/users/10/toggle-active',
     'POST /api/users/10/reset-password', 'DELETE /api/users/10']);
 });
@@ -118,6 +167,40 @@ test('pagina, filtra y protege la cuenta propia y las cuentas con historial', as
   await page.getByRole('button', { name: 'Cancelar' }).click();
   await expect(page.getByText('@empleado.1', { exact: true }).filter({ visible: true })).toBeVisible();
   expect(operaciones).toEqual(['DELETE /api/users/1']);
+});
+
+test('edita los mismos datos del registro y conserva los cambios si el usuario está en uso', async ({ page }) => {
+  const { operaciones } = await abrirDirectorio(page);
+  const buscar = page.getByPlaceholder(/Buscar por nombre/);
+  await buscar.fill('empleado.1');
+  await page.getByRole('button', { name: 'Editar usuario', exact: true }).click();
+  const modal = page.getByRole('dialog', { name: 'Editar usuario' });
+  const nombre = modal.getByLabel(/Primer nombre/);
+  const apellido = modal.getByLabel(/Primer apellido/);
+  const login = modal.getByLabel(/Nombre de usuario/);
+  const guardar = modal.getByRole('button', { name: 'Guardar cambios' });
+  const mesero = modal.getByRole('button', { name: 'Mesero' });
+  await expect(nombre).toHaveValue('Persona');
+  await expect(apellido).toHaveValue('1');
+  await expect(login).toHaveValue('empleado.1');
+  await expect(mesero).toHaveAttribute('aria-pressed', 'true');
+  await expect(guardar).toBeDisabled();
+
+  await nombre.fill('Ana');
+  await apellido.fill('Flores');
+  await login.fill('empleado.2');
+  await mesero.click();
+  await modal.getByRole('button', { name: 'Cajero' }).click();
+  await guardar.click();
+  await expect(modal.getByRole('alert')).toContainText('ya está en uso');
+  await expect(nombre).toHaveValue('Ana');
+  await login.fill('ana.flores');
+  await guardar.click();
+  await expect(modal).toHaveCount(0);
+  await buscar.fill('ana.flores');
+  await expect(page.getByText('Ana Flores', { exact: true }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByText('Cajero', { exact: true }).filter({ visible: true }).last()).toBeVisible();
+  expect(operaciones).toEqual(['PATCH /api/users/1/profile', 'PATCH /api/users/1/profile']);
 });
 
 test('un cocinero que abre Usuarios vuelve a Cocina sin consultar el directorio', async ({ page }) => {

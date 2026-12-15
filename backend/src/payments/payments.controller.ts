@@ -1,3 +1,4 @@
+import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import {
   Controller,
   Get,
@@ -22,6 +23,8 @@ import { Roles } from '../auth/decorators/roles.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 
 @Controller('payments')
+@ApiTags('Pagos')
+@ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class PaymentsController {
   constructor(private readonly paymentsService: PaymentsService) {}
@@ -57,6 +60,10 @@ export class PaymentsController {
   }
 
   @Get('history')
+  @ApiQuery({ name: 'limit', required: false, type: Number })
+  @ApiQuery({ name: 'offset', required: false, type: Number })
+  @ApiQuery({ name: 'date', required: false, type: String })
+  @ApiQuery({ name: 'shiftType', required: false, type: String })
   @Roles('ADMINISTRADOR', 'CAJERO')
   getPaymentsHistory(
     @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit?: number,

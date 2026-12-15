@@ -1,5 +1,6 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module.js';
 
 async function bootstrap() {
@@ -14,6 +15,19 @@ async function bootstrap() {
   });
 
   app.setGlobalPrefix('api');
+
+  if (process.env.NODE_ENV !== 'production') {
+    const config = new DocumentBuilder()
+      .setTitle('API de Jararankhu Anticafé')
+      .setDescription('Empieza en Sistema con GET /api. Pulsa «Try it out» y «Execute» para consultar el backend. Las operaciones con candado requieren una sesión válida. Las solicitudes se ejecutan sobre los datos del entorno actual.')
+      .setVersion('0.0.1')
+      .addBearerAuth()
+      .build();
+    SwaggerModule.setup('api/docs', app, () => SwaggerModule.createDocument(app, config), {
+      customSiteTitle: 'API de Jararankhu',
+      swaggerOptions: { docExpansion: 'none', filter: true, showExtensions: true, validatorUrl: null },
+    });
+  }
 
   app.useGlobalPipes(
     new ValidationPipe({

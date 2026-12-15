@@ -6,7 +6,12 @@
 const URL_BASE_API = '/api';
 
 export class ErrorApi extends Error {
-  constructor(mensaje: string, public readonly status: number) {
+  constructor(
+    mensaje: string,
+    public readonly status: number,
+    public readonly code?: string,
+    public readonly retryAfterMs?: number,
+  ) {
     super(mensaje);
     this.name = 'ApiError';
   }
@@ -37,7 +42,10 @@ export async function consultarApi<T = unknown>(
     const mensajeError =
       datos?.message ||
       (Array.isArray(datos?.message) ? datos.message.join(', ') : 'Error en la petición');
-    throw new ErrorApi(String(mensajeError), respuesta.status);
+    const codigo = typeof datos?.code === 'string' ? datos.code : undefined;
+    const espera = datos?.retryAfterMs;
+    const esperaValida = typeof espera === 'number' && Number.isFinite(espera) && espera >= 0;
+    throw new ErrorApi(String(mensajeError), respuesta.status, codigo, esperaValida ? espera : undefined);
   }
 
   return datos as T;

@@ -35,6 +35,13 @@ jararanco/
 
 ---
 
+## CAPTCHA del login
+
+El login muestra una imagen PNG con un código alfanumérico de cuatro caracteres,
+como `MC2M`. El backend guarda la respuesta en memoria durante cinco minutos y
+consume el reto al validarlo. El formulario pide otra imagen al pulsar **Cambiar
+código** o tras un intento fallido.
+
 ## 👥 Roles y Permisos
 
 El sistema implementa control de acceso basado en roles (**RBAC**). Un usuario puede tener múltiples roles asignados simultáneamente:
@@ -123,6 +130,20 @@ cd backend
 npm run start:dev
 ```
 *API disponible en:* `http://localhost:3001/api`
+
+#### Cómo probar la API con Swagger UI
+
+Con el backend en desarrollo, abre [Swagger UI](http://localhost:3001/api/docs).
+En **Sistema**, despliega **GET /api**, pulsa **Try it out** y luego **Execute**.
+En **Server response** verás el código `200` y el texto `Jararankhu`.
+También puedes consultar **GET /api/public/menu** para ver el menú por categoría.
+Ambas consultas son públicas y de solo lectura.
+
+Para probar una operación con candado, usa **Authorize** con un token de acceso
+vigente de tu sesión de pruebas. Los permisos corresponden al rol de esa cuenta.
+Swagger envía peticiones reales al backend. Usa datos de prueba para crear
+pedidos, registrar cobros o cerrar caja. La documentación se desactiva con
+`NODE_ENV=production`. El documento OpenAPI está en `/api/docs-json` en desarrollo.
 
 ### 3. Ejecución del Frontend
 

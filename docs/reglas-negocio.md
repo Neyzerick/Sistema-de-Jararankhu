@@ -11,6 +11,24 @@ actualizarse cuando una decisión de negocio cambie.
 - `MESERO`: grupos, estadías y pedidos.
 - `COCINERO`: preparación y entrega de pedidos.
 
+## Inicio de sesión
+
+- La auditoría registra ingreso y cierre de sesión recibido por el servidor con
+  usuario, fecha, hora, IP y la identificación de navegador que envía el cliente.
+  Cerrar una pestaña no genera por sí solo un evento de salida.
+
+- El empleado ingresa con usuario y contraseña y copia el código alfanumérico
+  de cuatro caracteres que muestra la imagen del formulario.
+- El backend verifica el código antes de consultar la cuenta. El reto vence en
+  cinco minutos y se usa una vez. El empleado puede cambiar la imagen, y el
+  formulario la renueva tras un intento fallido conservando las credenciales.
+  Solo las contraseñas incorrectas cuentan para bloquear la cuenta
+  durante 5 minutos al tercer intento consecutivo.
+  El formulario muestra los intentos restantes y una cuenta regresiva durante
+  el bloqueo.
+- El formulario distingue un código incorrecto o vencido de un rechazo de
+  credenciales después de aceptar el código.
+
 ## Recuperación de acceso
 
 - La recuperación se realiza exclusivamente mediante un administrador, quien
@@ -19,6 +37,16 @@ actualizarse cuando una decisión de negocio cambie.
   se exige cambiarla al ingresar. La operación conserva su registro de auditoría.
 - No hay recuperación pública por correo ni por enlace con token. El login
   conserva la ayuda que indica contactar al administrador.
+
+## Gestión de usuarios
+
+- Solo los administradores pueden consultar el Registro de accesos en Gestión
+  de Usuarios. Muestra los ingresos y cierres de sesión del más reciente al
+  más antiguo, en hora de Bolivia.
+- Los administradores pueden editar el nombre, el apellido, el usuario de
+  acceso y los roles. La edición registra los valores anteriores y nuevos
+  en auditoría. El sistema conserva al menos un administrador activo al
+  modificar roles.
 
 ## Grupos y estadías
 
@@ -153,6 +181,11 @@ actualizarse cuando una decisión de negocio cambie.
   siguiente.
 
 ## Tarifarios, reportes e historial
+
+- Administración puede guardar una versión inactiva o activarla inmediatamente.
+  La activación cierra la vigencia anterior y registra la nueva vigencia y su
+  auditoría en una transacción. Repetir la activación de la versión vigente
+  conserva su fecha de inicio.
 
 - Los cobros guardan una fotografía del tarifario y de sus detalles. Cambiar un
   tarifario no altera pagos pasados.

@@ -1,5 +1,4 @@
 import { Coffee, ShoppingCart, Sparkles } from 'lucide-react';
-import { SECCIONES_MENU, type SeccionMenu } from '@/lib/catalogo';
 
 export const ESTILOS_SECCION_MENU = {
   CORTESIA: {
@@ -21,13 +20,3 @@ export const ESTILOS_SECCION_MENU = {
     atenuado: 'border-menu-adicional/25 bg-menu-adicional/7 text-menu-adicional/25 hover:border-menu-adicional/60 hover:bg-menu-adicional/12',
   },
 };
-
-export function EtiquetaSeccionMenu({ seccion }: { seccion: SeccionMenu }) {
-  const { Icono: IconoComponente, tono } = ESTILOS_SECCION_MENU[seccion];
-  return (
-    <span className={`inline-flex w-fit items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-bold ${tono}`}>
-      <IconoComponente aria-hidden="true" className="h-3.5 w-3.5" />
-      {SECCIONES_MENU[seccion].etiqueta}
-    </span>
-  );
-}

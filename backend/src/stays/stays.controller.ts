@@ -1,3 +1,4 @@
+import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import {
   Controller,
   Get,
@@ -22,6 +23,8 @@ import { Roles } from '../auth/decorators/roles.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 
 @Controller('stays')
+@ApiTags('Estadías')
+@ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class StaysController {
   constructor(private readonly staysService: StaysService) {}
@@ -33,6 +36,9 @@ export class StaysController {
   }
 
   @Get('history')
+  @ApiQuery({ name: 'limit', required: false, type: Number })
+  @ApiQuery({ name: 'offset', required: false, type: Number })
+  @ApiQuery({ name: 'date', required: false, type: String })
   @Roles('ADMINISTRADOR', 'CAJERO', 'MESERO')
   getHistory(
     @Query('date') date?: string,

@@ -214,7 +214,8 @@ export class StaysService {
       ? [EXTERNAL_SALE_MARKER, createStayDto.notes?.trim()].filter(Boolean).join(' ')
       : createStayDto.notes;
 
-    // Preparar miembros
+    // Cada persona tiene su propio registro para que Caja pueda calcular su
+    // tiempo y cobrarle por separado. Si falta el nombre, se usa su posición.
     const membersData = [];
     for (let i = 0; i < count; i++) {
       const name =
@@ -276,6 +277,8 @@ export class StaysService {
       elapsedMinutes: 0,
     }));
 
+    // La pantalla recibe una estimación basada en las horas solicitadas.
+    // En este punto el grupo sigue pendiente y lleva cero minutos de permanencia.
     const activeScheme = await this.pricingService.getActivePricingScheme();
     const pricing = externalSale
       ? { totalCost: 0, minutesCharged: 0, effectiveMinutes: 0, rateApplied: 0, breakdown: [] }
@@ -331,6 +334,8 @@ export class StaysService {
 
       const externalSale = isExternalSale(current);
 
+      // El cambio condicional de estado permite que solo un empleado inicie el grupo.
+      // Esa operación fija la hora y los umbrales de Yapa que regirán su estadía.
       const startedAt = new Date();
       const transition = await tx.stay.updateMany({
         where: { id: stayId, status: 'PENDIENTE' },
@@ -346,6 +351,8 @@ export class StaysService {
         throw new BadRequestException('La estadía ya fue iniciada o no puede iniciarse');
       }
 
+      // Los integrantes presentes empiezan a contar desde el mismo instante
+      // que el grupo. Así la espera entre registrar e iniciar queda fuera del cobro.
       await tx.stayMember.updateMany({
         where: { stayId, status: 'ACTIVO' },
         data: { startTime: startedAt, ...(externalSale ? { timeCost: 0 } : {}) },
@@ -355,8 +362,9 @@ export class StaysService {
         include: { user: STAY_USER_SELECT, members: true },
       });
 
-      // El único pedido provisional se envía junto con el inicio. De esta
-      // manera Cocina nunca recibe productos de un grupo que no inició tiempo.
+      // Recuperamos el borrador más antiguo que contenga productos. Una mesa
+      // puede iniciar vacía. Una venta externa necesita al menos un producto
+      // y, si falta, la transacción revierte también el cambio a ACTIVA.
       const draft = await tx.order.findFirst({
         where: { stayId, status: 'PENDIENTE', sentAt: null, items: { some: {} } },
         include: { items: true },

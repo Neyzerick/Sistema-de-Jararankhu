@@ -3,7 +3,7 @@ import { consultarApi } from '@/lib/cliente-api';
 import { obtenerMensajeError } from '@/lib/errores';
 import type { AltaUsuario, DialogoUsuario, Usuario } from './tipos-usuario';
 
-export function useUsuarios() {
+export function useUsuarios(alEditar: (usuario: Usuario) => void) {
   const [usuarios, establecerUsuarios] = useState<Usuario[]>([]);
   const [cargando, establecerCargando] = useState(true);
   const [error, establecerError] = useState<string | null>(null);
@@ -77,11 +77,14 @@ export function useUsuarios() {
     } });
   }, 'Error al crear usuario');
 
-  const asignarRoles = (usuario: Usuario, roles: string[]) => guardar(async () => {
-    await consultarApi(`/users/${usuario.id}/roles`, { method: 'PATCH', body: JSON.stringify({ roles }) });
+  const editar = (usuario: Usuario, datos: Partial<AltaUsuario>) => guardar(async () => {
+    const cuenta = await consultarApi<Usuario>(`/users/${usuario.id}/profile`, {
+      method: 'PATCH', body: JSON.stringify(datos),
+    });
+    alEditar(cuenta);
     establecerDialogo(null);
-    establecerMensajeExito('Roles actualizados exitosamente.');
-  }, 'Error al actualizar roles');
+    establecerMensajeExito('Usuario actualizado correctamente.');
+  }, 'Error al editar usuario');
 
   // El servidor emite una clave temporal que el administrador entrega al empleado.
   const restablecer = (usuario: Usuario) => guardar(async () => {
@@ -106,5 +109,5 @@ export function useUsuarios() {
   }, 'Error al eliminar usuario');
 
   return { usuarios, cargando, error, establecerError, mensajeExito, establecerMensajeExito, consultarUsuarios, dialogo,
-    abrirDialogo, errorDialogo, guardando, crear, asignarRoles, restablecer, cambiarAcceso, eliminar };
+    abrirDialogo, errorDialogo, guardando, crear, editar, restablecer, cambiarAcceso, eliminar };
 }

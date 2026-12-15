@@ -1,3 +1,4 @@
+import { cashHistoryQuery } from '../cash/cash-history.js';
 import {
   Injectable,
   NotFoundException,
@@ -88,6 +89,8 @@ export class PaymentsService {
   }
 
   async openCheckout(dto: CreateCheckoutDto, userId: string) {
+    // El corte fija hasta cuándo se cobra el tiempo de las personas seleccionadas.
+    // Abrir la ventana todavía deja a todos los integrantes en su estado actual.
     const cutoffAt = new Date();
     const stay = await this.loadPayableStay(dto.stayId);
     if (!await this.prisma.cashShift.findFirst({ where: { status: 'ABIERTO' }, select: { id: true } })) {
@@ -115,6 +118,8 @@ export class PaymentsService {
   }
 
   async refreshCheckout(token: string, userId: string) {
+    // Si los consumos cambiaron, la ventana puede actualizar su detalle
+    // conservando los integrantes y la hora de corte del intento original.
     const quote = this.readQuote(token, userId);
     const stay = await this.loadPayableStay(quote.stayId);
     const pricing = await this.pricingService.getActivePricingScheme();
@@ -132,6 +137,8 @@ export class PaymentsService {
     try {
       return await this.prisma.$transaction(async (tx) => {
         await this.lockStay(tx, quote.stayId);
+        // Si el cajero reintenta tras perder la respuesta, se devuelve el pago ya
+        // registrado por ese intento. Se comprueba antes de recalcular la deuda.
         const existing = await tx.payment.findUnique({ where: { checkoutAttemptId: quote.attemptId }, include: { stay: true, details: true } });
         if (existing) {
           if (existing.stayId !== quote.stayId || existing.userId !== userId) throw new ConflictException('El intento de cobro ya está registrado');
@@ -155,7 +162,9 @@ export class PaymentsService {
     if (!['EFECTIVO', 'QR', 'MIXTO'].includes(dto.method)) {
       throw new BadRequestException('Solo se aceptan cobros en EFECTIVO, QR o una combinación de ambos');
     }
-    // 0. Validar que exista tarifario activo en la base de datos
+    // Una ventana abierta conserva la versión y los precios de tiempo de su corte.
+    // Si Administración activa otra versión antes de confirmar, este comprobante
+    // todavía guarda la que el cajero mostró a los integrantes seleccionados.
     const db = transaction ?? this.prisma;
     const activePricingScheme = checkout ? null : await this.pricingService.getActivePricingScheme();
     const pricingId = checkout?.pricingSchemeId ?? activePricingScheme!.id;
@@ -697,7 +706,8 @@ export class PaymentsService {
         });
       }
 
-      // 6. Crear detalles de pago para cada integrante liquidado (ESTADIA) con fotografía de tarifa y tiempo
+      // Por cada persona liquidada guardamos el detalle de su tiempo y marcamos
+      // su salida. Quien se queda en la mesa conserva su hora de ingreso y sigue activo.
       for (const m of membersToCharge) {
         const frozen = frozenMembers.get(m.id);
         const memberEnd = frozen ? new Date(frozen.endTime) : m.status === 'FINALIZADO' && m.endTime ? m.endTime : now;
@@ -770,6 +780,8 @@ export class PaymentsService {
           });
         }
 
+        // Sumamos solo las unidades de este comprobante. Un producto pedido dos
+        // veces puede quedar pagado por partes, incluso en comprobantes distintos.
         const paidQuantity = item.paidQuantity + item.chargeQuantity;
         const paidUpsizeQuantity = item.paidUpsizeQuantity + item.chargeUpsizeQuantity;
         const isFullyPaid = item.isComplimentary
@@ -945,10 +957,8 @@ export class PaymentsService {
         ? item.paidUpsizeQuantity >= item.upsizeQuantity
         : item.isPaid,
       paidAt: item.paidAt,
-      // =========================================================================
-      // TODO: PRECIOS DE MENÚ
-      // Cuando definas los precios fijos del menú, puedes agregarlos aquí:
-      // =========================================================================
+      // Caja muestra el precio guardado al pedir el producto. Una edición
+      // posterior del catálogo se aplica a las próximas unidades que se pidan.
       unitPrice: Number(item.unitPrice),
     }));
 
@@ -1173,46 +1183,7 @@ export class PaymentsService {
     filters: { date?: string; shiftType?: string } = {},
     isAdmin = true,
   ) {
-    const todayBolivia = new Intl.DateTimeFormat('sv-SE', {
-      timeZone: 'America/La_Paz',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date());
-
-    // Para el cajero, el día civil de Bolivia prevalece sobre la fecha solicitada.
-    const effectiveDate = isAdmin ? (filters.date || undefined) : todayBolivia;
-    const effectiveShiftType = filters.shiftType;
-
-    const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.trunc(limit), 1), 100) : 50;
-    const safeOffset = Number.isFinite(offset) ? Math.max(Math.trunc(offset), 0) : 0;
-    const where: Prisma.PaymentWhereInput = {};
-
-    if (effectiveDate) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate)) {
-        throw new BadRequestException('La fecha debe tener el formato AAAA-MM-DD');
-      }
-      const [year, month, day] = effectiveDate.split('-').map(Number);
-      const validationDate = new Date(Date.UTC(year, month - 1, day));
-      if (
-        validationDate.getUTCFullYear() !== year ||
-        validationDate.getUTCMonth() !== month - 1 ||
-        validationDate.getUTCDate() !== day
-      ) {
-        throw new BadRequestException('La fecha indicada no es válida');
-      }
-      // Jornada civil de Bolivia (UTC-4), independiente de la zona del servidor.
-      const start = new Date(`${effectiveDate}T00:00:00.000-04:00`);
-      const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
-      where.createdAt = { gte: start, lt: end };
-    }
-
-    if (effectiveShiftType) {
-      if (!['MANANA', 'TARDE'].includes(effectiveShiftType)) {
-        throw new BadRequestException('El turno debe ser MANANA o TARDE');
-      }
-      where.cashShift = { is: { shiftType: effectiveShiftType as 'MANANA' | 'TARDE' } };
-    }
+    const { where, safeLimit, safeOffset } = cashHistoryQuery(limit, offset, filters, isAdmin);
 
     const [payments, total] = await Promise.all([
       this.prisma.payment.findMany({

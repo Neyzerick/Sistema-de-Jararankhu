@@ -1,4 +1,4 @@
-import { Ban, KeyRound, Power, Shield, Trash2 } from 'lucide-react';
+import { Ban, KeyRound, Pencil, Power, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { DialogoUsuario, Usuario } from './tipos-usuario';
 
@@ -12,7 +12,7 @@ function BotonAccion({
   etiqueta: string;
   alPulsar: () => void;
   deshabilitado?: boolean;
-  tono: 'violet' | 'cyan' | 'rose' | 'emerald' | 'amber';
+  tono: 'violet' | 'cyan' | 'rose' | 'emerald';
   children: ReactNode;
 }) {
   const tonos = {
@@ -20,7 +20,6 @@ function BotonAccion({
     cyan: 'border-[#38bdf8]/35 text-[#7dd3fc] hover:bg-[#0387C0]/20 hover:shadow-[0_0_14px_rgba(56,189,248,.4)]',
     rose: 'border-[#fb7185]/40 text-[#fda4af] hover:bg-[#F86A7B]/20 hover:shadow-[0_0_14px_rgba(248,106,123,.4)]',
     emerald: 'border-[#34d399]/35 text-[#6ee7b7] hover:bg-[#058148]/20 hover:shadow-[0_0_14px_rgba(5,129,72,.4)]',
-    amber: 'border-[#fbbf24]/40 text-[#fcd34d] hover:bg-[#EBB744]/15 hover:shadow-[0_0_14px_rgba(251,191,36,.35)]',
   };
 
   return (
@@ -50,8 +49,8 @@ export function AccionesUsuario({ usuario, acciones, movil = false }: { usuario:
   const activo = usuario.accessStatus === 'ACTIVE';
   return (
     <>
-      <BotonAccion etiqueta="Cambiar roles" tono="violet" deshabilitado={guardando} alPulsar={() => abrirDialogo({ tipo: 'roles', usuario })}>
-        <Shield className="h-4 w-4" />
+      <BotonAccion etiqueta="Editar usuario" tono="violet" deshabilitado={guardando} alPulsar={() => abrirDialogo({ tipo: 'editar', usuario })}>
+        <Pencil className="h-4 w-4" />
       </BotonAccion>
       <BotonAccion etiqueta={movil ? 'Restablecer contraseña' : 'Restablecer contraseña (generar temporal)'} tono="cyan" deshabilitado={protegido} alPulsar={() => abrirDialogo({ tipo: 'restablecer', usuario })}>
         <KeyRound className="h-4 w-4" />

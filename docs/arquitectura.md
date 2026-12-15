@@ -56,7 +56,7 @@ de la cuenta que ejecuta NestJS. Si `pg_dump` no está en su `PATH`, se configur
 | `frontend/components/pedidos/` | Catálogo, grupos, borrador, edición de productos y entrega de comandas |
 | `frontend/components/cocina/` | Controles del tablero, grupos, tarjetas de comanda y selección de unidades por producto |
 | `frontend/components/configuracion/` | Edición de productos, orden por sección y tarifarios |
-| `frontend/components/usuarios/` | Directorio de empleados, alta, roles, estado de acceso, claves temporales y eliminación |
+| `frontend/components/usuarios/` | Directorio de empleados, alta y edición con roles, estado de acceso, claves temporales y eliminación |
 
 La ruta `/dashboard/orders` compone los paneles de catálogo y grupos. Cada
 panel conserva sus filtros. En el detalle de un grupo aparecen el borrador
@@ -91,6 +91,20 @@ cada producto a `fulfillment`. Pedidos consulta ese avance para entregar a mesa.
 
 El dashboard usa `frontend/components/proveedor-sesion.tsx` para sesión y roles.
 
+Las dos rutas de acceso en `frontend/pages/api/auth/` usan el socket Node para
+obtener la IP en LAN y comparten con las demás rutas el proxy y las cookies.
+Configura el mismo `AUDIT_PROXY_SECRET` privado en Next.js y NestJS. Para
+Cloudflare Tunnel, configura además `AUDIT_CLOUDFLARE_PEER` en Next.js con la
+IP del conector que sobrescribe `CF-Connecting-IP`. Ese origen debe estar
+reservado al proxy confiable. Si el túnel y los clientes comparten un mismo
+interlocutor, aísla el conector antes de confiar en ese encabezado.
+En conexiones directas se usa la IP del socket. El navegador se conserva como
+User-Agent en `registros_auditoria.navegador`. Las filas históricas conservan
+valores nulos para ambos campos.
+La sección Registro de accesos consulta `GET /api/users/access-logs`, una ruta
+de solo lectura para administradores que entrega los ingresos y salidas con
+paginación por cursor.
+
 En Caja, la página coordina el turno, la selección de integrantes y la recarga
 de los datos al confirmar una operación. Las pestañas y tarjetas reciben esos
 datos y comunican las acciones a la página. El comprobante recibe el pago
@@ -123,10 +137,11 @@ separados de estadías, la extensión de tiempo y la cancelación de estadías a
 El tiempo se finaliza en el cobro desde `PaymentsService`; se conservan el inicio
 de estadía y la cancelación de registros pendientes. Cocina conserva preparación
 y entrega por cantidades (`fulfillment`), sin el antiguo `batch-ready`.
-También se retiraron la edición de notas generales de pedido, la edición de datos
-personales de usuarios, los listados auxiliares de roles/categorías y el alias
-administrativo `reset-access`. Se mantienen las notas por ítem, asignación de
-roles, catálogo y recuperación administrativa mediante `reset-password`.
+También se retiraron la edición de notas generales de pedido, los listados
+auxiliares de roles/categorías y el alias administrativo `reset-access`.
+La edición de datos y roles de usuario se realiza mediante `PATCH /users/:id/profile`.
+Se mantienen las notas por ítem, catálogo y recuperación administrativa mediante
+`reset-password`.
 
 La migración `20261117120000_remove_legacy_password_reset_tokens` elimina solo
 `tokens_recuperacion` y los tokens antiguos que pudiera contener. No elimina

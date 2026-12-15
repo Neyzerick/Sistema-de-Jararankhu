@@ -3,6 +3,7 @@ import {
   IsOptional,
   IsBoolean,
   IsNumber,
+  IsInt,
   IsArray,
   ValidateNested,
   Min,
@@ -12,12 +13,12 @@ import { Type } from 'class-transformer';
 
 export class PricingTierDto {
   @Type(() => Number)
-  @IsNumber()
+  @IsInt()
   @Min(0)
   fromMinutes: number;
 
   @Type(() => Number)
-  @IsNumber()
+  @IsInt()
   @Min(1)
   toMinutes: number;
 
@@ -28,13 +29,13 @@ export class PricingTierDto {
 
   @IsOptional()
   @Type(() => Number)
-  @IsNumber()
+  @IsInt()
   orderIndex?: number;
 }
 
 export class PricingPerkDto {
   @Type(() => Number)
-  @IsNumber()
+  @IsInt()
   @Min(1)
   afterMinutes: number;
 
@@ -60,7 +61,7 @@ export class CreatePricingSchemeDto {
 
   @IsOptional()
   @Type(() => Number)
-  @IsNumber()
+  @IsInt()
   @Min(0)
   drinksPerPerson?: number;
 

@@ -13,6 +13,8 @@ export class OrderFulfillmentService {
   ) {}
 
   async getKitchenOrders(statusFilter?: string) {
+    // Cocina sigue viendo las ventas externas cobradas mientras quede algo por entregar.
+    // La fecha de envío mantiene los borradores fuera del tablero.
     const where: Prisma.OrderWhereInput = {
       stay: { OR: [{ status: 'ACTIVA' }, paidExternalSaleAwaitingDelivery] },
       sentAt: { not: null },
@@ -55,6 +57,8 @@ export class OrderFulfillmentService {
     roles: string[],
   ) {
     return this.prisma.$transaction(async (tx) => {
+      // El bloqueo del pedido ordena las confirmaciones de sus distintos ítems.
+      // Así el estado global se recalcula con el avance de la confirmación anterior.
       await tx.$queryRaw`SELECT id FROM "pedidos" WHERE id = ${orderId} FOR UPDATE`;
       const item = await tx.orderItem.findUnique({
         where: { id: itemId },
@@ -70,6 +74,8 @@ export class OrderFulfillmentService {
         throw new ForbiddenException('La entrega se confirma desde Pedidos por el mesero');
       }
 
+      // Las cantidades son acumuladas y se validan por tamaño. Solo se puede
+      // entregar lo preparado, y una pantalla atrasada no puede deshacer avances.
       const regularTotal = item.quantity - item.upsizeQuantity;
       if (
         dto.preparedRegularQuantity > regularTotal ||
@@ -107,6 +113,8 @@ export class OrderFulfillmentService {
       item.preparedRegularQuantity === item.quantity - item.upsizeQuantity && item.preparedUpsizeQuantity === item.upsizeQuantity;
     const isDelivered = (item: typeof activeItems[number]) =>
       item.deliveredRegularQuantity === item.quantity - item.upsizeQuantity && item.deliveredUpsizeQuantity === item.upsizeQuantity;
+    // La comanda se entrega cuando se completa el último producto vigente.
+    // Mientras quede alguno por entregar, puede estar lista o todavía en preparación.
     const status = activeItems.every(isDelivered) ? 'ENTREGADO' : activeItems.every(isPrepared) ? 'LISTO' : 'EN_PREPARACION';
     await tx.order.update({ where: { id: orderId }, data: { status } });
   }

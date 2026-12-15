@@ -347,6 +347,8 @@ model AuditLog {
   entity    String @map("entidad")
   entityId  String?  @map("entidad_id")
   userId    String?  @map("usuario_id")
+  clientIp  String? @db.Inet @map("ip_cliente")
+  browser   String? @map("navegador")
   details   Json? @map("detalles")
   createdAt DateTime @default(now()) @map("creado_en")
 

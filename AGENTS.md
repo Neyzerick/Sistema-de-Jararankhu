@@ -15,6 +15,10 @@ estadías por tiempo, pedidos, cocina, cobros, caja y reportes.
 
 ## Reglas de trabajo
 
+- Para cambios pequeños, responde brevemente, revisa solo los archivos relevantes
+  y limita la salida de las herramientas. Ejecuta las verificaciones del proyecto
+  que correspondan y resume sus resultados. Amplía la investigación solo si
+  aparece un fallo o una dependencia que lo justifique.
 - Mantén el cambio dentro del módulo afectado; no modifiques pantallas ajenas
   solo para reutilizar estilos o lógica.
 - Toda modificación de dinero, pagos, pedidos o caja debe conservar la

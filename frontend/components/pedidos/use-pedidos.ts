@@ -340,7 +340,9 @@ export function usePedidos() {
     }
   };
 
-  // La entrega registra las unidades ya preparadas que el mesero lleva a la mesa.
+  // El mesero entrega lo que ya está listo, aunque cocina siga preparando parte
+  // de la tanda. Cada producto envía sus totales acumulados por tamaño. La
+  // diferencia con lo entregado antes es la cantidad que se anuncia al mesero.
   const entregarUnidadesPreparadas = async (pedidoLocal: DatosPedido) => {
     const elementosListosParaEntrega = pedidoLocal.items.filter((elemento) => obtenerAvanceProducto(elemento).readyToDeliver > 0);
     if (elementosListosParaEntrega.length === 0) return;

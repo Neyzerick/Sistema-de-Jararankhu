@@ -49,11 +49,18 @@ gcp-key*.json
 # Evitar que dumps locales de PostgreSQL con datos reales se suban a Git
 # NOTA: NO ignorar *.sql genérico para conservar prisma/migrations/**/migration.sql
 # ==================================================
+[Bb]ackups/
+[Rr]espaldos/
+.pgpass
+pgpass.conf
 *.dump
+*.dump.part
 *.backup
 *.bak
 backup*.sql
 dump*.sql
+*-backup.sql
+*-dump.sql
 **/backup*.sql
 **/dump*.sql
 *.sql.gz

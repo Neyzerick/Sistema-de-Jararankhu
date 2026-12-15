@@ -1,7 +1,6 @@
-import { Test, TestingModule } from '@nestjs/testing';
+import { crearModuloConCaptchaDePrueba, captchaToken } from './helpers/captcha.js';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
-import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { E2E_ADMIN_PASSWORD, prepareAdminForE2E } from './helpers/e2e-admin.js';
 
@@ -18,9 +17,7 @@ describe('Orders Module (e2e)', () => {
   let restoreAdmin: (() => Promise<void>) | undefined;
 
   beforeAll(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
+    const moduleFixture = await crearModuloConCaptchaDePrueba();
 
     app = moduleFixture.createNestApplication();
     app.useGlobalPipes(
@@ -37,7 +34,7 @@ describe('Orders Module (e2e)', () => {
     // Login as admin
     const loginRes = await request(app.getHttpServer())
       .post('/auth/login')
-      .send({ username: 'admin', password: E2E_ADMIN_PASSWORD })
+      .send({ captchaToken, username: 'admin', password: E2E_ADMIN_PASSWORD })
       .expect(201);
 
     adminToken = loginRes.body.access_token;

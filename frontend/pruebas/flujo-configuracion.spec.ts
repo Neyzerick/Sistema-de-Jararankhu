@@ -91,6 +91,24 @@ async function openCatalog(page: Page, products: ProductoCatalogo[]) {
   return { edits, orders: ordenesGuardados };
 }
 
+test('Tarifarios confirma si la versión se guardó activa o inactiva', async ({ page }) => {
+  await openCatalog(page, []);
+  await page.route('**/api/settings/pricing', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: [] });
+    const { name, isActive } = route.request().postDataJSON();
+    return route.fulfill({ status: 201, json: { name, isActive } });
+  });
+  await page.getByRole('button', { name: 'Tarifarios y cortesías' }).click();
+  for (const activar of [false, true]) {
+    await page.getByRole('button', { name: 'Crear Tarifario' }).click();
+    await page.getByPlaceholder(/Ej: Tarifario/).fill('Fin de semana');
+    await page.getByLabel(/Activar inmediatamente/).setChecked(activar);
+    await page.getByRole('button', { name: 'Crear y Guardar Versión' }).click();
+    const estado = activar ? 'guardado y activado' : 'guardado como inactivo';
+    await expect(page.getByText(`Tarifario "Fin de semana" ${estado}`, { exact: true })).toBeVisible();
+  }
+});
+
 test('el administrador crea un respaldo y vuelve a ver el archivo al abrir la pestaña', async ({ page }) => {
   await openCatalog(page, []);
   const archivo = { filename: 'jararankhu-prueba.dump', bytes: 4096, createdAt: '2026-11-27T21:00:00Z' };

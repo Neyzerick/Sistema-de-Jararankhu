@@ -1,9 +1,9 @@
+import { cashHistoryQuery } from './cash-history.js';
 import {
   Injectable,
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { OpenShiftDto } from './dto/open-shift.dto.js';
@@ -270,6 +270,8 @@ export class CashService {
       }
       const balances = calculateBalances(initialCash, shift.payments, shift.movements);
       const actualCash = Number(dto.actualCash.toFixed(2));
+      // El arqueo compara los billetes y monedas contados con el efectivo
+      // esperado. La parte pagada por QR queda en el subtotal digital del turno.
       const difference = Number((actualCash - balances.expectedCash).toFixed(2));
       if (difference !== 0 && (!dto.notes || dto.notes.trim().length < 10)) {
         throw new BadRequestException('Debes registrar una observación de al menos 10 caracteres cuando exista faltante o sobrante de efectivo');
@@ -570,45 +572,7 @@ export class CashService {
     filters: { date?: string; shiftType?: string } = {},
     isAdmin = true,
   ) {
-    const todayBolivia = new Intl.DateTimeFormat('sv-SE', {
-      timeZone: 'America/La_Paz',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date());
-
-    // Para el cajero, el día civil de Bolivia prevalece sobre la fecha solicitada.
-    const effectiveDate = isAdmin ? (filters.date || undefined) : todayBolivia;
-    const effectiveShiftType = filters.shiftType;
-
-    const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.trunc(limit), 1), 100) : 50;
-    const safeOffset = Number.isFinite(offset) ? Math.max(Math.trunc(offset), 0) : 0;
-    const where: Prisma.CashMovementWhereInput = {};
-
-    if (effectiveDate) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate)) {
-        throw new BadRequestException('La fecha debe tener el formato AAAA-MM-DD');
-      }
-      const [year, month, day] = effectiveDate.split('-').map(Number);
-      const validationDate = new Date(Date.UTC(year, month - 1, day));
-      if (
-        validationDate.getUTCFullYear() !== year ||
-        validationDate.getUTCMonth() !== month - 1 ||
-        validationDate.getUTCDate() !== day
-      ) {
-        throw new BadRequestException('La fecha indicada no es válida');
-      }
-      const start = new Date(`${effectiveDate}T00:00:00.000-04:00`);
-      const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
-      where.createdAt = { gte: start, lt: end };
-    }
-
-    if (effectiveShiftType) {
-      if (!['MANANA', 'TARDE'].includes(effectiveShiftType)) {
-        throw new BadRequestException('El turno debe ser MANANA o TARDE');
-      }
-      where.cashShift = { is: { shiftType: effectiveShiftType as 'MANANA' | 'TARDE' } };
-    }
+    const { where, safeLimit, safeOffset } = cashHistoryQuery(limit, offset, filters, isAdmin);
 
     const [movements, total] = await Promise.all([
       this.prisma.cashMovement.findMany({

@@ -10,8 +10,25 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { AUTH_CONSTANTS } from './auth.constants.js';
 import { LoginDto } from './dto/login.dto.js';
+import type { AuditLogParams } from '../audit/audit.service.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { evaluatePasswordStrength } from './utils/password-strength.js';
+import type { RoleName, User } from '@prisma/client';
+
+// El inicio de sesión y la consulta del perfil exponen los mismos campos.
+// Se eligen explícitamente para mantener los datos de autenticación en el servidor.
+function sessionProfile(user: User, roles: RoleName[]) {
+  return {
+    id: user.id,
+    username: user.username,
+    firstName: user.firstName ?? '',
+    lastName: user.lastName ?? '',
+    email: user.email,
+    accessStatus: user.accessStatus,
+    mustChangePassword: user.mustChangePassword ?? false,
+    roles,
+  };
+}
 
 @Injectable()
 export class AuthService {
@@ -25,7 +42,7 @@ export class AuthService {
     return evaluatePasswordStrength(password);
   }
 
-  async login(loginDto: LoginDto) {
+  async login(loginDto: Pick<LoginDto, 'username' | 'password'>, context: Pick<AuditLogParams, 'clientIp' | 'browser'> = {}) {
     const usernameOrEmail = loginDto.username.trim().toLowerCase();
 
     const user = await this.prisma.user.findFirst({
@@ -56,9 +73,11 @@ export class AuthService {
     if (user.lockedUntil && user.lockedUntil > new Date()) {
       const remainingMs = user.lockedUntil.getTime() - Date.now();
       const remainingMinutes = Math.ceil(remainingMs / 60000);
-      throw new UnauthorizedException(
-        `Tu cuenta está bloqueada temporalmente por múltiples intentos fallidos. Intenta nuevamente en ${remainingMinutes} minuto${remainingMinutes > 1 ? 's' : ''}.`,
-      );
+      throw new UnauthorizedException({
+        code: 'LOGIN_ACCOUNT_LOCKED',
+        message: `Tu cuenta está bloqueada temporalmente por múltiples intentos fallidos. Intenta nuevamente en ${remainingMinutes} minuto${remainingMinutes > 1 ? 's' : ''}.`,
+        retryAfterMs: remainingMs,
+      });
     }
 
     // Si el bloqueo ya expiró, resetear el contador
@@ -110,9 +129,11 @@ export class AuthService {
           },
         });
 
-        throw new UnauthorizedException(
-          `Tu cuenta ha sido bloqueada temporalmente por ${AUTH_CONSTANTS.ACCOUNT_LOCK_DURATION_MINUTES} minutos debido a múltiples intentos fallidos.`,
-        );
+        throw new UnauthorizedException({
+          code: 'LOGIN_ACCOUNT_LOCKED',
+          message: `Tu cuenta ha sido bloqueada temporalmente por ${AUTH_CONSTANTS.ACCOUNT_LOCK_DURATION_MINUTES} minutos debido a múltiples intentos fallidos.`,
+          retryAfterMs: Math.max(0, updateData.lockedUntil.getTime() - Date.now()),
+        });
       }
 
       await this.prisma.user.update({
@@ -121,11 +142,10 @@ export class AuthService {
       });
 
       const remainingAttempts = AUTH_CONSTANTS.MAX_FAILED_LOGIN_ATTEMPTS - newFailedAttempts;
-      throw new UnauthorizedException(
-        remainingAttempts > 0
-          ? `Credenciales inválidas. Te queda${remainingAttempts === 1 ? '' : 'n'} ${remainingAttempts} intento${remainingAttempts === 1 ? '' : 's'} antes de que tu cuenta sea bloqueada temporalmente.`
-          : 'Credenciales inválidas',
-      );
+      throw new UnauthorizedException({
+        code: 'LOGIN_ATTEMPTS_REMAINING',
+        message: `Credenciales inválidas. Te queda${remainingAttempts === 1 ? '' : 'n'} ${remainingAttempts} intento${remainingAttempts === 1 ? '' : 's'} antes de que tu cuenta sea bloqueada temporalmente.`,
+      });
     }
 
     // Login exitoso: resetear contador de intentos fallidos
@@ -147,6 +167,7 @@ export class AuthService {
 
     await this.auditService.log({
       action: 'LOGIN',
+      ...context,
       entity: 'User',
       entityId: user.id,
       userId: user.id,
@@ -155,22 +176,15 @@ export class AuthService {
 
     return {
       access_token: this.jwtService.sign(payload),
-      user: {
-        id: user.id,
-        username: user.username,
-        firstName: user.firstName ?? '',
-        lastName: user.lastName ?? '',
-        email: user.email,
-        accessStatus: user.accessStatus,
-        mustChangePassword: user.mustChangePassword ?? false,
-        roles,
-      },
+      user: sessionProfile(user, roles),
     };
   }
 
-  async logout(userId: string) {
+  async logout(userId: string, username: string, context: Pick<AuditLogParams, 'clientIp' | 'browser'>) {
     await this.auditService.log({
       action: 'LOGOUT',
+      ...context,
+      details: { username },
       entity: 'User',
       entityId: userId,
       userId,
@@ -210,16 +224,7 @@ export class AuthService {
       throw new UnauthorizedException('Usuario no encontrado');
     }
 
-    return {
-      id: user.id,
-      username: user.username,
-      firstName: user.firstName ?? '',
-      lastName: user.lastName ?? '',
-      email: user.email,
-      accessStatus: user.accessStatus,
-      mustChangePassword: user.mustChangePassword ?? false,
-      roles: user.userRoles.map((ur) => ur.role.name),
-    };
+    return sessionProfile(user, user.userRoles.map((ur) => ur.role.name));
   }
 
   async changePassword(userId: string, dto: ChangePasswordDto) {

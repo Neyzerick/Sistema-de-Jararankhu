@@ -1,6 +1,5 @@
 'use client';
 
-import React from 'react';
 import { Check, Circle } from 'lucide-react';
 import { ResultadoFortalezaClave } from '@/lib/validador-clave';
 

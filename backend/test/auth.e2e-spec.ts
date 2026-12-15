@@ -1,7 +1,6 @@
-import { Test, TestingModule } from '@nestjs/testing';
+import { crearModuloConCaptchaDePrueba, captchaToken } from './helpers/captcha.js';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
-import { AppModule } from '../src/app.module.js';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { E2E_ADMIN_PASSWORD, prepareAdminForE2E } from './helpers/e2e-admin.js';
@@ -17,9 +16,7 @@ describe('Auth & Users Module (e2e)', () => {
   let restoreAdmin: (() => Promise<void>) | undefined;
 
   beforeAll(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
+    const moduleFixture = await crearModuloConCaptchaDePrueba();
 
     app = moduleFixture.createNestApplication();
     app.useGlobalPipes(
@@ -44,14 +41,14 @@ describe('Auth & Users Module (e2e)', () => {
     it('debe rechazar credenciales incorrectas con 401', async () => {
       await request(app.getHttpServer())
         .post('/auth/login')
-        .send({ username: 'non_existent_user', password: 'wrongpassword' })
+        .send({ captchaToken, username: 'non_existent_user', password: 'wrongpassword' })
         .expect(401);
     });
 
     it('debe autenticar al admin y retornar access_token con roles y accessStatus', async () => {
       const res = await request(app.getHttpServer())
         .post('/auth/login')
-        .send({ username: 'admin', password: E2E_ADMIN_PASSWORD })
+        .send({ captchaToken, username: 'admin', password: E2E_ADMIN_PASSWORD })
         .expect(201);
 
       expect(res.body).toHaveProperty('access_token');
@@ -63,6 +60,26 @@ describe('Auth & Users Module (e2e)', () => {
       adminToken = res.body.access_token;
       adminUserId = res.body.user.id;
     });
+  });
+
+  it('registra el ingreso y la salida que muestra Gestión de Usuarios', async () => {
+    const browser = `AuditoriaE2E/${Date.now()}`;
+    const server = request(app.getHttpServer());
+    const login = await server.post('/auth/login').set('User-Agent', browser)
+      .send({ captchaToken, username: 'admin', password: E2E_ADMIN_PASSWORD }).expect(201);
+    const authorization = `Bearer ${login.body.access_token}`;
+    await server.post('/auth/logout').set('Authorization', authorization).set('User-Agent', browser).expect(201);
+
+    const { body } = await server.get('/users/access-logs').set('Authorization', authorization).expect(200);
+    const entries = body.entries.filter((entry: { browser: string }) => entry.browser === browser);
+    expect(entries.map((entry: { action: string }) => entry.action)).toEqual(['LOGOUT', 'LOGIN']);
+    for (const entry of entries) {
+      expect(entry).toEqual({
+        id: expect.any(String), action: expect.any(String), username: 'admin',
+        clientIp: '127.0.0.1', browser, createdAt: expect.any(String),
+      });
+      expect(Number.isNaN(Date.parse(entry.createdAt))).toBe(false);
+    }
   });
 
   describe('GET /auth/profile', () => {
@@ -171,7 +188,7 @@ describe('Auth & Users Module (e2e)', () => {
 
       const res = await request(app.getHttpServer())
         .post('/auth/login')
-        .send({ username: testUsername, password: tempPassword })
+        .send({ captchaToken, username: testUsername, password: tempPassword })
         .expect(401);
 
       expect(res.body.message).toContain('desactivada');
@@ -186,6 +203,7 @@ describe('Auth & Users Module (e2e)', () => {
       const res = await request(app.getHttpServer())
         .post('/auth/login')
         .send({
+          captchaToken,
           username: testUsername,
           password: tempPassword,
         })
@@ -200,6 +218,7 @@ describe('Auth & Users Module (e2e)', () => {
       const loginRes = await request(app.getHttpServer())
         .post('/auth/login')
         .send({
+          captchaToken,
           username: testUsername,
           password: tempPassword,
         });
@@ -229,6 +248,7 @@ describe('Auth & Users Module (e2e)', () => {
       await request(app.getHttpServer())
         .post('/auth/login')
         .send({
+          captchaToken,
           username: testUsername,
           password: 'otra_clave_segura_456',
         })
@@ -262,7 +282,7 @@ describe('Auth & Users Module (e2e)', () => {
       // Intentar login debe ser rechazado
       await request(app.getHttpServer())
         .post('/auth/login')
-        .send({ username: testUsername, password: 'otra_clave_segura_456' })
+        .send({ captchaToken, username: testUsername, password: 'otra_clave_segura_456' })
         .expect(401);
 
       // Reactivar
@@ -296,9 +316,9 @@ describe('Auth & Users Module (e2e)', () => {
         .expect(404);
     });
 
-    it('debe actualizar los roles del usuario', async () => {
+    it('debe actualizar los roles desde la edición del usuario', async () => {
       const res = await request(app.getHttpServer())
-        .patch(`/users/${createdUserId}/roles`)
+        .patch(`/users/${createdUserId}/profile`)
         .set('Authorization', `Bearer ${adminToken}`)
         .send({ roles: ['COCINERO'] })
         .expect(200);
@@ -335,7 +355,7 @@ describe('Auth & Users Module (e2e)', () => {
       // Intento 1 con clave incorrecta: avisa que quedan 2 intentos
       const firstRes = await request(app.getHttpServer())
         .post('/auth/login')
-        .send({ username: lockUsername, password: 'passwordIncorrecto' })
+        .send({ captchaToken, username: lockUsername, password: 'passwordIncorrecto' })
         .expect(401);
 
       expect(firstRes.body.message).toContain('Credenciales inválidas');
@@ -344,7 +364,7 @@ describe('Auth & Users Module (e2e)', () => {
       // Intento 2 con clave incorrecta: avisa que queda 1 intento
       const secondRes = await request(app.getHttpServer())
         .post('/auth/login')
-        .send({ username: lockUsername, password: 'passwordIncorrecto' })
+        .send({ captchaToken, username: lockUsername, password: 'passwordIncorrecto' })
         .expect(401);
 
       expect(secondRes.body.message).toContain('Credenciales inválidas');
@@ -353,7 +373,7 @@ describe('Auth & Users Module (e2e)', () => {
       // 3er intento: debe bloquear la cuenta automáticamente
       const thirdRes = await request(app.getHttpServer())
         .post('/auth/login')
-        .send({ username: lockUsername, password: 'passwordIncorrecto' })
+        .send({ captchaToken, username: lockUsername, password: 'passwordIncorrecto' })
         .expect(401);
 
       expect(thirdRes.body.message).toContain('bloqueada temporalmente');
@@ -361,7 +381,7 @@ describe('Auth & Users Module (e2e)', () => {
       // 4to intento (incluso con la contraseña correcta): debe ser rechazado por cuenta bloqueada
       const fourthRes = await request(app.getHttpServer())
         .post('/auth/login')
-        .send({ username: lockUsername, password: lockPassword })
+        .send({ captchaToken, username: lockUsername, password: lockPassword })
         .expect(401);
 
       expect(fourthRes.body.message).toContain('bloqueada temporalmente');
@@ -383,7 +403,7 @@ describe('Auth & Users Module (e2e)', () => {
       // Ahora el login con la contraseña correcta debe tener éxito
       const res = await request(app.getHttpServer())
         .post('/auth/login')
-        .send({ username: lockUsername, password: lockPassword })
+        .send({ captchaToken, username: lockUsername, password: lockPassword })
         .expect(201);
 
       expect(res.body).toHaveProperty('access_token');
@@ -462,7 +482,7 @@ describe('Auth & Users Module (e2e)', () => {
 
       const loginRes = await request(app.getHttpServer())
         .post('/auth/login')
-        .send({ username: uName, password: createRes.body.temporaryPassword })
+        .send({ captchaToken, username: uName, password: createRes.body.temporaryPassword })
         .expect(201);
 
       // Intentar cambiar a una contraseña débil (solo números)
@@ -538,7 +558,7 @@ describe('Auth & Users Module (e2e)', () => {
       // Login del cajero
       const loginRes = await request(app.getHttpServer())
         .post('/auth/login')
-        .send({ username: cashierName, password: cashierPass })
+        .send({ captchaToken, username: cashierName, password: cashierPass })
         .expect(201);
 
       const cashierToken = loginRes.body.access_token;

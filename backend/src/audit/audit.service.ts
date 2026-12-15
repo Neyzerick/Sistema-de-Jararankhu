@@ -7,6 +7,8 @@ export interface AuditLogParams {
   entity: string;
   entityId?: string;
   userId?: string;
+  clientIp?: string | null;
+  browser?: string | null;
   details?: Prisma.InputJsonObject;
 }
 
@@ -41,5 +43,35 @@ export class AuditService {
         },
       },
     });
+  }
+
+  async findAccessLogs(cursor?: string) {
+    const pageSize = 20;
+    const rows = await this.prisma.auditLog.findMany({
+      where: { entity: 'User', action: { in: ['LOGIN', 'LOGOUT'] } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      take: pageSize + 1,
+      select: {
+        id: true,
+        action: true,
+        createdAt: true,
+        clientIp: true,
+        browser: true,
+        details: true,
+        user: { select: { username: true } },
+      },
+    });
+    const page = rows.slice(0, pageSize);
+
+    return {
+      entries: page.map(({ details, user, ...entry }) => {
+        const username = details && typeof details === 'object' && !Array.isArray(details)
+          ? details.username
+          : null;
+        return { ...entry, username: typeof username === 'string' ? username : user?.username ?? null };
+      }),
+      nextCursor: rows.length > pageSize ? page[pageSize - 1].id : null,
+    };
   }
 }

@@ -22,6 +22,8 @@ export function usePreparacion(
   const enCurso = useRef(new Set<string>());
 
   function obtenerSeleccionPreparacion(elemento: ProductoCocina) {
+    // El tablero se refresca mientras el cocinero selecciona. Restamos lo que
+    // ya confirmó el servidor para mostrar solo las unidades que aún puede añadir.
     const restantes = porPreparar(elemento);
     const objetivo = objetivos[elemento.id];
     return {
@@ -92,6 +94,8 @@ export function usePreparacion(
     establecerConfirmando(new Set(enCurso.current));
     let confirmadas = 0;
     try {
+      // Cada petición confirma un producto. Si falla una posterior, el refresco
+      // recupera lo ya guardado y permite reintentar la selección pendiente.
       for (const { item: elemento, unidades } of seleccionados) {
         const comanda = await consultarApi<ComandaCocina>(`/orders/${pedido.id}/items/${elemento.id}/fulfillment`, {
           method: 'PATCH',

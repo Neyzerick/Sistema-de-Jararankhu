@@ -275,7 +275,8 @@ export class OrdersService {
         await this.validarCupoCortesias(tx, currentOrder.stay, quantity);
       }
 
-      // Una línea pendiente representa un producto homogéneo.
+      // Dos unidades comparten línea si coinciden también su precio, destino
+      // y notas. Así cocina conserva las indicaciones y Caja el precio pactado.
       const existingItem = await tx.orderItem.findFirst({
         where: {
           orderId,
@@ -385,6 +386,25 @@ export class OrdersService {
     return this.getOrderById(orderId);
   }
 
+  // Editar, quitar y enviar compiten por el mismo bloqueo. Una vez obtenido,
+  // leemos el ítem para que cada operación valide el estado vigente del pedido.
+  private async loadDraftItem(tx: Prisma.TransactionClient, stayId: string, orderId: string, itemId: string) {
+    await tx.$queryRaw`SELECT id FROM "estadias" WHERE id = ${stayId} FOR UPDATE`;
+    const item = await tx.orderItem.findUnique({
+      where: { id: itemId },
+      include: { order: { include: { stay: true } }, menuItem: true },
+    });
+
+    if (!item || item.orderId !== orderId) {
+      throw new NotFoundException('Ítem no encontrado en este pedido');
+    }
+
+    if (!canManagePendingOrder(item.order.stay.status)) {
+      throw new BadRequestException('El grupo ya fue cerrado');
+    }
+    return item;
+  }
+
   async updateItem(
     orderId: string,
     itemId: string,
@@ -397,20 +417,7 @@ export class OrdersService {
     if (!order) throw new NotFoundException('Ítem no encontrado en este pedido');
 
     await this.prisma.$transaction(async (tx) => {
-      // Altas, ediciones y envío a cocina comparten el bloqueo por estadía.
-      await tx.$queryRaw`SELECT id FROM "estadias" WHERE id = ${order.stayId} FOR UPDATE`;
-      const item = await tx.orderItem.findUnique({
-        where: { id: itemId },
-        include: { order: { include: { stay: true } }, menuItem: true },
-      });
-
-      if (!item || item.orderId !== orderId) {
-        throw new NotFoundException('Ítem no encontrado en este pedido');
-      }
-
-      if (!canManagePendingOrder(item.order.stay.status)) {
-        throw new BadRequestException('El grupo ya fue cerrado');
-      }
+      const item = await this.loadDraftItem(tx, order.stayId, orderId, itemId);
       if (item.order.status !== 'PENDIENTE' || item.order.sentAt) {
         throw new BadRequestException('Solo se pueden editar ítems de un pedido sin enviar');
       }
@@ -485,19 +492,7 @@ export class OrdersService {
     if (!order) throw new NotFoundException('Ítem no encontrado en este pedido');
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "estadias" WHERE id = ${order.stayId} FOR UPDATE`;
-      const item = await tx.orderItem.findUnique({
-        where: { id: itemId },
-        include: { order: { include: { stay: true } }, menuItem: true },
-      });
-
-      if (!item || item.orderId !== orderId) {
-        throw new NotFoundException('Ítem no encontrado en este pedido');
-      }
-
-      if (!canManagePendingOrder(item.order.stay.status)) {
-        throw new BadRequestException('El grupo ya fue cerrado');
-      }
+      const item = await this.loadDraftItem(tx, order.stayId, orderId, itemId);
       if (item.order.status !== 'PENDIENTE' || item.order.sentAt || item.status !== 'PENDIENTE') {
         throw new BadRequestException('Solo se pueden eliminar ítems de un pedido sin enviar');
       }
@@ -520,9 +515,7 @@ export class OrdersService {
 
 
   /**
-   * Marca el envío como "enviado a cocina" (EN_PREPARACION).
-   * Calcula el batchNumber correcto, registra sentAt, mueve ítems a EN_PREPARACION.
-   * Crea un nuevo batch PENDIENTE vacío para el próximo envío del mismo grupo.
+   * Confirma una tanda de la estadía activa y deja disponible el siguiente borrador.
    */
   async sendToKitchen(orderId: string, currentUserId: string) {
     const initialOrder = await this.prisma.order.findUnique({
@@ -547,6 +540,8 @@ export class OrdersService {
         throw new BadRequestException('El pedido no tiene ítems para enviar');
       }
 
+      // El bloqueo de la estadía mantiene el número de tanda y el borrador siguiente
+      // en orden aunque dos empleados intenten enviar al mismo tiempo.
       const sentBatchCount = await tx.order.count({
         where: { stayId: order.stayId, sentAt: { not: null } },
       });

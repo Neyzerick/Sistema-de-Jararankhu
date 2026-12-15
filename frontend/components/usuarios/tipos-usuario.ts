@@ -21,5 +21,5 @@ export type CredencialTemporal = {
 
 export type DialogoUsuario =
   | { tipo: 'crear' }
-  | { tipo: 'roles' | 'restablecer' | 'eliminar'; usuario: Usuario }
+  | { tipo: 'editar' | 'restablecer' | 'eliminar'; usuario: Usuario }
   | { tipo: 'credencial'; datos: CredencialTemporal };

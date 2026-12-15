@@ -18,6 +18,8 @@ function getCollectedDetails<T extends { type: string; description: string; subt
   const original = details.reduce((sum, detail) => sum + Number(detail.subtotal), 0);
   const collected = Number(payment.amount);
   const tv = details.reduce((sum, detail) => sum + (isTvFee(detail) ? Number(detail.subtotal) : 0), 0);
+  // Cuando el cobro cubre la TV y hay otros conceptos, la TV conserva su importe.
+  // El resto se reparte en proporción a los subtotales del comprobante histórico.
   const preserveTv = original > tv && collected >= tv;
   return details.map((detail) => ({
     ...detail,
@@ -105,6 +107,8 @@ export class ShiftReportService {
         groups.set(payment.stayId, payment.stay.peopleCount);
         stayIds.add(payment.stayId);
       }
+      // Dos personas pueden pagar la misma mesa en comprobantes distintos.
+      // Cada comprobante aporta al turno únicamente lo recaudado por sus conceptos.
       for (const detail of getCollectedDetails(payment)) {
         const amount = detail.collectedAmount;
         const { cash: detailCash, qr: detailQr } = getDetailPaymentSplit(payment, amount);

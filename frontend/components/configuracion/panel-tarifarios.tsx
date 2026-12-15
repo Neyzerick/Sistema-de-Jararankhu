@@ -3,42 +3,18 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Calendar, CheckCircle2, Clock, Layers, Plus, Sparkles, Trash2, User as UserIcon } from 'lucide-react';
 import { consultarApi } from '@/lib/cliente-api';
 import { obtenerMensajeError } from '@/lib/errores';
-import { validarTramosTarifario } from '@/lib/tarifas-estadia';
+import { TRAMOS_INICIALES, validarTramosTarifario, type Tarifario, type BeneficioTarifario } from '@/lib/tarifas-estadia';
 
-interface DtoTramoTarifario {
-  id?: string;
-  fromMinutes: number;
-  toMinutes: number;
-  price: number;
-  orderIndex?: number;
-}
-
-interface DtoBeneficioTarifario {
-  id?: string;
-  afterMinutes: number;
-  description: string;
-}
-
-interface DtoTarifario {
-  id: string;
-  name: string;
-  description: string | null;
-  isActive: boolean;
+interface DtoTarifario extends Tarifario {
   startDate: string;
   endDate: string | null;
-  allDayRate: number;
-  drinksPerPerson: number;
-  upsizePrice: number;
-  createdById: string | null;
-  createdAt: string;
   createdBy?: {
     id: string;
     username: string;
     firstName: string;
     lastName: string;
   } | null;
-  tiers: DtoTramoTarifario[];
-  perks: DtoBeneficioTarifario[];
+  perks: BeneficioTarifario[];
   paymentsCount: number;
 }
 
@@ -53,26 +29,7 @@ export function PanelTarifarios() {
     drinksPerPerson: 1,
     upsizePrice: 4,
     isActive: true,
-    tiers: [
-      { fromMinutes: 0, toMinutes: 66, price: 6 },
-      { fromMinutes: 66, toMinutes: 76, price: 7 },
-      { fromMinutes: 76, toMinutes: 86, price: 8 },
-      { fromMinutes: 86, toMinutes: 96, price: 9 },
-      { fromMinutes: 96, toMinutes: 106, price: 10 },
-      { fromMinutes: 106, toMinutes: 126, price: 11 },
-      { fromMinutes: 126, toMinutes: 136, price: 12 },
-      { fromMinutes: 136, toMinutes: 146, price: 13 },
-      { fromMinutes: 146, toMinutes: 156, price: 14 },
-      { fromMinutes: 156, toMinutes: 186, price: 15 },
-      { fromMinutes: 186, toMinutes: 196, price: 16 },
-      { fromMinutes: 196, toMinutes: 206, price: 17 },
-      { fromMinutes: 206, toMinutes: 246, price: 18 },
-      { fromMinutes: 246, toMinutes: 306, price: 21 },
-      { fromMinutes: 306, toMinutes: 366, price: 24 },
-      { fromMinutes: 366, toMinutes: 426, price: 26 },
-      { fromMinutes: 426, toMinutes: 486, price: 28 },
-      { fromMinutes: 486, toMinutes: 1440, price: 30 },
-    ],
+    tiers: TRAMOS_INICIALES.map((tramo) => ({ ...tramo })),
     perks: [
       { afterMinutes: 156, description: '🎁 Cortesía extra: 1 snack o bebida (Tarifa Bs 15)' },
       { afterMinutes: 306, description: '🎁 Cortesía extra adicional: 2do snack o bebida (Tarifa Bs 24)' },
@@ -100,6 +57,19 @@ export function PanelTarifarios() {
 
 
   useEffect(() => { void cargarTarifario(); }, [cargarTarifario]);
+  // Al cambiar el fin de un tramo, el siguiente comienza en ese minuto.
+  // Se actualizan juntos para que cada minuto corresponda a un solo precio.
+  function editarTramo(indice: number, campo: 'fromMinutes' | 'toMinutes' | 'price', valor: number) {
+    establecerTarifarioFormulario((actual) => ({
+      ...actual,
+      tiers: actual.tiers.map((tramo, i) => {
+        if (i === indice) return { ...tramo, [campo]: valor };
+        if (campo === 'toMinutes' && i === indice + 1) return { ...tramo, fromMinutes: valor };
+        return tramo;
+      }),
+    }));
+  }
+
   const crearTarifario = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formularioTarifario.name.trim()) {
@@ -109,7 +79,7 @@ export function PanelTarifarios() {
 
     try {
       establecerGuardandoTarifario(true);
-      await consultarApi('/settings/pricing', {
+      const version = await consultarApi<Pick<Tarifario, 'name' | 'isActive'>>('/settings/pricing', {
         method: 'POST',
         body: JSON.stringify({
           name: formularioTarifario.name.trim(),
@@ -130,7 +100,9 @@ export function PanelTarifarios() {
           })),
         }),
       });
-      notificar(`Nueva versión "${formularioTarifario.name}" guardada y activada exitosamente`);
+      notificar(version.isActive
+        ? `Tarifario "${version.name}" guardado y activado`
+        : `Tarifario "${version.name}" guardado como inactivo`);
       establecerModalTarifarioAbierto(false);
       await cargarTarifario();
     } catch (errorCapturado) {
@@ -503,12 +475,12 @@ export function PanelTarifarios() {
                     type="button"
                     onClick={() => {
                       const ultimo = formularioTarifario.tiers[formularioTarifario.tiers.length - 1];
-                      const nuevaFechaInicial = ultimo ? ultimo.toMinutes : 0;
+                      const inicio = ultimo ? ultimo.toMinutes : 0;
                       establecerTarifarioFormulario({
                         ...formularioTarifario,
                         tiers: [
                           ...formularioTarifario.tiers,
-                          { fromMinutes: nuevaFechaInicial, toMinutes: nuevaFechaInicial + 60, price: (ultimo?.price || 6) + 2 },
+                          { fromMinutes: inicio, toMinutes: inicio + 60, price: (ultimo?.price ?? 6) + 2 },
                         ],
                       });
                     }}
@@ -530,11 +502,7 @@ export function PanelTarifarios() {
                         type="number"
                         min="0"
                         value={tramo.fromMinutes}
-                        onChange={(e) => {
-                          const actualizado = [...formularioTarifario.tiers];
-                          actualizado[indice].fromMinutes = parseInt(e.target.value) || 0;
-                          establecerTarifarioFormulario({ ...formularioTarifario, tiers: actualizado });
-                        }}
+                        onChange={(e) => editarTramo(indice, 'fromMinutes', parseInt(e.target.value) || 0)}
                         className="w-16 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-center font-mono text-white"
                       />
                       <span className="text-slate-400">a</span>
@@ -542,16 +510,7 @@ export function PanelTarifarios() {
                         type="number"
                         min="1"
                         value={tramo.toMinutes}
-                        onChange={(e) => {
-                          const actualizado = [...formularioTarifario.tiers];
-                          const nuevaFechaFinal = parseInt(e.target.value) || 0;
-                          actualizado[indice].toMinutes = nuevaFechaFinal;
-                          // Autocompletar el inicio del siguiente tramo para prevenir huecos y solapamientos
-                          if (actualizado[indice + 1]) {
-                            actualizado[indice + 1].fromMinutes = nuevaFechaFinal;
-                          }
-                          establecerTarifarioFormulario({ ...formularioTarifario, tiers: actualizado });
-                        }}
+                        onChange={(e) => editarTramo(indice, 'toMinutes', parseInt(e.target.value) || 0)}
                         className="w-16 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-center font-mono text-white"
                       />
                       <span className="text-slate-400">min = Bs</span>
@@ -560,11 +519,7 @@ export function PanelTarifarios() {
                         step="0.5"
                         min="0"
                         value={tramo.price}
-                        onChange={(e) => {
-                          const actualizado = [...formularioTarifario.tiers];
-                          actualizado[indice].price = parseFloat(e.target.value) || 0;
-                          establecerTarifarioFormulario({ ...formularioTarifario, tiers: actualizado });
-                        }}
+                        onChange={(e) => editarTramo(indice, 'price', parseFloat(e.target.value) || 0)}
                         className="w-16 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-center font-mono font-bold text-emerald-300"
                       />
                       <button
@@ -573,7 +528,7 @@ export function PanelTarifarios() {
                           const actualizado = formularioTarifario.tiers.filter((_, i) => i !== indice);
                           // Si se borra un tramo intermedio, ajustar el siguiente para mantener la continuidad
                           if (actualizado[indice]) {
-                            actualizado[indice].fromMinutes = indice > 0 ? actualizado[indice - 1].toMinutes : 0;
+                            actualizado[indice] = { ...actualizado[indice], fromMinutes: indice > 0 ? actualizado[indice - 1].toMinutes : 0 };
                           }
                           establecerTarifarioFormulario({ ...formularioTarifario, tiers: actualizado });
                         }}

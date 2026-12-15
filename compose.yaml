@@ -1,0 +1,14 @@
+name: jararankhu-practica
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: jararankhu_practica
+      POSTGRES_USER: jararankhu
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env.docker}
+    volumes:
+      - datos_postgres:/var/lib/postgresql
+
+volumes:
+  datos_postgres:

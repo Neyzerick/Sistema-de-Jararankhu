@@ -1,26 +1,35 @@
+import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import {
   Controller,
   Get,
   Post,
   Body,
+  Header,
   Patch,
   Delete,
   Param,
+  Query,
   UseGuards,
   ParseUUIDPipe,
 } from '@nestjs/common';
 import { UsersService } from './users.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
-import { AssignRolesDto } from './dto/assign-roles.dto.js';
+import { UpdateUserDto } from './dto/update-user.dto.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
+import { AuditService } from '../audit/audit.service.js';
 
 @Controller('users')
+@ApiTags('Usuarios')
+@ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class UsersController {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly auditService: AuditService,
+  ) {}
 
   @Post()
   @Roles('ADMINISTRADOR')
@@ -37,6 +46,14 @@ export class UsersController {
     return this.usersService.findAll();
   }
 
+  @Get('access-logs')
+  @Roles('ADMINISTRADOR')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Consultar ingresos y cierres de sesión' })
+  @ApiQuery({ name: 'cursor', required: false, description: 'Cursor de la página anterior' })
+  findAccessLogs(@Query('cursor', new ParseUUIDPipe({ optional: true })) cursor?: string) {
+    return this.auditService.findAccessLogs(cursor);
+  }
 
   @Get(':id')
   @Roles('ADMINISTRADOR')
@@ -45,6 +62,16 @@ export class UsersController {
   }
 
 
+  @Patch(':id/profile')
+  @Roles('ADMINISTRADOR')
+  update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() updateUserDto: UpdateUserDto,
+    @CurrentUser('sub') currentUserId: string,
+  ) {
+    return this.usersService.update(id, updateUserDto, currentUserId);
+  }
+
   @Patch(':id/toggle-active')
   @Roles('ADMINISTRADOR')
   toggleActive(
@@ -52,16 +79,6 @@ export class UsersController {
     @CurrentUser('sub') currentUserId: string,
   ) {
     return this.usersService.toggleActive(id, currentUserId);
-  }
-
-  @Patch(':id/roles')
-  @Roles('ADMINISTRADOR')
-  assignRoles(
-    @Param('id') id: string,
-    @Body() assignRolesDto: AssignRolesDto,
-    @CurrentUser('sub') currentUserId: string,
-  ) {
-    return this.usersService.assignRoles(id, assignRolesDto, currentUserId);
   }
 
   /** Restablecer contraseña por admin: genera temporal + activa mustChangePassword */

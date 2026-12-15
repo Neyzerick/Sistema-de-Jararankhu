@@ -4,6 +4,7 @@ import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
+import { LoginCaptchaService } from './login-captcha.service.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { UsersService } from '../users/users.service.js';
 
@@ -11,7 +12,7 @@ describe('Recuperación exclusiva mediante administrador', () => {
   it('las rutas públicas retiradas responden 404 sin acceder a la base de datos', async () => {
     const module = await Test.createTestingModule({
       controllers: [AuthController],
-      providers: [{ provide: AuthService, useValue: {} }],
+      providers: [{ provide: AuthService, useValue: {} }, LoginCaptchaService],
     })
       .overrideGuard(JwtAuthGuard)
       .useValue({ canActivate: () => true })
@@ -69,8 +70,15 @@ describe('Recuperación exclusiva mediante administrador', () => {
     }));
     await expect(auth.login({ username: user.username, password: previousPassword }))
       .rejects.toThrow('Credenciales inválidas');
-    const session = await auth.login({ username: user.username, password: result.temporaryPassword });
+    const origen = { clientIp: '192.0.2.8', browser: 'Firefox' };
+    const session = await auth.login({ username: user.username, password: result.temporaryPassword }, origen);
     expect(session.user.mustChangePassword).toBe(true);
+    await auth.logout(user.id, user.username, origen);
+    for (const action of ['LOGIN', 'LOGOUT']) {
+      expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({
+        action, userId: user.id, details: { username: user.username }, ...origen,
+      }));
+    }
 
     await expect(auth.changePassword(user.id, { newPassword: 'abc' }))
       .rejects.toThrow('demasiado débil');

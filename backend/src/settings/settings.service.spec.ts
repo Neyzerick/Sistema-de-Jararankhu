@@ -11,6 +11,7 @@ describe('SettingsService - Tarifarios y Preservación Histórica', () => {
 
   beforeEach(() => {
     mockPrisma = {
+      $executeRaw: vi.fn(),
       pricingScheme: {
         count: vi.fn().mockResolvedValue(1),
         findMany: vi.fn(),
@@ -20,12 +21,6 @@ describe('SettingsService - Tarifarios y Preservación Histórica', () => {
         update: vi.fn(),
         updateMany: vi.fn(),
         delete: vi.fn(),
-      },
-      pricingTier: {
-        deleteMany: vi.fn(),
-      },
-      pricingPerk: {
-        deleteMany: vi.fn(),
       },
       $transaction: vi.fn().mockImplementation((fn) => {
         if (typeof fn === 'function') return fn(mockPrisma);
@@ -42,6 +37,18 @@ describe('SettingsService - Tarifarios y Preservación Histórica', () => {
   });
 
   describe('createPricingScheme', () => {
+    it('guarda una versión inactiva sin cerrar la vigente', async () => {
+      const dto = { name: 'Reserva', isActive: false, tiers: [{ fromMinutes: 0, toMinutes: 480, price: 9 }] };
+      mockPrisma.pricingScheme.create.mockResolvedValue({ ...dto, allDayRate: 30, upsizePrice: 4 });
+
+      const version = await settingsService.createPricingScheme(dto, 'admin-id');
+
+      expect(version.isActive).toBe(false);
+      expect(mockPrisma.pricingScheme.updateMany).not.toHaveBeenCalled();
+      expect(mockPrisma.pricingScheme.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ isActive: false }),
+      }));
+    });
     it('debe bloquear la creación si los tramos no cumplen las reglas de validación', async () => {
       const invalidDto: any = {
         name: 'Tarifario Inválido',
@@ -87,11 +94,24 @@ describe('SettingsService - Tarifarios y Preservación Histórica', () => {
       expect(result.id).toBe('new-scheme-id');
       expect(mockAudit.log).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'CREAR_VERSION_TARIFARIO' }),
+        mockPrisma,
       );
     });
   });
 
   describe('activatePricingScheme', () => {
+    it('conserva la fecha de inicio cuando se reintenta activar la misma versión', async () => {
+      const startDate = new Date('2026-01-10T12:00:00Z');
+      mockPrisma.pricingScheme.findUnique.mockResolvedValue({
+        id: 'vigente', isActive: true, startDate, allDayRate: 30, upsizePrice: 4,
+        tiers: [{ fromMinutes: 0, toMinutes: 480, price: 30 }],
+      });
+
+      const version = await settingsService.activatePricingScheme('vigente', 'admin-id');
+      expect(version.startDate).toEqual(startDate);
+      expect(mockPrisma.pricingScheme.updateMany).not.toHaveBeenCalled();
+      expect(mockAudit.log).not.toHaveBeenCalled();
+    });
     it('debe rechazar la activación si el tarifario no existe', async () => {
       mockPrisma.pricingScheme.findUnique.mockResolvedValue(null);
       await expect(
@@ -128,6 +148,7 @@ describe('SettingsService - Tarifarios y Preservación Histórica', () => {
       expect(result.isActive).toBe(true);
       expect(mockAudit.log).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'ACTIVAR_VERSION_TARIFARIO' }),
+        mockPrisma,
       );
     });
   });
@@ -171,6 +192,7 @@ describe('SettingsService - Tarifarios y Preservación Histórica', () => {
       expect(result.id).toBe('unused-scheme');
       expect(mockAudit.log).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'ELIMINAR_VERSION_TARIFARIO' }),
+        mockPrisma,
       );
     });
   });

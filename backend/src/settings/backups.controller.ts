@@ -1,3 +1,4 @@
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Controller, Get, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
@@ -6,6 +7,8 @@ import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { BackupsService } from './backups.service.js';
 
 @Controller('settings/backups')
+@ApiTags('Respaldos')
+@ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('ADMINISTRADOR')
 export class BackupsController {

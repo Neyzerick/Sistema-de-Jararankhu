@@ -1,3 +1,4 @@
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
@@ -7,6 +8,8 @@ import { ArchiveMenuCategoryDto, SaveMenuCategoryDto } from './dto/category.dto.
 import { MenuCategoriesService } from './menu-categories.service.js';
 
 @Controller('settings/categories')
+@ApiTags('Categorías del menú')
+@ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('ADMINISTRADOR')
 export class MenuCategoriesController {
