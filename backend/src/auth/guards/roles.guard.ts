@@ -11,25 +11,25 @@ import { ROLES_KEY } from '../decorators/roles.decorator.js';
 export class RolesGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
-  canActivate(context: ExecutionContext): boolean {
-    const requiredRoles = this.reflector.getAllAndOverride<string[]>(ROLES_KEY, [
-      context.getHandler(),
-      context.getClass(),
+  canActivate(contexto: ExecutionContext): boolean {
+    const rolesRequeridos = this.reflector.getAllAndOverride<string[]>(ROLES_KEY, [
+      contexto.getHandler(),
+      contexto.getClass(),
     ]);
 
-    if (!requiredRoles || requiredRoles.length === 0) {
+    if (!rolesRequeridos || rolesRequeridos.length === 0) {
       return true;
     }
 
-    const { user } = context.switchToHttp().getRequest();
+    const { user: usuario } = contexto.switchToHttp().getRequest();
 
-    if (!user?.roles) {
+    if (!usuario?.roles) {
       throw new ForbiddenException('No tiene roles asignados');
     }
 
-    const hasRole = requiredRoles.some((role) => user.roles.includes(role));
+    const tieneRol = rolesRequeridos.some((role) => usuario.roles.includes(role));
 
-    if (!hasRole) {
+    if (!tieneRol) {
       throw new ForbiddenException('No tiene permisos para esta operación');
     }
 

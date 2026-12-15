@@ -1,34 +1,31 @@
-export const AUTH_CONSTANTS = {
+export const CONSTANTES_AUTENTICACION = {
   /**
-   * Cost factor for bcrypt hashing algorithm.
-   * 10 rounds provides a secure balance between protection (~70ms) and server performance.
+   * Factor de costo de bcrypt para generar el hash.
    */
-  BCRYPT_SALT_ROUNDS: 10,
+  RONDAS_BCRYPT: 10,
 
   /**
-   * Minimum length for user passwords following modern NIST/OWASP recommendations.
+   * Longitud mínima de la contraseña.
    */
-  MIN_PASSWORD_LENGTH: 8,
+  LONGITUD_MINIMA_CLAVE: 8,
 
   /**
-   * JWT algorithm explicitly configured.
+   * Algoritmo de firma de los tokens JWT.
    */
-  JWT_ALGORITHM: 'HS256' as const,
+  ALGORITMO_JWT: 'HS256' as const,
 
   /**
-   * Maximum number of consecutive failed login attempts before locking the account.
-   * Configured to 3 attempts as requested by system security policies.
+   * Número máximo de intentos fallidos consecutivos antes de bloquear la cuenta.
    */
-  MAX_FAILED_LOGIN_ATTEMPTS: 3,
+  MAXIMO_INTENTOS_FALLIDOS: 3,
 
   /**
-   * Maximum length accepted for a password. Prevents oversized payloads and
-   * bcrypt truncation surprises (bcrypt only considers the first 72 bytes).
+   * Longitud máxima admitida en el formulario de cambio de contraseña.
    */
-  MAX_PASSWORD_LENGTH: 128,
+  LONGITUD_MAXIMA_CLAVE: 128,
 
   /**
-   * Duration of the temporary account lock in minutes after exceeding failed attempts.
+   * Duración del bloqueo temporal de la cuenta, en minutos.
    */
-  ACCOUNT_LOCK_DURATION_MINUTES: 5,
+  MINUTOS_DE_BLOQUEO: 5,
 };

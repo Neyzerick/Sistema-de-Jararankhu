@@ -24,7 +24,7 @@ describe('CAPTCHA del inicio de sesión', () => {
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       controllers: [AuthController],
-      providers: [LoginCaptchaService, { provide: AuthService, useValue: { login } }],
+      providers: [LoginCaptchaService, { provide: AuthService, useValue: { iniciarSesion: login } }],
     }).overrideGuard(JwtAuthGuard).useValue({ canActivate: () => true }).compile();
     app = module.createNestApplication();
     await app.init();
@@ -114,7 +114,7 @@ describe('CAPTCHA del inicio de sesión', () => {
     expect(user.failedLoginAttempts).toBe(0);
 
     for (let intento = 1; intento <= 3; intento++) {
-      const { id } = await captcha.create();
+      const { id } = await captcha.crearReto();
       const message = intento === 3 ? '5 minutos' : 'Credenciales inválidas';
       await expect(controller.login({ ...credentials, captchaToken: `${id}.${code}` }, req)).rejects.toThrow(message);
       expect(user.failedLoginAttempts).toBe(intento);

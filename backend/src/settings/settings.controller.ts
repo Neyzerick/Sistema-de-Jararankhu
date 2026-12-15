@@ -42,7 +42,7 @@ export class SettingsController {
     @Query('type') type?: 'all' | 'complimentary' | 'additional' | 'yapa',
     @Query('includeArchived') includeArchived?: string,
   ) {
-    return this.settingsService.getCatalog({
+    return this.settingsService.consultarCatalogo({
       search,
       category,
       type,
@@ -60,7 +60,7 @@ export class SettingsController {
     @CurrentUser('sub') userId: string,
     @UploadedFile() file?: CatalogImageFile,
   ) {
-    return this.settingsService.createMenuItem(dto, userId, file);
+    return this.settingsService.crearProducto(dto, userId, file);
   }
 
   @Patch('catalog/order')
@@ -82,7 +82,7 @@ export class SettingsController {
     @CurrentUser('sub') userId: string,
     @UploadedFile() file?: CatalogImageFile,
   ) {
-    return this.settingsService.updateMenuItem(id, dto, userId, file);
+    return this.settingsService.editarProducto(id, dto, userId, file);
   }
 
   @Patch('catalog/:id/archive')
@@ -91,7 +91,7 @@ export class SettingsController {
     @Param('id', ParseIntPipe) id: number,
     @CurrentUser('sub') userId: string,
   ) {
-    return this.settingsService.archiveMenuItem(id, userId);
+    return this.settingsService.archivarProducto(id, userId);
   }
 
   @Patch('catalog/:id/unarchive')
@@ -100,7 +100,7 @@ export class SettingsController {
     @Param('id', ParseIntPipe) id: number,
     @CurrentUser('sub') userId: string,
   ) {
-    return this.settingsService.unarchiveMenuItem(id, userId);
+    return this.settingsService.desarchivarProducto(id, userId);
   }
 
   @Delete('catalog/:id')

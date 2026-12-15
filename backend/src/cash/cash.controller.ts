@@ -43,7 +43,7 @@ export class CashController {
     @Query('from') from?: string,
     @Query('to') to?: string,
   ) {
-    return this.shiftReportService.analytics(period === 'week' || period === 'month' ? period : 'day', from, to);
+    return this.shiftReportService.calcularEstadisticas(period === 'week' || period === 'month' ? period : 'day', from, to);
   }
 
   @Get(':id/report/data')

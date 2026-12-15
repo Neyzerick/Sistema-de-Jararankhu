@@ -8,16 +8,16 @@ import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
-import { AUTH_CONSTANTS } from './auth.constants.js';
+import { CONSTANTES_AUTENTICACION } from './auth.constants.js';
 import { LoginDto } from './dto/login.dto.js';
 import type { AuditLogParams } from '../audit/audit.service.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
-import { evaluatePasswordStrength } from './utils/password-strength.js';
+import { evaluarFortalezaClave } from './utils/password-strength.js';
 import type { RoleName, User } from '@prisma/client';
 
 // El inicio de sesión y la consulta del perfil exponen los mismos campos.
 // Se eligen explícitamente para mantener los datos de autenticación en el servidor.
-function sessionProfile(user: User, roles: RoleName[]) {
+function crearPerfilDeSesion(user: User, roles: RoleName[]) {
   return {
     id: user.id,
     username: user.username,
@@ -39,17 +39,20 @@ export class AuthService {
   ) {}
 
   evaluatePassword(password: string) {
-    return evaluatePasswordStrength(password);
+    return evaluarFortalezaClave(password);
   }
 
-  async login(loginDto: Pick<LoginDto, 'username' | 'password'>, context: Pick<AuditLogParams, 'clientIp' | 'browser'> = {}) {
-    const usernameOrEmail = loginDto.username.trim().toLowerCase();
+  async iniciarSesion(
+    datosDeIngreso: Pick<LoginDto, 'username' | 'password'>,
+    contextoDeAcceso: Pick<AuditLogParams, 'clientIp' | 'browser'> = {},
+  ) {
+    const usuarioOCorreo = datosDeIngreso.username.trim().toLowerCase();
 
-    const user = await this.prisma.user.findFirst({
+    const usuario = await this.prisma.user.findFirst({
       where: {
         OR: [
-          { username: usernameOrEmail },
-          { email: usernameOrEmail },
+          { username: usuarioOCorreo },
+          { email: usuarioOCorreo },
         ],
       },
       include: {
@@ -59,135 +62,135 @@ export class AuthService {
       },
     });
 
-    if (!user) {
+    if (!usuario) {
       throw new UnauthorizedException('Credenciales inválidas');
     }
 
-    if (user.accessStatus === 'INACTIVE') {
+    if (usuario.accessStatus === 'INACTIVE') {
       throw new UnauthorizedException(
         'Tu cuenta se encuentra desactivada. Contacta al administrador del sistema.',
       );
     }
 
     // Verificar bloqueo temporal por intentos fallidos
-    if (user.lockedUntil && user.lockedUntil > new Date()) {
-      const remainingMs = user.lockedUntil.getTime() - Date.now();
-      const remainingMinutes = Math.ceil(remainingMs / 60000);
+    if (usuario.lockedUntil && usuario.lockedUntil > new Date()) {
+      const milisegundosRestantes = usuario.lockedUntil.getTime() - Date.now();
+      const minutosRestantes = Math.ceil(milisegundosRestantes / 60000);
       throw new UnauthorizedException({
         code: 'LOGIN_ACCOUNT_LOCKED',
-        message: `Tu cuenta está bloqueada temporalmente por múltiples intentos fallidos. Intenta nuevamente en ${remainingMinutes} minuto${remainingMinutes > 1 ? 's' : ''}.`,
-        retryAfterMs: remainingMs,
+        message: `Tu cuenta está bloqueada temporalmente por múltiples intentos fallidos. Intenta nuevamente en ${minutosRestantes} minuto${minutosRestantes > 1 ? 's' : ''}.`,
+        retryAfterMs: milisegundosRestantes,
       });
     }
 
-    // Si el bloqueo ya expiró, resetear el contador
-    if (user.lockedUntil && user.lockedUntil <= new Date()) {
+    // Si el bloqueo ya expiró, reiniciar el contador.
+    if (usuario.lockedUntil && usuario.lockedUntil <= new Date()) {
       await this.prisma.user.update({
-        where: { id: user.id },
+        where: { id: usuario.id },
         data: { failedLoginAttempts: 0, lockedUntil: null },
       });
     }
 
-    if (!user.passwordHash) {
+    if (!usuario.passwordHash) {
       throw new UnauthorizedException('Credenciales inválidas');
     }
 
-    const isPasswordValid = await bcrypt.compare(
-      loginDto.password,
-      user.passwordHash,
+    const claveValida = await bcrypt.compare(
+      datosDeIngreso.password,
+      usuario.passwordHash,
     );
 
-    if (!isPasswordValid) {
-      const newFailedAttempts = (user.lockedUntil && user.lockedUntil <= new Date())
+    if (!claveValida) {
+      const intentosFallidos = (usuario.lockedUntil && usuario.lockedUntil <= new Date())
         ? 1  // Reiniciamos porque el bloqueo expiró
-        : user.failedLoginAttempts + 1;
+        : usuario.failedLoginAttempts + 1;
 
-      const updateData: { failedLoginAttempts: number; lockedUntil?: Date } = {
-        failedLoginAttempts: newFailedAttempts,
+      const datosDeBloqueo: { failedLoginAttempts: number; lockedUntil?: Date } = {
+        failedLoginAttempts: intentosFallidos,
       };
 
       // Si alcanzó el máximo de intentos, bloquear la cuenta
-      if (newFailedAttempts >= AUTH_CONSTANTS.MAX_FAILED_LOGIN_ATTEMPTS) {
-        updateData.lockedUntil = new Date(
-          Date.now() + AUTH_CONSTANTS.ACCOUNT_LOCK_DURATION_MINUTES * 60 * 1000,
+      if (intentosFallidos >= CONSTANTES_AUTENTICACION.MAXIMO_INTENTOS_FALLIDOS) {
+        datosDeBloqueo.lockedUntil = new Date(
+          Date.now() + CONSTANTES_AUTENTICACION.MINUTOS_DE_BLOQUEO * 60 * 1000,
         );
 
         await this.prisma.user.update({
-          where: { id: user.id },
-          data: updateData,
+          where: { id: usuario.id },
+          data: datosDeBloqueo,
         });
 
         await this.auditService.log({
           action: 'ACCOUNT_LOCKED',
           entity: 'User',
-          entityId: user.id,
-          userId: user.id,
+          entityId: usuario.id,
+          userId: usuario.id,
           details: {
-            username: user.username,
-            reason: `${newFailedAttempts} intentos fallidos consecutivos`,
-            lockedUntil: updateData.lockedUntil.toISOString(),
+            username: usuario.username,
+            reason: `${intentosFallidos} intentos fallidos consecutivos`,
+            lockedUntil: datosDeBloqueo.lockedUntil.toISOString(),
           },
         });
 
         throw new UnauthorizedException({
           code: 'LOGIN_ACCOUNT_LOCKED',
-          message: `Tu cuenta ha sido bloqueada temporalmente por ${AUTH_CONSTANTS.ACCOUNT_LOCK_DURATION_MINUTES} minutos debido a múltiples intentos fallidos.`,
-          retryAfterMs: Math.max(0, updateData.lockedUntil.getTime() - Date.now()),
+          message: `Tu cuenta ha sido bloqueada temporalmente por ${CONSTANTES_AUTENTICACION.MINUTOS_DE_BLOQUEO} minutos debido a múltiples intentos fallidos.`,
+          retryAfterMs: Math.max(0, datosDeBloqueo.lockedUntil.getTime() - Date.now()),
         });
       }
 
       await this.prisma.user.update({
-        where: { id: user.id },
-        data: updateData,
+        where: { id: usuario.id },
+        data: datosDeBloqueo,
       });
 
-      const remainingAttempts = AUTH_CONSTANTS.MAX_FAILED_LOGIN_ATTEMPTS - newFailedAttempts;
+      const intentosRestantes = CONSTANTES_AUTENTICACION.MAXIMO_INTENTOS_FALLIDOS - intentosFallidos;
       throw new UnauthorizedException({
         code: 'LOGIN_ATTEMPTS_REMAINING',
-        message: `Credenciales inválidas. Te queda${remainingAttempts === 1 ? '' : 'n'} ${remainingAttempts} intento${remainingAttempts === 1 ? '' : 's'} antes de que tu cuenta sea bloqueada temporalmente.`,
+        message: `Credenciales inválidas. Te queda${intentosRestantes === 1 ? '' : 'n'} ${intentosRestantes} intento${intentosRestantes === 1 ? '' : 's'} antes de que tu cuenta sea bloqueada temporalmente.`,
       });
     }
 
-    // Login exitoso: resetear contador de intentos fallidos
-    if (user.failedLoginAttempts > 0 || user.lockedUntil) {
+    // Al iniciar sesión correctamente, reiniciar el contador de intentos fallidos.
+    if (usuario.failedLoginAttempts > 0 || usuario.lockedUntil) {
       await this.prisma.user.update({
-        where: { id: user.id },
+        where: { id: usuario.id },
         data: { failedLoginAttempts: 0, lockedUntil: null },
       });
     }
 
-    const roles = user.userRoles.map((ur) => ur.role.name);
+    const roles = usuario.userRoles.map((ur) => ur.role.name);
 
-    const payload = {
-      sub: user.id,
-      username: user.username,
-      email: user.email,
+    const datosDeSesion = {
+      sub: usuario.id,
+      username: usuario.username,
+      email: usuario.email,
       roles,
     };
 
     await this.auditService.log({
       action: 'LOGIN',
-      ...context,
+      ...contextoDeAcceso,
       entity: 'User',
-      entityId: user.id,
-      userId: user.id,
-      details: { username: user.username },
+      entityId: usuario.id,
+      userId: usuario.id,
+      details: { username: usuario.username },
     });
 
     return {
-      access_token: this.jwtService.sign(payload),
-      user: sessionProfile(user, roles),
+      access_token: this.jwtService.sign(datosDeSesion),
+      user: crearPerfilDeSesion(usuario, roles),
     };
   }
 
-  async logout(userId: string, username: string, context: Pick<AuditLogParams, 'clientIp' | 'browser'>) {
+  async cerrarSesion(idUsuario: string, nombreUsuario: string, contextoDeAcceso: Pick<AuditLogParams, 'clientIp' | 'browser'>) {
     await this.auditService.log({
       action: 'LOGOUT',
-      ...context,
-      details: { username },
+      ...contextoDeAcceso,
+      details: { username: nombreUsuario },
       entity: 'User',
-      entityId: userId,
-      userId,
+      entityId: idUsuario,
+      userId: idUsuario,
     });
     return { message: 'Sesión cerrada exitosamente' };
   }
@@ -211,7 +214,7 @@ export class AuthService {
   }
 
   async getProfile(userId: string) {
-    const user = await this.prisma.user.findUnique({
+    const usuario = await this.prisma.user.findUnique({
       where: { id: userId },
       include: {
         userRoles: {
@@ -220,74 +223,74 @@ export class AuthService {
       },
     });
 
-    if (!user) {
+    if (!usuario) {
       throw new UnauthorizedException('Usuario no encontrado');
     }
 
-    return sessionProfile(user, user.userRoles.map((ur) => ur.role.name));
+    return crearPerfilDeSesion(usuario, usuario.userRoles.map((ur) => ur.role.name));
   }
 
-  async changePassword(userId: string, dto: ChangePasswordDto) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
+  async cambiarContrasena(idUsuario: string, dto: ChangePasswordDto) {
+    const usuario = await this.prisma.user.findUnique({
+      where: { id: idUsuario },
     });
 
-    if (!user) {
+    if (!usuario) {
       throw new NotFoundException('Usuario no encontrado');
     }
 
-    if (!user.passwordHash) {
+    if (!usuario.passwordHash) {
       throw new BadRequestException('El usuario aún no ha configurado una contraseña');
     }
 
     // Si NO tiene la bandera mustChangePassword (es decir, cambio voluntario en dashboard),
     // es obligatorio verificar su contraseña actual.
     // Si mustChangePassword es true (ya inició sesión con la temporal), no es necesario volver a pedirla.
-    if (!user.mustChangePassword) {
+    if (!usuario.mustChangePassword) {
       if (!dto.currentPassword) {
         throw new BadRequestException('La contraseña actual es obligatoria');
       }
-      const isCurrentValid = await bcrypt.compare(
+      const claveActualValida = await bcrypt.compare(
         dto.currentPassword,
-        user.passwordHash,
+        usuario.passwordHash,
       );
-      if (!isCurrentValid) {
+      if (!claveActualValida) {
         throw new BadRequestException('La contraseña actual es incorrecta');
       }
     } else if (dto.currentPassword) {
-      const isCurrentValid = await bcrypt.compare(
+      const claveActualValida = await bcrypt.compare(
         dto.currentPassword,
-        user.passwordHash,
+        usuario.passwordHash,
       );
-      if (!isCurrentValid) {
+      if (!claveActualValida) {
         throw new BadRequestException('La contraseña temporal es incorrecta');
       }
     }
 
     // Verificar que la nueva contraseña sea distinta a la actual/temporal
-    const isSamePassword = await bcrypt.compare(dto.newPassword, user.passwordHash);
-    if (isSamePassword) {
+    const mismaClave = await bcrypt.compare(dto.newPassword, usuario.passwordHash);
+    if (mismaClave) {
       throw new BadRequestException(
         'La nueva contraseña debe ser diferente a la contraseña temporal actual',
       );
     }
 
-    const pwdEval = evaluatePasswordStrength(dto.newPassword);
-    if (!pwdEval.isValid) {
+    const evaluacionDeClave = evaluarFortalezaClave(dto.newPassword);
+    if (!evaluacionDeClave.isValid) {
       throw new BadRequestException(
-        `La nueva contraseña es demasiado débil (Nivel: ${pwdEval.level}). ${pwdEval.feedback.join('. ')}. Debe ser al menos nivel intermedio (mínimo 8 caracteres combinando al menos 2 tipos de caracteres).`,
+        `La nueva contraseña es demasiado débil (Nivel: ${evaluacionDeClave.level}). ${evaluacionDeClave.feedback.join('. ')}. Debe ser al menos nivel intermedio (mínimo 8 caracteres combinando al menos 2 tipos de caracteres).`,
       );
     }
 
-    const newPasswordHash = await bcrypt.hash(
+    const hashNuevaClave = await bcrypt.hash(
       dto.newPassword,
-      AUTH_CONSTANTS.BCRYPT_SALT_ROUNDS,
+      CONSTANTES_AUTENTICACION.RONDAS_BCRYPT,
     );
 
     await this.prisma.user.update({
-      where: { id: userId },
+      where: { id: idUsuario },
       data: {
-        passwordHash: newPasswordHash,
+        passwordHash: hashNuevaClave,
         mustChangePassword: false,
       },
     });
@@ -295,9 +298,9 @@ export class AuthService {
     await this.auditService.log({
       action: 'PASSWORD_CHANGED',
       entity: 'User',
-      entityId: userId,
-      userId,
-      details: { username: user.username },
+      entityId: idUsuario,
+      userId: idUsuario,
+      details: { username: usuario.username },
     });
 
     return {

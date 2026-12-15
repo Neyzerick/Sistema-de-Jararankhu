@@ -79,7 +79,7 @@ export class SettingsService {
 
   // ─── CATÁLOGO DE MENÚ (PRODUCTOS / CORTESÍAS / ADICIONALES) ───────────────
 
-  async getCatalog(filters?: {
+  async consultarCatalogo(filters?: {
     search?: string;
     category?: string;
     type?: 'all' | 'complimentary' | 'additional' | 'yapa';
@@ -160,7 +160,7 @@ export class SettingsService {
     return photo.content;
   }
 
-  async createMenuItem(dto: CreateMenuItemDto, userId: string, file?: CatalogImageFile) {
+  async crearProducto(dto: CreateMenuItemDto, userId: string, file?: CatalogImageFile) {
     const photo = await prepareProductPhoto(file);
     const data = {
       ...dto,
@@ -191,7 +191,7 @@ export class SettingsService {
     });
   }
 
-  async updateMenuItem(id: number, dto: UpdateMenuItemDto, userId: string, file?: CatalogImageFile) {
+  async editarProducto(id: number, dto: UpdateMenuItemDto, userId: string, file?: CatalogImageFile) {
     const photo = await prepareProductPhoto(file);
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`LOCK TABLE "items_menu" IN ROW EXCLUSIVE MODE`;
@@ -269,11 +269,11 @@ export class SettingsService {
     });
   }
 
-  async archiveMenuItem(id: number, userId: string) {
-    const item = await this.prisma.menuItem.findUnique({ where: { id } });
-    if (!item) throw new NotFoundException('Producto no encontrado');
+  async archivarProducto(id: number, userId: string) {
+    const producto = await this.prisma.menuItem.findUnique({ where: { id } });
+    if (!producto) throw new NotFoundException('Producto no encontrado');
 
-    const updated = await this.prisma.menuItem.update({
+    const productoActualizado = await this.prisma.menuItem.update({
       where: { id },
       data: { isArchived: true, isAvailable: false },
     });
@@ -283,17 +283,17 @@ export class SettingsService {
       entity: 'items_menu',
       entityId: String(id),
       userId,
-      details: { name: updated.name },
+      details: { name: productoActualizado.name },
     });
 
-    return updated;
+    return productoActualizado;
   }
 
-  async unarchiveMenuItem(id: number, userId: string) {
-    const item = await this.prisma.menuItem.findUnique({ where: { id } });
-    if (!item) throw new NotFoundException('Producto no encontrado');
+  async desarchivarProducto(id: number, userId: string) {
+    const producto = await this.prisma.menuItem.findUnique({ where: { id } });
+    if (!producto) throw new NotFoundException('Producto no encontrado');
 
-    const updated = await this.prisma.menuItem.update({
+    const productoActualizado = await this.prisma.menuItem.update({
       where: { id },
       data: { isArchived: false, isAvailable: true },
     });
@@ -303,10 +303,10 @@ export class SettingsService {
       entity: 'items_menu',
       entityId: String(id),
       userId,
-      details: { name: updated.name },
+      details: { name: productoActualizado.name },
     });
 
-    return updated;
+    return productoActualizado;
   }
 
   async deleteMenuItem(id: number, userId: string) {

@@ -52,7 +52,7 @@ export class UsersController {
   @ApiOperation({ summary: 'Consultar ingresos y cierres de sesión' })
   @ApiQuery({ name: 'cursor', required: false, description: 'Cursor de la página anterior' })
   findAccessLogs(@Query('cursor', new ParseUUIDPipe({ optional: true })) cursor?: string) {
-    return this.auditService.findAccessLogs(cursor);
+    return this.auditService.consultarRegistroDeAccesos(cursor);
   }
 
   @Get(':id')
@@ -88,7 +88,7 @@ export class UsersController {
     @Param('id') id: string,
     @CurrentUser('sub') currentUserId: string,
   ) {
-    return this.usersService.resetAccessByAdmin(id, currentUserId);
+    return this.usersService.restablecerAccesoPorAdmin(id, currentUserId);
   }
 
 

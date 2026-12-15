@@ -7,7 +7,7 @@ import { LoginCaptchaService } from './login-captcha.service.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { RolesGuard } from './guards/roles.guard.js';
 import { AuditModule } from '../audit/audit.module.js';
-import { AUTH_CONSTANTS } from './auth.constants.js';
+import { CONSTANTES_AUTENTICACION } from './auth.constants.js';
 import type { SignOptions } from 'jsonwebtoken';
 
 @Module({
@@ -24,7 +24,7 @@ import type { SignOptions } from 'jsonwebtoken';
         return {
           secret,
           signOptions: {
-            algorithm: AUTH_CONSTANTS.JWT_ALGORITHM,
+            algorithm: CONSTANTES_AUTENTICACION.ALGORITMO_JWT,
             // Cada JWT representa la ventana máxima de inactividad. El BFF lo
             // renueva tras actividad autenticada, por lo que no se duplica esta
             // duración en el frontend.

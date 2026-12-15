@@ -20,28 +20,28 @@ export class JwtAuthGuard implements CanActivate {
     private readonly prisma: PrismaService,
   ) {}
 
-  async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest<SessionRequest>();
-    const token = this.extractToken(request);
+  async canActivate(contexto: ExecutionContext): Promise<boolean> {
+    const peticion = contexto.switchToHttp().getRequest<SessionRequest>();
+    const token = this.extraerToken(peticion);
 
     if (!token) {
       throw new UnauthorizedException('Token no proporcionado');
     }
 
-    let userId: string;
+    let idUsuario: string;
     try {
-      const verified: unknown = this.jwtService.verify(token);
-      if (typeof verified !== 'object' || verified === null || !('sub' in verified) || typeof verified.sub !== 'string') {
+      const datosVerificados: unknown = this.jwtService.verify(token);
+      if (typeof datosVerificados !== 'object' || datosVerificados === null || !('sub' in datosVerificados) || typeof datosVerificados.sub !== 'string') {
         throw new Error('Payload inválido');
       }
-      userId = verified.sub;
+      idUsuario = datosVerificados.sub;
     } catch {
       throw new UnauthorizedException('Token inválido o expirado');
     }
 
     // Validación en tiempo real del estado de la cuenta y roles en base de datos
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
+    const usuario = await this.prisma.user.findUnique({
+      where: { id: idUsuario },
       include: {
         userRoles: {
           include: { role: true },
@@ -49,42 +49,42 @@ export class JwtAuthGuard implements CanActivate {
       },
     });
 
-    if (!user) {
+    if (!usuario) {
       throw new UnauthorizedException('Usuario no encontrado');
     }
 
-    if (user.accessStatus !== 'ACTIVE') {
+    if (usuario.accessStatus !== 'ACTIVE') {
       throw new UnauthorizedException(
         'Tu cuenta no se encuentra activa o ha sido desactivada por el administrador',
       );
     }
 
     // Refrescar roles y datos actualizados en request.user
-    request.user = {
-      sub: user.id,
-      username: user.username,
-      email: user.email,
-      roles: user.userRoles.map((ur) => ur.role.name),
+    peticion.user = {
+      sub: usuario.id,
+      username: usuario.username,
+      email: usuario.email,
+      roles: usuario.userRoles.map((ur) => ur.role.name),
     };
 
     return true;
   }
 
-  private extractToken(request: SessionRequest): string | null {
+  private extraerToken(peticion: SessionRequest): string | null {
     // 1. Extraer desde Header Authorization: Bearer <token>
-    const [type, token] = request.headers.authorization?.split(' ') ?? [];
+    const [type, token] = peticion.headers.authorization?.split(' ') ?? [];
     if (type === 'Bearer' && token) {
       return token;
     }
 
     // 2. Extraer desde Cookie access_token (soporte híbrido HttpOnly Cookie)
-    if (request.cookies?.access_token) {
-      return request.cookies.access_token;
+    if (peticion.cookies?.access_token) {
+      return peticion.cookies.access_token;
     }
 
     // Fallback: parsear cabecera Cookie directamente si no hay cookie-parser middleware
-    if (request.headers.cookie) {
-      const match = request.headers.cookie.match(/(?:^|;\s*)access_token=([^;]+)/);
+    if (peticion.headers.cookie) {
+      const match = peticion.headers.cookie.match(/(?:^|;\s*)access_token=([^;]+)/);
       if (match) {
         return decodeURIComponent(match[1]);
       }

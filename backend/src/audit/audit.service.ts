@@ -45,7 +45,7 @@ export class AuditService {
     });
   }
 
-  async findAccessLogs(cursor?: string) {
+  async consultarRegistroDeAccesos(cursor?: string) {
     const pageSize = 20;
     const rows = await this.prisma.auditLog.findMany({
       where: { entity: 'User', action: { in: ['LOGIN', 'LOGOUT'] } },

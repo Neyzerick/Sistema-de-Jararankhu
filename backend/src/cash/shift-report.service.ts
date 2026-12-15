@@ -227,37 +227,37 @@ export class ShiftReportService {
     const report = await this.build(shiftId);
     const suffix = `${report.shift.openedAt.toISOString().slice(0, 10)}-${report.shift.type.toLowerCase()}`;
     if (format === 'xlsx') return this.exportExcel(report, suffix);
-    return this.exportPdf(report, suffix);
+    return this.generarPdf(report, suffix);
   }
 
-  async analytics(period: 'day' | 'week' | 'month' = 'day', from?: string, to?: string) {
-    const defaultSince = new Date();
+  async calcularEstadisticas(period: 'day' | 'week' | 'month' = 'day', from?: string, to?: string) {
+    const inicioPredeterminado = new Date();
     if (period === 'day') {
       // La vista diaria representa la semana actual: lunes a domingo.
-      const mondayOffset = (defaultSince.getDay() + 6) % 7;
-      defaultSince.setDate(defaultSince.getDate() - mondayOffset);
-      defaultSince.setHours(0, 0, 0, 0);
+      const diasDesdeElLunes = (inicioPredeterminado.getDay() + 6) % 7;
+      inicioPredeterminado.setDate(inicioPredeterminado.getDate() - diasDesdeElLunes);
+      inicioPredeterminado.setHours(0, 0, 0, 0);
     } else if (period === 'week') {
       // La vista semanal contiene únicamente las semanas del mes actual.
-      defaultSince.setDate(1);
-      defaultSince.setHours(0, 0, 0, 0);
+      inicioPredeterminado.setDate(1);
+      inicioPredeterminado.setHours(0, 0, 0, 0);
     } else {
       // La vista mensual compara enero a diciembre del año en curso.
-      defaultSince.setMonth(0, 1);
-      defaultSince.setHours(0, 0, 0, 0);
+      inicioPredeterminado.setMonth(0, 1);
+      inicioPredeterminado.setHours(0, 0, 0, 0);
     }
-    const parseRangeDate = (value: string | undefined, endOfDay = false) => {
+    const interpretarFechaDelRango = (value: string | undefined, endOfDay = false) => {
       if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
       const date = new Date(`${value}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}-04:00`);
       return Number.isNaN(date.getTime()) ? null : date;
     };
-    const requestedFrom = parseRangeDate(from);
-    const requestedTo = parseRangeDate(to, true);
-    const since = requestedFrom || defaultSince;
-    const until = requestedTo || new Date();
-    if (since > until) return { period, trends: [], topCourtesy: [], topAdditional: [], peakHours: [] };
+    const fechaInicialSolicitada = interpretarFechaDelRango(from);
+    const fechaFinalSolicitada = interpretarFechaDelRango(to, true);
+    const desde = fechaInicialSolicitada || inicioPredeterminado;
+    const hasta = fechaFinalSolicitada || new Date();
+    if (desde > hasta) return { period, trends: [], topCourtesy: [], topAdditional: [], peakHours: [] };
     const shifts = await this.prisma.cashShift.findMany({
-      where: { openedAt: { gte: since, lte: until } },
+      where: { openedAt: { gte: desde, lte: hasta } },
       orderBy: { openedAt: 'asc' },
       include: {
         payments: {
@@ -269,7 +269,7 @@ export class ShiftReportService {
         },
       },
     });
-    const bucket = (date: Date) => {
+    const agruparPorPeriodo = (date: Date) => {
       const d = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/La_Paz', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
       if (period === 'day') return { key: d, label: new Intl.DateTimeFormat('es-BO', { weekday: 'short', day: '2-digit', timeZone: 'America/La_Paz' }).format(date) };
       if (period === 'month') return { key: d.slice(0, 7), label: new Intl.DateTimeFormat('es-BO', { month: 'short', year: 'numeric', timeZone: 'America/La_Paz' }).format(date) };
@@ -281,48 +281,48 @@ export class ShiftReportService {
       const shortDate = new Intl.DateTimeFormat('es-BO', { day: '2-digit', month: 'short', timeZone: 'America/La_Paz' });
       return { key: `week-${new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/La_Paz', year: 'numeric', month: '2-digit', day: '2-digit' }).format(copy)}`, label: `${shortDate.format(copy)} – ${shortDate.format(end)}` };
     };
-    const trends = new Map<string, { label: string; people: number; stayIncome: number; productIncome: number; tvIncome: number; total: number }>();
+    const ingresosPorPeriodo = new Map<string, { label: string; people: number; stayIncome: number; productIncome: number; tvIncome: number; total: number }>();
     // Mantiene el eje X continuo: si un día/semana/mes no tuvo ventas, se ve
     // como una barra en cero en vez de desaparecer de la gráfica.
-    const maxBuckets = period === 'day' ? 62 : period === 'week' ? 60 : 24;
-    const cursor = new Date(since);
-    let bucketCount = 0;
-    while (cursor <= until && bucketCount < maxBuckets) {
-      const grouping = bucket(cursor);
-      if (!trends.has(grouping.key)) trends.set(grouping.key, { label: grouping.label, people: 0, stayIncome: 0, productIncome: 0, tvIncome: 0, total: 0 });
+    const maximoDePeriodos = period === 'day' ? 62 : period === 'week' ? 60 : 24;
+    const cursor = new Date(desde);
+    let periodosContados = 0;
+    while (cursor <= hasta && periodosContados < maximoDePeriodos) {
+      const periodoAgrupado = agruparPorPeriodo(cursor);
+      if (!ingresosPorPeriodo.has(periodoAgrupado.key)) ingresosPorPeriodo.set(periodoAgrupado.key, { label: periodoAgrupado.label, people: 0, stayIncome: 0, productIncome: 0, tvIncome: 0, total: 0 });
       if (period === 'day') cursor.setDate(cursor.getDate() + 1);
       else if (period === 'week') cursor.setDate(cursor.getDate() + 7);
       else cursor.setMonth(cursor.getMonth() + 1);
-      bucketCount += 1;
+      periodosContados += 1;
     }
     const additional = new Map<string, number>();
     const stayIds = new Set<string>();
     const stayHours = new Map<string, { hour: string; people: number }>();
 
     for (const shift of shifts) {
-      const grouping = bucket(shift.openedAt);
-      const row = trends.get(grouping.key) || { label: grouping.label, people: 0, stayIncome: 0, productIncome: 0, tvIncome: 0, total: 0 };
+      const periodoAgrupado = agruparPorPeriodo(shift.openedAt);
+      const resumenDelPeriodo = ingresosPorPeriodo.get(periodoAgrupado.key) || { label: periodoAgrupado.label, people: 0, stayIncome: 0, productIncome: 0, tvIncome: 0, total: 0 };
       for (const payment of shift.payments) {
         if (payment.stay) {
           if (!stayHours.has(payment.stay.id)) {
             const hour = new Intl.DateTimeFormat('es-BO', { hour: '2-digit', hourCycle: 'h23', timeZone: 'America/La_Paz' }).format(payment.stay.startTime);
             stayHours.set(payment.stay.id, { hour: `${hour}:00`, people: payment.stay.peopleCount });
-            row.people += payment.stay.peopleCount;
+            resumenDelPeriodo.people += payment.stay.peopleCount;
           }
           stayIds.add(payment.stay.id);
         }
-        row.total += Number(payment.amount);
+        resumenDelPeriodo.total += Number(payment.amount);
         for (const detail of getCollectedDetails(payment)) {
-          if (detail.type === 'ESTADIA') row.stayIncome += detail.collectedAmount;
+          if (detail.type === 'ESTADIA') resumenDelPeriodo.stayIncome += detail.collectedAmount;
           if (detail.type === 'PRODUCTO') {
-            row.productIncome += detail.collectedAmount;
+            resumenDelPeriodo.productIncome += detail.collectedAmount;
             additional.set(detail.description, (additional.get(detail.description) || 0) + detail.quantity);
           }
-          if (isTvFee(detail)) row.tvIncome += detail.collectedAmount;
+          if (isTvFee(detail)) resumenDelPeriodo.tvIncome += detail.collectedAmount;
         }
       }
-      row.total = Number(row.total.toFixed(2));
-      trends.set(grouping.key, row);
+      resumenDelPeriodo.total = Number(resumenDelPeriodo.total.toFixed(2));
+      ingresosPorPeriodo.set(periodoAgrupado.key, resumenDelPeriodo);
     }
     const courtesy = new Map<string, number>();
     if (stayIds.size) {
@@ -333,7 +333,7 @@ export class ShiftReportService {
     const hours = [...stayHours.values()].reduce((acc, row) => { acc.set(row.hour, (acc.get(row.hour) || 0) + row.people); return acc; }, new Map<string, number>());
     return {
       period,
-      trends: [...trends.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, row]) => row),
+      trends: [...ingresosPorPeriodo.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, row]) => row),
       topCourtesy: rank(courtesy),
       topAdditional: rank(additional),
       peakHours: [...hours.entries()].map(([hour, people]) => ({ hour, people })).sort((a, b) => a.hour.localeCompare(b.hour)),
@@ -408,111 +408,111 @@ export class ShiftReportService {
     return { buffer, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', filename: `reporte-turno-${suffix}.xlsx` };
   }
 
-  private exportPdf(report: Awaited<ReturnType<ShiftReportService['build']>>, suffix: string): Promise<{ buffer: Buffer; contentType: string; filename: string }> {
+  private generarPdf(reporte: Awaited<ReturnType<ShiftReportService['build']>>, sufijo: string): Promise<{ buffer: Buffer; contentType: string; filename: string }> {
     return new Promise((resolve) => {
-      const doc = new PDFDocument({ margin: 45, size: 'A4' });
-      const chunks: Buffer[] = [];
-      doc.on('data', (chunk) => chunks.push(chunk));
-      doc.on('end', () => resolve({ buffer: Buffer.concat(chunks), contentType: 'application/pdf', filename: `reporte-turno-${suffix}.pdf` }));
-      doc.fontSize(16).fillColor('#172554').text('REPORTE DE VENTAS POR TURNO');
-      doc.fontSize(10).fillColor('#334155').text(`Turno: ${report.shift.type} | Apertura: ${report.shift.openedAt.toLocaleString('es-BO')} | Responsable: ${report.shift.openedBy}`);
-      doc.moveDown(0.7);
+      const documento = new PDFDocument({ margin: 45, size: 'A4' });
+      const fragmentos: Buffer[] = [];
+      documento.on('data', (chunk) => fragmentos.push(chunk));
+      documento.on('end', () => resolve({ buffer: Buffer.concat(fragmentos), contentType: 'application/pdf', filename: `reporte-turno-${sufijo}.pdf` }));
+      documento.fontSize(16).fillColor('#172554').text('REPORTE DE VENTAS POR TURNO');
+      documento.fontSize(10).fillColor('#334155').text(`Turno: ${reporte.shift.type} | Apertura: ${reporte.shift.openedAt.toLocaleString('es-BO')} | Responsable: ${reporte.shift.openedBy}`);
+      documento.moveDown(0.7);
 
       // Tarjetas de indicadores operativos
-      let y = doc.y;
-      const metrics = [
-        { label: 'Personas atendidas', value: String(report.summary.people), x: 45, w: 160 },
-        { label: 'Grupos atendidos', value: String(report.summary.groups), x: 215, w: 160 },
-        { label: 'Adicionales vendidos', value: String(report.summary.additionalCount), x: 385, w: 165 },
+      let y = documento.y;
+      const indicadores = [
+        { label: 'Personas atendidas', value: String(reporte.summary.people), x: 45, w: 160 },
+        { label: 'Grupos atendidos', value: String(reporte.summary.groups), x: 215, w: 160 },
+        { label: 'Adicionales vendidos', value: String(reporte.summary.additionalCount), x: 385, w: 165 },
       ];
-      for (const m of metrics) {
-        doc.roundedRect(m.x, y, m.w, 36, 4).fillAndStroke('#f8fafc', '#e2e8f0');
-        doc.font('Helvetica').fontSize(8).fillColor('#64748b').text(m.label, m.x + 8, y + 6, { width: m.w - 16 });
-        doc.font('Helvetica-Bold').fontSize(12).fillColor('#0f172a').text(m.value, m.x + 8, y + 18, { width: m.w - 16 });
+      for (const m of indicadores) {
+        documento.roundedRect(m.x, y, m.w, 36, 4).fillAndStroke('#f8fafc', '#e2e8f0');
+        documento.font('Helvetica').fontSize(8).fillColor('#64748b').text(m.label, m.x + 8, y + 6, { width: m.w - 16 });
+        documento.font('Helvetica-Bold').fontSize(12).fillColor('#0f172a').text(m.value, m.x + 8, y + 18, { width: m.w - 16 });
       }
 
       y += 48;
       // Tabla de Desglose de Ingresos (Efectivo vs QR)
-      doc.font('Helvetica-Bold').fontSize(11).fillColor('#0f172a').text('Desglose de ingresos (Efectivo y QR)', 45, y);
+      documento.font('Helvetica-Bold').fontSize(11).fillColor('#0f172a').text('Desglose de ingresos (Efectivo y QR)', 45, y);
       y += 18;
 
       // Encabezados de tabla de desglose
-      doc.rect(45, y, 505, 22).fillAndStroke('#1e293b', '#0f172a');
-      doc.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff').text('CONCEPTO', 56, y + 7, { width: 170 });
-      doc.text('EFECTIVO', 230, y + 7, { width: 95, align: 'right' });
-      doc.text('QR', 335, y + 7, { width: 95, align: 'right' });
-      doc.text('TOTAL', 440, y + 7, { width: 100, align: 'right' });
+      documento.rect(45, y, 505, 22).fillAndStroke('#1e293b', '#0f172a');
+      documento.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff').text('CONCEPTO', 56, y + 7, { width: 170 });
+      documento.text('EFECTIVO', 230, y + 7, { width: 95, align: 'right' });
+      documento.text('QR', 335, y + 7, { width: 95, align: 'right' });
+      documento.text('TOTAL', 440, y + 7, { width: 100, align: 'right' });
       y += 22;
 
-      const breakdownRows = [
-        { label: 'Tiempo de estadía', cash: report.summary.stayIncomeCash, qr: report.summary.stayIncomeQr, total: report.summary.stayIncome, isTotal: false },
-        { label: 'Venta de productos', cash: report.summary.productIncomeCash, qr: report.summary.productIncomeQr, total: report.summary.productIncome, isTotal: false },
-        { label: 'Ingresos por TV', cash: report.summary.tvIncomeCash, qr: report.summary.tvIncomeQr, total: report.summary.tvIncome, isTotal: false },
-        { label: 'TOTAL VENDIDO', cash: report.summary.totalCash, qr: report.summary.totalQr, total: report.summary.totalIncome, isTotal: true },
+      const filasDeIngresos = [
+        { label: 'Tiempo de estadía', cash: reporte.summary.stayIncomeCash, qr: reporte.summary.stayIncomeQr, total: reporte.summary.stayIncome, isTotal: false },
+        { label: 'Venta de productos', cash: reporte.summary.productIncomeCash, qr: reporte.summary.productIncomeQr, total: reporte.summary.productIncome, isTotal: false },
+        { label: 'Ingresos por TV', cash: reporte.summary.tvIncomeCash, qr: reporte.summary.tvIncomeQr, total: reporte.summary.tvIncome, isTotal: false },
+        { label: 'TOTAL VENDIDO', cash: reporte.summary.totalCash, qr: reporte.summary.totalQr, total: reporte.summary.totalIncome, isTotal: true },
       ];
 
-      for (const row of breakdownRows) {
+      for (const row of filasDeIngresos) {
         const isTotal = row.isTotal;
-        doc.rect(45, y, 505, 22).fillAndStroke(isTotal ? '#dcfce7' : '#ffffff', isTotal ? '#86efac' : '#e2e8f0');
-        doc.moveTo(230, y).lineTo(230, y + 22).stroke(isTotal ? '#86efac' : '#e2e8f0');
-        doc.moveTo(335, y).lineTo(335, y + 22).stroke(isTotal ? '#86efac' : '#e2e8f0');
-        doc.moveTo(440, y).lineTo(440, y + 22).stroke(isTotal ? '#86efac' : '#e2e8f0');
+        documento.rect(45, y, 505, 22).fillAndStroke(isTotal ? '#dcfce7' : '#ffffff', isTotal ? '#86efac' : '#e2e8f0');
+        documento.moveTo(230, y).lineTo(230, y + 22).stroke(isTotal ? '#86efac' : '#e2e8f0');
+        documento.moveTo(335, y).lineTo(335, y + 22).stroke(isTotal ? '#86efac' : '#e2e8f0');
+        documento.moveTo(440, y).lineTo(440, y + 22).stroke(isTotal ? '#86efac' : '#e2e8f0');
 
-        doc.font('Helvetica-Bold').fontSize(8.5).fillColor(isTotal ? '#14532d' : '#0f172a').text(row.label, 56, y + 7, { width: 170 });
-        doc.font(isTotal ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.5).fillColor(isTotal ? '#166534' : '#334155').text(`Bs ${row.cash.toFixed(2)}`, 230, y + 7, { width: 95, align: 'right' });
-        doc.font(isTotal ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.5).fillColor(isTotal ? '#166534' : '#334155').text(`Bs ${row.qr.toFixed(2)}`, 335, y + 7, { width: 95, align: 'right' });
-        doc.font('Helvetica-Bold').fontSize(8.5).fillColor(isTotal ? '#14532d' : '#0f172a').text(`Bs ${row.total.toFixed(2)}`, 440, y + 7, { width: 100, align: 'right' });
+        documento.font('Helvetica-Bold').fontSize(8.5).fillColor(isTotal ? '#14532d' : '#0f172a').text(row.label, 56, y + 7, { width: 170 });
+        documento.font(isTotal ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.5).fillColor(isTotal ? '#166534' : '#334155').text(`Bs ${row.cash.toFixed(2)}`, 230, y + 7, { width: 95, align: 'right' });
+        documento.font(isTotal ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.5).fillColor(isTotal ? '#166534' : '#334155').text(`Bs ${row.qr.toFixed(2)}`, 335, y + 7, { width: 95, align: 'right' });
+        documento.font('Helvetica-Bold').fontSize(8.5).fillColor(isTotal ? '#14532d' : '#0f172a').text(`Bs ${row.total.toFixed(2)}`, 440, y + 7, { width: 100, align: 'right' });
         y += 22;
       }
 
-      const courtesyProducts = report.products.filter((product) => product.kind !== 'ADICIONAL');
-      const additionalProducts = report.products.filter((product) => product.kind === 'ADICIONAL');
+      const courtesyProducts = reporte.products.filter((product) => product.kind !== 'ADICIONAL');
+      const additionalProducts = reporte.products.filter((product) => product.kind === 'ADICIONAL');
       let detailY = y + 16;
-      doc.font('Helvetica-Bold').fontSize(11).fillColor('#0f172a').text('Detalle de productos', 45, detailY);
+      documento.font('Helvetica-Bold').fontSize(11).fillColor('#0f172a').text('Detalle de productos', 45, detailY);
       detailY += 20;
-      const drawProductHeaders = (headerY: number) => {
+      const dibujarEncabezadosDeProductos = (headerY: number) => {
         // PDFKit actualiza doc.y después de cada text(); coordenadas fijas
         // mantienen los cuatro títulos en la columna correcta.
-        doc.rect(45, headerY, 250, 22).fillAndStroke('#bfe3f0', '#8fc5d8');
-        doc.rect(295, headerY, 255, 22).fillAndStroke('#cfe5b8', '#a9cb8e');
-        doc.font('Helvetica-Bold').fontSize(8).fillColor('#17324d').text('CORTESÍA / YAPA', 45, headerY + 7, { width: 250, align: 'center' });
-        doc.text('ADICIONAL', 295, headerY + 7, { width: 255, align: 'center' });
+        documento.rect(45, headerY, 250, 22).fillAndStroke('#bfe3f0', '#8fc5d8');
+        documento.rect(295, headerY, 255, 22).fillAndStroke('#cfe5b8', '#a9cb8e');
+        documento.font('Helvetica-Bold').fontSize(8).fillColor('#17324d').text('CORTESÍA / YAPA', 45, headerY + 7, { width: 250, align: 'center' });
+        documento.text('ADICIONAL', 295, headerY + 7, { width: 255, align: 'center' });
         const columnY = headerY + 22;
-        doc.rect(45, columnY, 170, 20).fillAndStroke('#eaf2f6', '#cbd5e1');
-        doc.rect(215, columnY, 80, 20).fillAndStroke('#eaf2f6', '#cbd5e1');
-        doc.rect(295, columnY, 170, 20).fillAndStroke('#edf5e8', '#cbd5e1');
-        doc.rect(465, columnY, 85, 20).fillAndStroke('#edf5e8', '#cbd5e1');
-        doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#334155').text('PRODUCTO', 56, columnY + 6, { width: 150 });
-        doc.text('CANTIDAD', 220, columnY + 6, { width: 65, align: 'right' });
-        doc.text('PRODUCTO', 306, columnY + 6, { width: 150 });
-        doc.text('CANTIDAD', 470, columnY + 6, { width: 65, align: 'right' });
+        documento.rect(45, columnY, 170, 20).fillAndStroke('#eaf2f6', '#cbd5e1');
+        documento.rect(215, columnY, 80, 20).fillAndStroke('#eaf2f6', '#cbd5e1');
+        documento.rect(295, columnY, 170, 20).fillAndStroke('#edf5e8', '#cbd5e1');
+        documento.rect(465, columnY, 85, 20).fillAndStroke('#edf5e8', '#cbd5e1');
+        documento.font('Helvetica-Bold').fontSize(7.5).fillColor('#334155').text('PRODUCTO', 56, columnY + 6, { width: 150 });
+        documento.text('CANTIDAD', 220, columnY + 6, { width: 65, align: 'right' });
+        documento.text('PRODUCTO', 306, columnY + 6, { width: 150 });
+        documento.text('CANTIDAD', 470, columnY + 6, { width: 65, align: 'right' });
         return columnY + 20;
       };
-      detailY = drawProductHeaders(detailY);
+      detailY = dibujarEncabezadosDeProductos(detailY);
       if (courtesyProducts.length + additionalProducts.length === 0) {
-        doc.font('Helvetica').fontSize(9).fillColor('#64748b').text('No se registraron productos asociados a los cobros de este turno.', 56, detailY + 8);
+        documento.font('Helvetica').fontSize(9).fillColor('#64748b').text('No se registraron productos asociados a los cobros de este turno.', 56, detailY + 8);
         detailY += 24;
       }
       for (let index = 0; index < Math.max(courtesyProducts.length, additionalProducts.length); index += 1) {
         if (detailY > 740) {
-          doc.addPage();
-          detailY = drawProductHeaders(50);
+          documento.addPage();
+          detailY = dibujarEncabezadosDeProductos(50);
         }
         const rowY = detailY;
-        doc.rect(45, rowY, 505, 22).fillAndStroke('#ffffff', '#e2e8f0');
-        doc.moveTo(215, rowY).lineTo(215, rowY + 22).stroke('#e2e8f0');
-        doc.moveTo(295, rowY).lineTo(295, rowY + 22).stroke('#e2e8f0');
-        doc.moveTo(465, rowY).lineTo(465, rowY + 22).stroke('#e2e8f0');
+        documento.rect(45, rowY, 505, 22).fillAndStroke('#ffffff', '#e2e8f0');
+        documento.moveTo(215, rowY).lineTo(215, rowY + 22).stroke('#e2e8f0');
+        documento.moveTo(295, rowY).lineTo(295, rowY + 22).stroke('#e2e8f0');
+        documento.moveTo(465, rowY).lineTo(465, rowY + 22).stroke('#e2e8f0');
         const courtesyProduct = courtesyProducts[index];
         const additionalProduct = additionalProducts[index];
-        doc.font('Helvetica').fontSize(8).fillColor('#0f172a').text(productLabel(courtesyProduct), 56, rowY + 7, { width: 150, ellipsis: true });
-        doc.font('Helvetica-Bold').text(courtesyProduct ? String(courtesyProduct.quantity) : '', 220, rowY + 7, { width: 65, align: 'right' });
-        doc.font('Helvetica').text(additionalProduct?.name || '', 306, rowY + 7, { width: 150, ellipsis: true });
-        doc.text(additionalProduct ? String(additionalProduct.quantity) : '', 470, rowY + 7, { width: 65, align: 'right' });
+        documento.font('Helvetica').fontSize(8).fillColor('#0f172a').text(productLabel(courtesyProduct), 56, rowY + 7, { width: 150, ellipsis: true });
+        documento.font('Helvetica-Bold').text(courtesyProduct ? String(courtesyProduct.quantity) : '', 220, rowY + 7, { width: 65, align: 'right' });
+        documento.font('Helvetica').text(additionalProduct?.name || '', 306, rowY + 7, { width: 150, ellipsis: true });
+        documento.text(additionalProduct ? String(additionalProduct.quantity) : '', 470, rowY + 7, { width: 65, align: 'right' });
         detailY = rowY + 22;
       }
-      doc.font('Helvetica').fontSize(8).fillColor('#64748b').text('Los ingresos de estadía y productos se calculan desde los detalles de pago registrados en este turno, divididos entre efectivo y QR.', 45, detailY + 14, { width: 505 });
-      doc.end();
+      documento.font('Helvetica').fontSize(8).fillColor('#64748b').text('Los ingresos de estadía y productos se calculan desde los detalles de pago registrados en este turno, divididos entre efectivo y QR.', 45, detailY + 14, { width: 505 });
+      documento.end();
     });
   }
 }

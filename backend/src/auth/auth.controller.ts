@@ -1,7 +1,7 @@
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Controller, Post, Get, Body, UseGuards, Inject, Req, Header, Query } from '@nestjs/common';
 import type { Request } from 'express';
-import { accessContext } from './access-context.js';
+import { obtenerContextoDeAcceso } from './access-context.js';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service.js';
 import { LoginDto } from './dto/login.dto.js';
@@ -26,7 +26,7 @@ export class AuthController {
   @Get('login-captcha')
   @Header('Cache-Control', 'no-store')
   getLoginCaptcha(@Query('replace') replace?: string) {
-    return this.captcha.create(replace);
+    return this.captcha.crearReto(replace);
   }
 
   @Post('login')
@@ -34,15 +34,15 @@ export class AuthController {
   @Throttle({ default: { limit: LOGIN_THROTTLE_LIMIT, ttl: 60000 } })
   async login(@Body() loginDto: LoginDto, @Req() req: Request) {
     // El contador de contraseñas fallidas solo interviene después de verificar el CAPTCHA.
-    this.captcha.verify(loginDto.captchaToken);
-    return this.authService.login({ username: loginDto.username, password: loginDto.password }, accessContext(req));
+    this.captcha.verificarReto(loginDto.captchaToken);
+    return this.authService.iniciarSesion({ username: loginDto.username, password: loginDto.password }, obtenerContextoDeAcceso(req));
   }
 
   @Post('logout')
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   async logout(@CurrentUser('sub') userId: string, @CurrentUser('username') username: string, @Req() req: Request) {
-    return this.authService.logout(userId, username, accessContext(req));
+    return this.authService.cerrarSesion(userId, username, obtenerContextoDeAcceso(req));
   }
 
   @Post('refresh')
@@ -71,7 +71,7 @@ export class AuthController {
     @CurrentUser('sub') userId: string,
     @Body() dto: ChangePasswordDto,
   ) {
-    return this.authService.changePassword(userId, dto);
+    return this.authService.cambiarContrasena(userId, dto);
   }
 
   @Post('evaluate-password')

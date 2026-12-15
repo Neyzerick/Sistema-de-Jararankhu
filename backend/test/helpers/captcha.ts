@@ -11,7 +11,7 @@ export function crearModuloConCaptchaDePrueba() {
   return Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(LoginCaptchaService)
     .useValue({
-      verify(token: string) {
+      verificarReto(token: string) {
         if (token !== captchaToken) throw new BadRequestException();
       },
     })

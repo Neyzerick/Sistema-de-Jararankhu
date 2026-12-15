@@ -2,34 +2,34 @@ import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
 import { randomInt, randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 
-const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';
-const CAPTCHA_TTL_MS = 5 * 60_000;
-const MAX_PENDING_CHALLENGES = 4096;
+const LETRAS = 'ABCDEFGHJKMNPQRSTUVWXYZ';
+const VIGENCIA_CAPTCHA_MS = 5 * 60_000;
+const MAXIMO_RETOS_PENDIENTES = 4096;
 
 @Injectable()
 export class LoginCaptchaService {
-  private readonly pending = new Map<string, { code: string; expiresAt: number }>();
+  private readonly retosPendientes = new Map<string, { code: string; expiresAt: number }>();
 
-  async create(replace?: string) {
-    if (replace) this.pending.delete(replace);
-    const digitPosition = randomInt(4);
-    const code = Array.from({ length: 4 }, (_, position) =>
-      position === digitPosition ? String(randomInt(2, 10)) : LETTERS[randomInt(LETTERS.length)],
+  async crearReto(reemplazar?: string) {
+    if (reemplazar) this.retosPendientes.delete(reemplazar);
+    const posicionDigito = randomInt(4);
+    const codigo = Array.from({ length: 4 }, (_, position) =>
+      position === posicionDigito ? String(randomInt(2, 10)) : LETRAS[randomInt(LETRAS.length)],
     ).join('');
-    const image = await this.renderImage(code);
+    const imagen = await this.generarImagen(codigo);
 
-    const now = Date.now();
-    for (const [id, challenge] of this.pending) {
-      if (challenge.expiresAt > now && this.pending.size < MAX_PENDING_CHALLENGES) break;
-      this.pending.delete(id);
+    const ahora = Date.now();
+    for (const [id, reto] of this.retosPendientes) {
+      if (reto.expiresAt > ahora && this.retosPendientes.size < MAXIMO_RETOS_PENDIENTES) break;
+      this.retosPendientes.delete(id);
     }
 
     const id = randomUUID();
-    this.pending.set(id, { code, expiresAt: now + CAPTCHA_TTL_MS });
-    return { id, image };
+    this.retosPendientes.set(id, { code: codigo, expiresAt: ahora + VIGENCIA_CAPTCHA_MS });
+    return { id, image: imagen };
   }
 
-  private async renderImage(code: string) {
+  private async generarImagen(code: string) {
     const baselineOffsets = [5, -3, 3, -4];
     const letters = Array.from(code, (character, position) => {
       const x = 26 + position * 39;
@@ -61,13 +61,13 @@ export class LoginCaptchaService {
     return `data:image/png;base64,${png.toString('base64')}`;
   }
 
-  verify(token: string) {
-    const [id, answer, extra] = typeof token === 'string' ? token.split('.', 3) : [];
-    const challenge = this.pending.get(id);
-    this.pending.delete(id);
+  verificarReto(token: string) {
+    const [id, respuesta, datoAdicional] = typeof token === 'string' ? token.split('.', 3) : [];
+    const reto = this.retosPendientes.get(id);
+    this.retosPendientes.delete(id);
 
-    if (!challenge || challenge.expiresAt <= Date.now() || extra !== undefined ||
-      answer?.trim().toUpperCase() !== challenge.code) {
+    if (!reto || reto.expiresAt <= Date.now() || datoAdicional !== undefined ||
+      respuesta?.trim().toUpperCase() !== reto.code) {
       throw new BadRequestException({
         statusCode: HttpStatus.BAD_REQUEST,
         error: 'Bad Request',

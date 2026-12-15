@@ -27,9 +27,9 @@ describe('Limpieza de rutas sin consumidores de la interfaz', () => {
   const stays = stubs(['registerStay', 'startStay', 'cancelPendingStay', 'renameMember', 'getActiveStays', 'getHistory', 'findOne']);
   const orders = stubs(['getMenuItems', 'getActiveGroupsWithOrders', 'getOrCreateOrder', 'getOrderById', 'addItem', 'updateItem', 'removeItem', 'sendToKitchen']);
   const fulfillment = stubs(['getKitchenOrders', 'updateItemFulfillment']);
-  const users = stubs(['create', 'findAll', 'findOne', 'toggleActive', 'update', 'resetAccessByAdmin', 'remove']);
-  const audit = stubs(['findAccessLogs']);
-  const settings = stubs(['getCatalog', 'createMenuItem', 'updateMenuItem', 'reorderMenu', 'archiveMenuItem', 'unarchiveMenuItem', 'deleteMenuItem', 'getPricingSchemes', 'getActivePricingScheme', 'createPricingScheme', 'activatePricingScheme', 'deletePricingScheme']);
+  const users = stubs(['create', 'findAll', 'findOne', 'toggleActive', 'update', 'restablecerAccesoPorAdmin', 'remove']);
+  const audit = stubs(['consultarRegistroDeAccesos']);
+  const settings = stubs(['consultarCatalogo', 'crearProducto', 'editarProducto', 'reorderMenu', 'archivarProducto', 'desarchivarProducto', 'deleteMenuItem', 'getPricingSchemes', 'getActivePricingScheme', 'createPricingScheme', 'activatePricingScheme', 'deletePricingScheme']);
   const categories = stubs(['list', 'save', 'archive', 'restore', 'remove']);
 
   beforeAll(async () => {
@@ -70,11 +70,11 @@ describe('Limpieza de rutas sin consumidores de la interfaz', () => {
     await server.get(url).expect(401);
     await server.get(url).set('x-test-role', 'MESERO').expect(403);
     await server.get(url).set('x-test-role', 'ADMINISTRADOR').query({ cursor: 'inválido' }).expect(400);
-    expect(audit.findAccessLogs).not.toHaveBeenCalled();
+    expect(audit.consultarRegistroDeAccesos).not.toHaveBeenCalled();
 
     await server.get(url).set('x-test-role', 'ADMINISTRADOR').query({ cursor: id })
-      .expect('Cache-Control', 'no-store').expect(200, { handledBy: 'findAccessLogs' });
-    expect(audit.findAccessLogs).toHaveBeenCalledWith(id);
+      .expect('Cache-Control', 'no-store').expect(200, { handledBy: 'consultarRegistroDeAccesos' });
+    expect(audit.consultarRegistroDeAccesos).toHaveBeenCalledWith(id);
   });
 
   it('recibe el archivo y los datos del catálogo en la misma solicitud de administrador', async () => {
@@ -85,14 +85,14 @@ describe('Limpieza de rutas sin consumidores de la interfaz', () => {
       .field('product', JSON.stringify(product))
       .attach('image', bytes, { filename: 'foto.png', contentType: 'image/png' })
       .expect(201);
-    expect(settings.createMenuItem).toHaveBeenCalledWith(product, id, expect.objectContaining({ buffer: bytes }));
+    expect(settings.crearProducto).toHaveBeenCalledWith(product, id, expect.objectContaining({ buffer: bytes }));
 
     await request(app.getHttpServer()).patch('/api/settings/catalog/1')
       .set('x-test-role', 'MESERO')
       .field('product', '{}')
       .attach('image', bytes, 'foto.png')
       .expect(403);
-    expect(settings.updateMenuItem).not.toHaveBeenCalled();
+    expect(settings.editarProducto).not.toHaveBeenCalled();
   });
 
   const retired = [
@@ -139,11 +139,11 @@ describe('Limpieza de rutas sin consumidores de la interfaz', () => {
     ['post', '/users', 'create'],
     ['patch', `/users/${id}/profile`, 'update'],
     ['patch', `/users/${id}/toggle-active`, 'toggleActive'],
-    ['post', `/users/${id}/reset-password`, 'resetAccessByAdmin'],
-    ['get', '/settings/catalog', 'getCatalog'],
+    ['post', `/users/${id}/reset-password`, 'restablecerAccesoPorAdmin'],
+    ['get', '/settings/catalog', 'consultarCatalogo'],
     ['patch', '/settings/catalog/order', 'reorderMenu'],
-    ['patch', '/settings/catalog/1', 'updateMenuItem'],
-    ['patch', '/settings/catalog/1/archive', 'archiveMenuItem'],
+    ['patch', '/settings/catalog/1', 'editarProducto'],
+    ['patch', '/settings/catalog/1/archive', 'archivarProducto'],
     ['get', '/settings/pricing/active', 'getActivePricingScheme'],
   ] as const;
 
@@ -177,8 +177,8 @@ describe('Limpieza de rutas sin consumidores de la interfaz', () => {
       .patch('/api/settings/catalog/order')
       .set('x-test-role', 'MESERO')
       .expect(403);
-    expect(users.resetAccessByAdmin).not.toHaveBeenCalled();
-    expect(settings.getCatalog).not.toHaveBeenCalled();
+    expect(users.restablecerAccesoPorAdmin).not.toHaveBeenCalled();
+    expect(settings.consultarCatalogo).not.toHaveBeenCalled();
     expect(settings.reorderMenu).not.toHaveBeenCalled();
   });
 

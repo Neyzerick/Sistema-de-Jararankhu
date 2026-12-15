@@ -59,7 +59,7 @@ describe('Recuperación exclusiva mediante administrador', () => {
       prisma as never, { sign: () => 'sesion-prueba' } as never, audit as never,
     );
 
-    const result = await users.resetAccessByAdmin(user.id, 'administrador');
+    const result = await users.restablecerAccesoPorAdmin(user.id, 'administrador');
     expect(await bcrypt.compare(result.temporaryPassword, user.passwordHash)).toBe(true);
     expect(user.passwordHash).not.toBe(result.temporaryPassword);
     expect(user.mustChangePassword).toBe(true);
@@ -68,30 +68,30 @@ describe('Recuperación exclusiva mediante administrador', () => {
     expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({
       action: 'PASSWORD_RESET_BY_ADMIN', userId: 'administrador', entityId: user.id,
     }));
-    await expect(auth.login({ username: user.username, password: previousPassword }))
+    await expect(auth.iniciarSesion({ username: user.username, password: previousPassword }))
       .rejects.toThrow('Credenciales inválidas');
     const origen = { clientIp: '192.0.2.8', browser: 'Firefox' };
-    const session = await auth.login({ username: user.username, password: result.temporaryPassword }, origen);
+    const session = await auth.iniciarSesion({ username: user.username, password: result.temporaryPassword }, origen);
     expect(session.user.mustChangePassword).toBe(true);
-    await auth.logout(user.id, user.username, origen);
+    await auth.cerrarSesion(user.id, user.username, origen);
     for (const action of ['LOGIN', 'LOGOUT']) {
       expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({
         action, userId: user.id, details: { username: user.username }, ...origen,
       }));
     }
 
-    await expect(auth.changePassword(user.id, { newPassword: 'abc' }))
+    await expect(auth.cambiarContrasena(user.id, { newPassword: 'abc' }))
       .rejects.toThrow('demasiado débil');
     const newPassword = 'Bosque!5824Luna';
-    await auth.changePassword(user.id, { newPassword });
+    await auth.cambiarContrasena(user.id, { newPassword });
     expect(user.mustChangePassword).toBe(false);
     expect(await bcrypt.compare(newPassword, user.passwordHash)).toBe(true);
     expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({
       action: 'PASSWORD_CHANGED', userId: user.id,
     }));
-    await expect(auth.login({ username: user.username, password: result.temporaryPassword }))
+    await expect(auth.iniciarSesion({ username: user.username, password: result.temporaryPassword }))
       .rejects.toThrow('Credenciales inválidas');
-    const finalSession = await auth.login({ username: user.username, password: newPassword });
+    const finalSession = await auth.iniciarSesion({ username: user.username, password: newPassword });
     expect(finalSession.user.mustChangePassword).toBe(false);
   });
 
@@ -100,7 +100,7 @@ describe('Recuperación exclusiva mediante administrador', () => {
     const users = new UsersService({
       user: { findUnique: async () => ({ id: 'admin' }), update },
     } as never, { log: vi.fn() } as never);
-    await expect(users.resetAccessByAdmin('admin', 'admin')).rejects.toBeInstanceOf(BadRequestException);
+    await expect(users.restablecerAccesoPorAdmin('admin', 'admin')).rejects.toBeInstanceOf(BadRequestException);
     expect(update).not.toHaveBeenCalled();
   });
 });

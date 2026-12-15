@@ -10,7 +10,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import { generateTemporaryPassword } from '../auth/utils/temporary-password.js';
-import { AUTH_CONSTANTS } from '../auth/auth.constants.js';
+import { CONSTANTES_AUTENTICACION } from '../auth/auth.constants.js';
 import { Prisma, RoleName } from '@prisma/client';
 
 const VALID_ROLES = ['ADMINISTRADOR', 'CAJERO', 'MESERO', 'COCINERO'] as const;
@@ -59,8 +59,8 @@ export class UsersService {
     const rolesInDb = await this.findRoles(createUserDto.roles, this.prisma);
 
     // Generar contraseña temporal aleatoria
-    const tempPassword = generateTemporaryPassword();
-    const passwordHash = await bcrypt.hash(tempPassword, AUTH_CONSTANTS.BCRYPT_SALT_ROUNDS);
+    const claveTemporal = generateTemporaryPassword();
+    const hashDeClave = await bcrypt.hash(claveTemporal, CONSTANTES_AUTENTICACION.RONDAS_BCRYPT);
 
     const user = await this.prisma.user.create({
       data: {
@@ -70,7 +70,7 @@ export class UsersService {
         email,
         accessStatus: 'ACTIVE',
         mustChangePassword: true,
-        passwordHash,
+        passwordHash: hashDeClave,
         userRoles: {
           create: rolesInDb.map((role) => ({ roleId: role.id })),
         },
@@ -97,7 +97,7 @@ export class UsersService {
     // Retornar la contraseña temporal para que el admin se la dé al empleado
     return {
       ...this.mapUser(user),
-      temporaryPassword: tempPassword,
+      temporaryPassword: claveTemporal,
     };
   }
 
@@ -168,7 +168,7 @@ export class UsersService {
   }
 
   /** Restablecimiento de contraseña por el administrador: genera una nueva temporal */
-  async resetAccessByAdmin(id: string, currentUserId?: string) {
+  async restablecerAccesoPorAdmin(id: string, currentUserId?: string) {
     const user = await this.prisma.user.findUnique({ where: { id } });
 
     if (!user) throw new NotFoundException('Usuario no encontrado');
@@ -178,13 +178,13 @@ export class UsersService {
     }
 
     // Generar nueva contraseña temporal
-    const tempPassword = generateTemporaryPassword();
-    const passwordHash = await bcrypt.hash(tempPassword, AUTH_CONSTANTS.BCRYPT_SALT_ROUNDS);
+    const claveTemporal = generateTemporaryPassword();
+    const hashDeClave = await bcrypt.hash(claveTemporal, CONSTANTES_AUTENTICACION.RONDAS_BCRYPT);
 
     await this.prisma.user.update({
       where: { id },
       data: {
-        passwordHash,
+        passwordHash: hashDeClave,
         mustChangePassword: true,
         accessStatus: 'ACTIVE',
         failedLoginAttempts: 0,
@@ -203,7 +203,7 @@ export class UsersService {
     return {
       message: `Contraseña restablecida. Entrega la contraseña temporal al empleado @${user.username}.`,
       username: user.username,
-      temporaryPassword: tempPassword,
+      temporaryPassword: claveTemporal,
     };
   }
 

@@ -1,5 +1,5 @@
 import { IsNotEmpty, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
-import { AUTH_CONSTANTS } from '../auth.constants.js';
+import { CONSTANTES_AUTENTICACION } from '../auth.constants.js';
 
 export class ChangePasswordDto {
   @IsOptional()
@@ -9,11 +9,11 @@ export class ChangePasswordDto {
 
   @IsString()
   @IsNotEmpty({ message: 'La nueva contraseña es obligatoria' })
-  @MinLength(AUTH_CONSTANTS.MIN_PASSWORD_LENGTH, {
-    message: `La nueva contraseña debe tener al menos ${AUTH_CONSTANTS.MIN_PASSWORD_LENGTH} caracteres`,
+  @MinLength(CONSTANTES_AUTENTICACION.LONGITUD_MINIMA_CLAVE, {
+    message: `La nueva contraseña debe tener al menos ${CONSTANTES_AUTENTICACION.LONGITUD_MINIMA_CLAVE} caracteres`,
   })
-  @MaxLength(AUTH_CONSTANTS.MAX_PASSWORD_LENGTH, {
-    message: `La contraseña no puede exceder ${AUTH_CONSTANTS.MAX_PASSWORD_LENGTH} caracteres`,
+  @MaxLength(CONSTANTES_AUTENTICACION.LONGITUD_MAXIMA_CLAVE, {
+    message: `La contraseña no puede exceder ${CONSTANTES_AUTENTICACION.LONGITUD_MAXIMA_CLAVE} caracteres`,
   })
   newPassword: string;
 }
